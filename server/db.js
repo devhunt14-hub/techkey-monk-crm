@@ -83,11 +83,10 @@ const CASCADE_RULES = {
   },
   clients: {
     cascade: [
-      { table: "projects", field: "client_id" },
       { table: "quotations", field: "client_id" },
       { table: "invoices", field: "client_id" }
     ],
-    setNull: []
+    setNull: [{ table: "projects", field: "client_id" }]
   },
   employees: {
     cascade: [
@@ -104,11 +103,8 @@ const CASCADE_RULES = {
     ]
   },
   projects: {
-    cascade: [
-      { table: "completion_logs", field: "project_id" },
-      { table: "tasks", field: "project_id" }
-    ],
-    setNull: []
+    cascade: [{ table: "completion_logs", field: "project_id" }],
+    setNull: [{ table: "tasks", field: "project_id" }]
   },
   tasks: {
     cascade: [{ table: "task_history", field: "task_id" }],
@@ -123,6 +119,8 @@ const CASCADE_RULES = {
     setNull: [{ table: "invoices", field: "quotation_id" }]
   }
 };
+
+const NO_CREATED_AT_TABLES = new Set(["settings", "projects", "attendance", "attendance_incidents"]);
 
 const db = {
   nowSql,
@@ -147,11 +145,9 @@ const db = {
   insert(table, data) {
     checkUnique(table, data);
     const id = nextIds[table]++;
-    const row = {
-      id,
-      created_at: nowSql(),
-      ...data
-    };
+    const row = NO_CREATED_AT_TABLES.has(table)
+      ? { id, ...data }
+      : { id, created_at: nowSql(), ...data };
     tables[table].push(row);
     markDirty(table);
     return { lastInsertRowid: id, row: cloneRow(row) };

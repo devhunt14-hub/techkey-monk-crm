@@ -18,6 +18,8 @@
 
   let activeTab = "overview";
   let clientServiceFilter = "All";
+  let clientSearchQuery = "";
+  let employeeSearchQuery = "";
   let serviceCategoryFilter = "All";
   let cache = {};
   let loadSeq = 0;
@@ -149,21 +151,38 @@
 
   function renderClients() {
     const activeServiceNames = getActiveServiceNames();
-    const filteredClients =
-      clientServiceFilter === "All"
-        ? cache.clients
-        : cache.clients.filter((c) =>
-            (c.services || "")
-              .split(",")
-              .map((s) => s.trim())
-              .includes(clientServiceFilter)
-          );
+    const q = clientSearchQuery.trim().toLowerCase();
+    const filteredClients = (cache.clients || []).filter((c) => {
+      const matchesService =
+        clientServiceFilter === "All" ||
+        (c.services || "")
+          .split(",")
+          .map((s) => s.trim())
+          .includes(clientServiceFilter);
+      if (!matchesService) return false;
+      if (!q) return true;
+      const hay = [
+        c.client_code,
+        c.client_name,
+        c.company_name,
+        c.email,
+        c.phone,
+        c.address,
+        c.services,
+        c.assigned_employee_name,
+        c.assigned_emp_id
+      ]
+        .join(" ")
+        .toLowerCase();
+      return hay.includes(q);
+    });
 
     TKM.els.contentArea.innerHTML = `
       <div class="card">
         <div class="card-header">
-          <div style="display:flex;align-items:center;gap:0.9rem;flex-wrap:wrap;">
+          <div style="display:flex;align-items:center;gap:0.75rem;flex-wrap:wrap;">
             <h3>Clients (${filteredClients.length})</h3>
+            <input type="search" id="client-search" value="${TKM.esc(clientSearchQuery)}" placeholder="Search client, company, ID, email..." style="padding:0.42rem 0.7rem;border:1px solid var(--color-border);border-radius:var(--radius-sm);font-size:0.84rem;min-width:220px;">
             <select id="client-filter-dropdown" class="slicer-select" aria-label="Filter clients by service">
               <option value="All" ${clientServiceFilter === "All" ? "selected" : ""}>All Services</option>
               ${activeServiceNames
@@ -214,6 +233,18 @@
         </div>
       </div>
     `;
+
+    const clientSearchEl = document.getElementById("client-search");
+    clientSearchEl.addEventListener("input", (e) => {
+      const pos = e.target.selectionStart;
+      clientSearchQuery = e.target.value;
+      renderClients();
+      const nextEl = document.getElementById("client-search");
+      if (nextEl) {
+        nextEl.focus();
+        nextEl.setSelectionRange(pos, pos);
+      }
+    });
 
     document.getElementById("client-filter-dropdown").addEventListener("change", (e) => {
       clientServiceFilter = e.target.value;
@@ -511,10 +542,30 @@
   }
 
   function renderEmployees() {
+    const q = employeeSearchQuery.trim().toLowerCase();
+    const filteredEmployees = (cache.employees || []).filter((e) => {
+      if (!q) return true;
+      const hay = [
+        e.emp_id,
+        e.full_name,
+        e.designation,
+        e.department,
+        e.email,
+        e.phone,
+        e.emergency_contact
+      ]
+        .join(" ")
+        .toLowerCase();
+      return hay.includes(q);
+    });
+
     TKM.els.contentArea.innerHTML = `
       <div class="card">
         <div class="card-header">
-          <h3>Employees (${cache.employees.length})</h3>
+          <div style="display:flex;align-items:center;gap:0.75rem;flex-wrap:wrap;">
+            <h3>Employees (${filteredEmployees.length})</h3>
+            <input type="search" id="employee-search" value="${TKM.esc(employeeSearchQuery)}" placeholder="Search employee, EMPID, role, email..." style="padding:0.42rem 0.7rem;border:1px solid var(--color-border);border-radius:var(--radius-sm);font-size:0.84rem;min-width:220px;">
+          </div>
           <button class="btn btn-primary btn-sm" id="add-emp-btn">+ Add Employee</button>
         </div>
         <div class="table-wrap">
@@ -524,9 +575,9 @@
             </thead>
             <tbody>
               ${
-                cache.employees.length === 0
-                  ? `<tr><td colspan="8">No employees added yet. Click "+ Add Employee" to create one.</td></tr>`
-                  : cache.employees
+                filteredEmployees.length === 0
+                  ? `<tr><td colspan="8">${q ? `No employees found matching "${TKM.esc(employeeSearchQuery)}".` : 'No employees added yet. Click "+ Add Employee" to create one.'}</td></tr>`
+                  : filteredEmployees
                       .map(
                         (e) => `
                   <tr>
@@ -563,6 +614,18 @@
         </div>
       </div>
     `;
+
+    const empSearchEl = document.getElementById("employee-search");
+    empSearchEl.addEventListener("input", (e) => {
+      const pos = e.target.selectionStart;
+      employeeSearchQuery = e.target.value;
+      renderEmployees();
+      const nextEl = document.getElementById("employee-search");
+      if (nextEl) {
+        nextEl.focus();
+        nextEl.setSelectionRange(pos, pos);
+      }
+    });
 
     TKM.els.contentArea.querySelectorAll("[data-emp-activity]").forEach((btn) =>
       btn.addEventListener("click", () => TKM.safeRun(() => openEmployeeActivityModal(Number(btn.dataset.empActivity))))
@@ -918,8 +981,8 @@
           `Edit Project — ${p.project_name}`,
           `
           <form id="edit-proj-form" class="form-grid">
-            <div class="form-group"><label>Client</label>
-              <select id="ep-client" required>${cache.clients.map((c) => `<option value="${c.id}" ${c.id === p.client_id ? "selected" : ""}>${TKM.esc(c.company_name)}</option>`).join("")}</select>
+            <div class="form-group"><label>Client (Optional)</label>
+              <select id="ep-client"><option value="">No Client (Internal Project)</option>${cache.clients.map((c) => `<option value="${c.id}" ${c.id === p.client_id ? "selected" : ""}>${TKM.esc(c.company_name)}</option>`).join("")}</select>
             </div>
             <div class="form-group"><label>Assigned Employee</label>
               <select id="ep-emp"><option value="">Unassigned</option>${cache.employees.map((e) => `<option value="${e.id}" ${e.id === p.assigned_employee_id ? "selected" : ""}>${TKM.esc(e.full_name)}</option>`).join("")}</select>
@@ -947,7 +1010,7 @@
           await TKM.request(`/api/admin/projects/${pid}`, {
             method: "PUT",
             body: JSON.stringify({
-              clientId: Number(document.getElementById("ep-client").value),
+              clientId: document.getElementById("ep-client").value ? Number(document.getElementById("ep-client").value) : null,
               assignedEmployeeId: document.getElementById("ep-emp").value ? Number(document.getElementById("ep-emp").value) : null,
               projectName: document.getElementById("ep-name").value,
               category: document.getElementById("ep-cat").value,
@@ -978,17 +1041,13 @@
     );
 
     document.getElementById("add-proj-btn").addEventListener("click", () => {
-      if (cache.clients.length === 0) {
-        TKM.toast("Onboard a client first before creating a project.");
-        return;
-      }
       const today = new Date().toISOString().slice(0, 10);
       TKM.openModal(
-        "Assign Project to Client",
+        "Create Project",
         `
         <form id="new-proj-form" class="form-grid">
-          <div class="form-group"><label>Client</label>
-            <select id="np-client" required>${cache.clients.map((c) => `<option value="${c.id}">${TKM.esc(c.company_name)} (${TKM.esc(c.client_code)})</option>`).join("")}</select>
+          <div class="form-group"><label>Client (Optional)</label>
+            <select id="np-client"><option value="">No Client (Internal Project)</option>${cache.clients.map((c) => `<option value="${c.id}">${TKM.esc(c.company_name)} (${TKM.esc(c.client_code)})</option>`).join("")}</select>
           </div>
           <div class="form-group"><label>Assign Employee</label>
             <select id="np-emp"><option value="">Unassigned</option>${cache.employees.map((e) => `<option value="${e.id}">${TKM.esc(e.full_name)} (${TKM.esc(e.emp_id)})</option>`).join("")}</select>
@@ -1013,7 +1072,7 @@
           await TKM.request("/api/admin/projects", {
             method: "POST",
             body: JSON.stringify({
-              clientId: Number(document.getElementById("np-client").value),
+              clientId: document.getElementById("np-client").value ? Number(document.getElementById("np-client").value) : null,
               assignedEmployeeId: document.getElementById("np-emp").value ? Number(document.getElementById("np-emp").value) : null,
               projectName: document.getElementById("np-name").value,
               category: document.getElementById("np-cat").value,
@@ -1183,16 +1242,16 @@
     `;
 
     document.getElementById("add-task-btn").addEventListener("click", () => {
-      if (cache.projects.length === 0 || cache.employees.length === 0) {
-        TKM.toast("Create a project and employee first.");
+      if (cache.employees.length === 0) {
+        TKM.toast("Create an employee first.");
         return;
       }
       TKM.openModal(
         "Assign New Task",
         `
         <form id="new-task-form" class="form-grid">
-          <div class="form-group"><label>Project</label>
-            <select id="nt-proj" required>${cache.projects.map((p) => `<option value="${p.id}">${TKM.esc(p.project_name)}</option>`).join("")}</select>
+          <div class="form-group"><label>Project (Optional)</label>
+            <select id="nt-proj"><option value="">No Project (Standalone Task)</option>${cache.projects.map((p) => `<option value="${p.id}">${TKM.esc(p.project_name)}</option>`).join("")}</select>
           </div>
           <div class="form-group"><label>Assign To Employee</label>
             <select id="nt-emp" required>${cache.employees.map((e) => `<option value="${e.id}">${TKM.esc(e.full_name)} (${TKM.esc(e.emp_id)})</option>`).join("")}</select>
@@ -1212,7 +1271,7 @@
           await TKM.request("/api/admin/tasks", {
             method: "POST",
             body: JSON.stringify({
-              projectId: Number(document.getElementById("nt-proj").value),
+              projectId: document.getElementById("nt-proj").value ? Number(document.getElementById("nt-proj").value) : null,
               assignedToEmployeeId: Number(document.getElementById("nt-emp").value),
               title: document.getElementById("nt-title").value,
               priority: document.getElementById("nt-prio").value,

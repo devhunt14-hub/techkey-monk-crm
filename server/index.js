@@ -42,6 +42,7 @@ app.use(async (req, res, next) => {
           syncDirtyToTurso(db)
             .then(() => origJson(body))
             .catch((err) => {
+              db.clearDirtyTables();
               res.status(503);
               return origJson({ error: `Turso database save failed: ${err.message}` });
             });

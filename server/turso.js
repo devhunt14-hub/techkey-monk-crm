@@ -109,7 +109,7 @@ const SCHEMA_STATEMENTS = [
   )`,
   `CREATE TABLE IF NOT EXISTS projects (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    client_id INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+    client_id INTEGER REFERENCES clients(id) ON DELETE SET NULL,
     assigned_employee_id INTEGER REFERENCES employees(id) ON DELETE SET NULL,
     project_name TEXT NOT NULL,
     category TEXT NOT NULL DEFAULT 'Web Development',
@@ -137,7 +137,7 @@ const SCHEMA_STATEMENTS = [
   )`,
   `CREATE TABLE IF NOT EXISTS tasks (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL,
     assigned_to_employee_id INTEGER REFERENCES employees(id) ON DELETE SET NULL,
     assigned_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
     title TEXT NOT NULL,
@@ -274,6 +274,70 @@ async function ensureSchema() {
     if (!colNames.includes("emergency_contact")) {
       await c.execute("ALTER TABLE employees ADD COLUMN emergency_contact TEXT DEFAULT ''");
     }
+
+    // Migrate projects.client_id and tasks.project_id to nullable if previously NOT NULL
+    const projCols = await c.execute("PRAGMA table_info(projects)");
+    const clientCol = projCols.rows.find((r) => r.name === "client_id");
+    if (clientCol && Number(clientCol.notnull) === 1) {
+      await c.batch(
+        [
+          "PRAGMA foreign_keys = OFF",
+          `CREATE TABLE projects_new (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            client_id INTEGER REFERENCES clients(id) ON DELETE SET NULL,
+            assigned_employee_id INTEGER REFERENCES employees(id) ON DELETE SET NULL,
+            project_name TEXT NOT NULL,
+            category TEXT NOT NULL DEFAULT 'Web Development',
+            description TEXT DEFAULT '',
+            live_link TEXT DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'Not Started'
+              CHECK(status IN ('Not Started', 'Assigned', 'In Progress', 'Under Review', 'Client Review', 'Completed', 'On Hold')),
+            progress_percent INTEGER NOT NULL DEFAULT 0,
+            start_date TEXT NOT NULL,
+            expected_completion_date TEXT NOT NULL,
+            updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+          )`,
+          "INSERT INTO projects_new SELECT * FROM projects",
+          "DROP TABLE projects",
+          "ALTER TABLE projects_new RENAME TO projects",
+          "PRAGMA foreign_keys = ON"
+        ],
+        "write"
+      );
+    }
+
+    const taskCols = await c.execute("PRAGMA table_info(tasks)");
+    const projIdCol = taskCols.rows.find((r) => r.name === "project_id");
+    if (projIdCol && Number(projIdCol.notnull) === 1) {
+      await c.batch(
+        [
+          "PRAGMA foreign_keys = OFF",
+          `CREATE TABLE tasks_new (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL,
+            assigned_to_employee_id INTEGER REFERENCES employees(id) ON DELETE SET NULL,
+            assigned_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+            title TEXT NOT NULL,
+            description TEXT DEFAULT '',
+            priority TEXT NOT NULL DEFAULT 'Medium' CHECK(priority IN ('Low', 'Medium', 'High', 'Urgent')),
+            status TEXT NOT NULL DEFAULT 'Pending'
+              CHECK(status IN ('Pending', 'Accepted', 'Rejected', 'In Progress', 'Completed', 'Cancelled')),
+            progress_percent INTEGER NOT NULL DEFAULT 0,
+            submission_link TEXT DEFAULT '',
+            completion_notes TEXT DEFAULT '',
+            due_date TEXT DEFAULT '',
+            created_at TEXT NOT NULL DEFAULT (datetime('now')),
+            updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+          )`,
+          "INSERT INTO tasks_new SELECT * FROM tasks",
+          "DROP TABLE tasks",
+          "ALTER TABLE tasks_new RENAME TO tasks",
+          "PRAGMA foreign_keys = ON"
+        ],
+        "write"
+      );
+    }
+
     schemaInitialized = true;
   })().finally(() => {
     initPromise = null;

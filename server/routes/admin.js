@@ -463,8 +463,7 @@ router.get("/projects", (req, res) => {
     .all("projects")
     .sort((a, b) => b.id - a.id)
     .map((p) => {
-      const c = clientMap.get(p.client_id);
-      if (!c) return null;
+      const c = p.client_id ? clientMap.get(p.client_id) : null;
       const e = p.assigned_employee_id ? empMap.get(p.assigned_employee_id) : null;
       const completion_logs = allLogs
         .filter((cl) => cl.project_id === p.id)
@@ -474,15 +473,14 @@ router.get("/projects", (req, res) => {
         });
       return {
         ...p,
-        company_name: c.company_name,
-        client_name: c.client_name,
-        client_code: c.client_code,
+        company_name: c ? c.company_name : "Internal Project",
+        client_name: c ? c.client_name : "—",
+        client_code: c ? c.client_code : "INTERNAL",
         assigned_employee_name: e ? e.full_name : null,
         emp_id: e ? e.emp_id : null,
         completion_logs
       };
-    })
-    .filter(Boolean);
+    });
 
   res.json({ projects });
 });
@@ -500,12 +498,13 @@ router.post("/projects", (req, res) => {
     expectedCompletionDate
   } = req.body || {};
 
-  if (!clientId || !projectName || !startDate || !expectedCompletionDate) {
-    return res.status(400).json({ error: "Client, project name, start date, and expected completion date are required." });
+  if (!projectName || !startDate || !expectedCompletionDate) {
+    return res.status(400).json({ error: "Project name, start date, and expected completion date are required." });
   }
 
+  const clientIdNum = clientId ? Number(clientId) : null;
   const pRes = db.insert("projects", {
-    client_id: Number(clientId),
+    client_id: clientIdNum,
     assigned_employee_id: assignedEmployeeId ? Number(assignedEmployeeId) : null,
     project_name: projectName.trim(),
     category: (category || "Web Development").trim(),
@@ -518,14 +517,16 @@ router.post("/projects", (req, res) => {
     updated_at: db.nowSql()
   });
 
-  const client = db.getById("clients", Number(clientId));
-  if (client) {
-    createNotification(
-      client.user_id,
-      "New Project Created",
-      `Project "${projectName}" has been added to your portal.`,
-      "project"
-    );
+  if (clientIdNum) {
+    const client = db.getById("clients", clientIdNum);
+    if (client) {
+      createNotification(
+        client.user_id,
+        "New Project Created",
+        `Project "${projectName}" has been added to your portal.`,
+        "project"
+      );
+    }
   }
   if (assignedEmployeeId) {
     const emp = db.getById("employees", Number(assignedEmployeeId));
@@ -567,7 +568,7 @@ router.put("/projects/:id", (req, res) => {
         : project.progress_percent;
 
   db.updateById("projects", project.id, {
-    client_id: clientId ? Number(clientId) : project.client_id,
+    client_id: clientId !== undefined ? (clientId ? Number(clientId) : null) : project.client_id,
     assigned_employee_id:
       assignedEmployeeId !== undefined ? (assignedEmployeeId ? Number(assignedEmployeeId) : null) : project.assigned_employee_id,
     project_name: projectName.trim(),
@@ -599,8 +600,8 @@ router.delete("/projects/:id", (req, res) => {
 // Admin CRUD for Completion Logs
 router.post("/projects/:id/logs", (req, res) => {
   const project = db.getById("projects", Number(req.params.id));
-  const client = project ? db.getById("clients", project.client_id) : null;
-  if (!project || !client) return res.status(404).json({ error: "Project not found." });
+  if (!project) return res.status(404).json({ error: "Project not found." });
+  const client = project.client_id ? db.getById("clients", project.client_id) : null;
 
   const { workCompleted, workDescription, projectLink, completionDate, status, progressPercent, additionalNotes } = req.body || {};
   if (!workCompleted || !workDescription || !status) {
@@ -629,7 +630,9 @@ router.post("/projects/:id/logs", (req, res) => {
     updated_at: db.nowSql()
   });
 
-  createNotification(client.user_id, "Project Completion Log Added", `${project.project_name}: ${workCompleted} (${status})`, "project");
+  if (client) {
+    createNotification(client.user_id, "Project Completion Log Added", `${project.project_name}: ${workCompleted} (${status})`, "project");
+  }
   recordAudit(req.user, "COMPLETION_LOG_ADDED", "completion_log", logRes.lastInsertRowid, `${project.project_name}: ${workCompleted}`);
   broadcastEvent("project_updated", { projectId: project.id, logId: logRes.lastInsertRowid });
   res.status(201).json({ ok: true, id: logRes.lastInsertRowid });
@@ -675,9 +678,8 @@ router.get("/tasks", (req, res) => {
     .all("tasks")
     .sort((a, b) => b.id - a.id)
     .map((t) => {
-      const p = projectMap.get(t.project_id);
-      const c = p ? clientMap.get(p.client_id) : null;
-      if (!p || !c) return null;
+      const p = t.project_id ? projectMap.get(t.project_id) : null;
+      const c = p && p.client_id ? clientMap.get(p.client_id) : null;
       const e = t.assigned_to_employee_id ? empMap.get(t.assigned_to_employee_id) : null;
       const history = allHistory
         .filter((h) => h.task_id === t.id)
@@ -688,26 +690,25 @@ router.get("/tasks", (req, res) => {
         }));
       return {
         ...t,
-        project_name: p.project_name,
-        company_name: c.company_name,
+        project_name: p ? p.project_name : "General / Standalone",
+        company_name: c ? c.company_name : p ? "Internal Project" : "Internal",
         assigned_employee_name: e ? e.full_name : null,
         emp_id: e ? e.emp_id : null,
         history
       };
-    })
-    .filter(Boolean);
+    });
 
   res.json({ tasks });
 });
 
 router.post("/tasks", (req, res) => {
   const { projectId, assignedToEmployeeId, title, description, priority, dueDate } = req.body || {};
-  if (!projectId || !assignedToEmployeeId || !title) {
-    return res.status(400).json({ error: "Project, employee, and task title are required." });
+  if (!assignedToEmployeeId || !title) {
+    return res.status(400).json({ error: "Employee and task title are required." });
   }
 
   const tRes = db.insert("tasks", {
-    project_id: Number(projectId),
+    project_id: projectId ? Number(projectId) : null,
     assigned_to_employee_id: Number(assignedToEmployeeId),
     assigned_by_user_id: req.user.id,
     title: title.trim(),
@@ -811,7 +812,7 @@ router.put("/tasks/:id", (req, res) => {
   if (!title) return res.status(400).json({ error: "Task title is required." });
 
   db.updateById("tasks", task.id, {
-    project_id: projectId ? Number(projectId) : task.project_id,
+    project_id: projectId !== undefined ? (projectId ? Number(projectId) : null) : task.project_id,
     title: title.trim(),
     description: (description ?? task.description).trim(),
     priority: priority || task.priority,

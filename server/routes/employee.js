@@ -92,22 +92,27 @@ router.get("/dashboard", (req, res) => {
     .all("tasks", (t) => t.assigned_to_employee_id === emp.id)
     .sort((a, b) => String(b.updated_at || "").localeCompare(String(a.updated_at || "")) || b.id - a.id)
     .map((t) => {
-      const p = projectMap.get(t.project_id);
-      const c = p ? clientMap.get(p.client_id) : null;
-      return p && c ? { ...t, project_name: p.project_name, company_name: c.company_name } : null;
-    })
-    .filter(Boolean);
+      const p = t.project_id ? projectMap.get(t.project_id) : null;
+      const c = p && p.client_id ? clientMap.get(p.client_id) : null;
+      return {
+        ...t,
+        project_name: p ? p.project_name : "General / Standalone",
+        company_name: c ? c.company_name : p ? "Internal Project" : "Internal"
+      };
+    });
 
   const projects = db
     .all("projects", (p) => p.assigned_employee_id === emp.id)
     .sort((a, b) => String(b.updated_at || "").localeCompare(String(a.updated_at || "")) || b.id - a.id)
     .map((p) => {
-      const c = clientMap.get(p.client_id);
-      return c
-        ? { ...p, company_name: c.company_name, client_name: c.client_name, client_code: c.client_code }
-        : null;
-    })
-    .filter(Boolean);
+      const c = p.client_id ? clientMap.get(p.client_id) : null;
+      return {
+        ...p,
+        company_name: c ? c.company_name : "Internal Project",
+        client_name: c ? c.client_name : "—",
+        client_code: c ? c.client_code : "INTERNAL"
+      };
+    });
 
   const assignedClients = db
     .all("clients", (c) => c.assigned_employee_id === emp.id)
@@ -277,9 +282,9 @@ router.post("/completion-logs", (req, res) => {
     "projects",
     (p) => p.id === Number(projectId) && p.assigned_employee_id === req.user.employeeId
   );
-  const client = rawProject ? db.getById("clients", rawProject.client_id) : null;
-  const project = rawProject && client
-    ? { ...rawProject, client_user_id: client.user_id, company_name: client.company_name }
+  const client = rawProject && rawProject.client_id ? db.getById("clients", rawProject.client_id) : null;
+  const project = rawProject
+    ? { ...rawProject, client_user_id: client ? client.user_id : null, company_name: client ? client.company_name : "Internal Project" }
     : null;
 
   if (!project) {
@@ -327,12 +332,14 @@ router.post("/completion-logs", (req, res) => {
   });
 
   const notifTitle = status === "Completed" ? "Project Completed" : "Project Completion Log Added";
-  createNotification(
-    project.client_user_id,
-    notifTitle,
-    `${project.project_name}: ${workCompleted} (Status: ${status})`,
-    "project"
-  );
+  if (project.client_user_id) {
+    createNotification(
+      project.client_user_id,
+      notifTitle,
+      `${project.project_name}: ${workCompleted} (Status: ${status})`,
+      "project"
+    );
+  }
 
   const admins = db.all("users", (u) => u.role === "ADMIN");
   admins.forEach((a) =>
