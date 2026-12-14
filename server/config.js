@@ -2,11 +2,16 @@ const path = require("node:path");
 const crypto = require("node:crypto");
 
 const ROOT_DIR = path.resolve(__dirname, "..");
+const IS_VERCEL = Boolean(process.env.VERCEL);
 
 module.exports = {
   PORT: Number(process.env.PORT) || 3000,
-  DB_PATH: process.env.TKM_DB_PATH || path.join(ROOT_DIR, "data", "techkeymonk.db"),
-  BACKUP_DIR: path.join(ROOT_DIR, "data", "backups"),
+  DB_PATH:
+    process.env.TKM_DB_PATH ||
+    (IS_VERCEL
+      ? path.join("/tmp", "techkeymonk.db")
+      : path.join(ROOT_DIR, "data", "techkeymonk.db")),
+  BACKUP_DIR: IS_VERCEL ? path.join("/tmp", "backups") : path.join(ROOT_DIR, "data", "backups"),
   PUBLIC_DIR: path.join(ROOT_DIR, "public"),
 
   // Secrets (derive deterministic dev fallback only when env vars are unset)

@@ -63,13 +63,17 @@ app.use((err, req, res, next) => {
   res.status(500).json({ error: "Internal server error" });
 });
 
-app.listen(config.PORT, () => {
-  console.log(`Techkey Monk Workspace running on http://localhost:${config.PORT}`);
-  syncWorkspaceSnapshot(db).then((ok) => {
-    if (ok) {
-      console.log("Firebase RTDB sync connected:", getFirebaseStatus().databaseURL);
-    } else {
-      console.log("Firebase RTDB sync status:", getFirebaseStatus().lastStatus, getFirebaseStatus().error || "");
-    }
+if (require.main === module) {
+  app.listen(config.PORT, () => {
+    console.log(`Techkey Monk Workspace running on http://localhost:${config.PORT}`);
+    syncWorkspaceSnapshot(db).then((ok) => {
+      if (ok) {
+        console.log("Firebase RTDB sync connected:", getFirebaseStatus().databaseURL);
+      } else {
+        console.log("Firebase RTDB sync status:", getFirebaseStatus().lastStatus, getFirebaseStatus().error || "");
+      }
+    });
   });
-});
+}
+
+module.exports = app;
