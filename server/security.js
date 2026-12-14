@@ -80,9 +80,9 @@ function verifyToken(token) {
 }
 
 function extractToken(req) {
-  if (req.cookies && req.cookies.tkm_token) return req.cookies.tkm_token;
   const authHeader = req.headers.authorization || "";
   if (authHeader.startsWith("Bearer ")) return authHeader.slice(7).trim();
+  if (req.cookies && req.cookies.tkm_token) return req.cookies.tkm_token;
   if (req.query && typeof req.query.token === "string") return req.query.token;
   return null;
 }

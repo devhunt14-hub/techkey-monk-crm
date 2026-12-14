@@ -194,7 +194,7 @@
                 : isPunchedIn
                   ? "Active Work Session Running"
                   : todayAttendance
-                    ? "Today's Shift Completed"
+                    ? "Punched Out — Ready to Re-Punch In at Office"
                     : "Ready to Punch In at Office"
             }</h3>
             <p style="font-size:0.84rem;color:rgba(255,255,255,0.7);">
@@ -223,9 +223,7 @@
                 ? `<span class="badge badge-red">Desktop Required</span>`
                 : isPunchedIn
                   ? `<button class="btn btn-primary" id="punch-out-btn">Punch Out</button>`
-                  : !todayAttendance
-                    ? `<button class="btn btn-primary" id="punch-in-btn">Punch In (GPS)</button>`
-                    : `<span class="badge badge-green">Shift Logged</span>`
+                  : `<button class="btn btn-primary" id="punch-in-btn">${todayAttendance ? "Re-Punch In (GPS)" : "Punch In (GPS)"}</button>`
             }
           </div>
         </div>`
