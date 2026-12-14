@@ -179,6 +179,8 @@
 
   let pendingLiveRefresh = false;
   let hadDisconnected = false;
+  let sseErrorCount = 0;
+  let pollTimer = null;
 
   function isEditingInContentForm() {
     const active = document.activeElement;
@@ -197,11 +199,27 @@
     state.onLiveRefresh();
   }
 
+  function startPollingFallback() {
+    if (pollTimer) return;
+    const statusEl = document.getElementById("live-status-text");
+    if (statusEl) statusEl.textContent = "Live Sync";
+    pollTimer = setInterval(() => {
+      loadNotifications();
+      triggerLiveRefresh();
+    }, 10000);
+  }
+
   function connectSSE() {
     if (state.sse) state.sse.close();
+    if (pollTimer) {
+      clearInterval(pollTimer);
+      pollTimer = null;
+    }
+    sseErrorCount = 0;
     const sse = new EventSource("/api/events");
 
     sse.addEventListener("connected", () => {
+      sseErrorCount = 0;
       const statusEl = document.getElementById("live-status-text");
       if (statusEl) statusEl.textContent = "Live Sync";
       if (hadDisconnected) {
@@ -211,7 +229,14 @@
     });
 
     sse.onerror = () => {
+      sseErrorCount += 1;
       hadDisconnected = true;
+      if (sseErrorCount >= 2) {
+        sse.close();
+        state.sse = null;
+        startPollingFallback();
+        return;
+      }
       const statusEl = document.getElementById("live-status-text");
       if (statusEl) statusEl.textContent = "Reconnecting...";
     };
@@ -234,17 +259,32 @@
       });
     });
 
-    document.addEventListener("focusout", () => {
-      if (pendingLiveRefresh) {
-        setTimeout(() => {
-          if (pendingLiveRefresh && !isEditingInContentForm()) {
-            triggerLiveRefresh();
-          }
-        }, 120);
-      }
-    });
-
     state.sse = sse;
+  }
+
+  document.addEventListener("focusout", () => {
+    if (pendingLiveRefresh) {
+      setTimeout(() => {
+        if (pendingLiveRefresh && !isEditingInContentForm()) {
+          triggerLiveRefresh();
+        }
+      }, 120);
+    }
+  });
+
+  document.addEventListener("click", (e) => {
+    if (!e.target.closest(".dropdown-slicer")) {
+      document.querySelectorAll(".dropdown-slicer-menu").forEach((m) => (m.hidden = true));
+      document.querySelectorAll(".dropdown-slicer-btn").forEach((b) => b.setAttribute("aria-expanded", "false"));
+    }
+  });
+
+  async function safeRun(fn) {
+    try {
+      return await fn();
+    } catch (err) {
+      toast(err && err.message ? err.message : "Operation failed");
+    }
   }
 
   function renderNav(tabs, activeId, onSelect) {
@@ -389,6 +429,7 @@
     formatINR,
     statusBadge,
     renderSocialIcons,
+    safeRun,
     toast,
     openModal,
     closeModal,

@@ -142,11 +142,6 @@
     root.querySelectorAll("input[type='checkbox']").forEach((cb) => {
       cb.addEventListener("change", updateLabel);
     });
-
-    document.addEventListener("click", () => {
-      menu.hidden = true;
-      btn.setAttribute("aria-expanded", "false");
-    });
   }
 
   function renderClients() {
@@ -245,16 +240,18 @@
             <button type="submit" class="btn btn-primary">Save Assignment</button>
           </form>`
         );
-        document.getElementById("assign-client-form").addEventListener("submit", async (e) => {
+        document.getElementById("assign-client-form").addEventListener("submit", (e) => {
           e.preventDefault();
-          const val = document.getElementById("ac-emp").value;
-          await TKM.request(`/api/admin/clients/${clientId}/assign`, {
-            method: "PATCH",
-            body: JSON.stringify({ assignedEmployeeId: val ? Number(val) : null })
+          TKM.safeRun(async () => {
+            const val = document.getElementById("ac-emp").value;
+            await TKM.request(`/api/admin/clients/${clientId}/assign`, {
+              method: "PATCH",
+              body: JSON.stringify({ assignedEmployeeId: val ? Number(val) : null })
+            });
+            TKM.closeModal();
+            TKM.toast("Client assignment updated.");
+            await loadAll();
           });
-          TKM.closeModal();
-          TKM.toast("Client assignment updated.");
-          await loadAll();
         });
       })
     );
@@ -324,12 +321,14 @@
     );
 
     TKM.els.contentArea.querySelectorAll("[data-del-client]").forEach((btn) =>
-      btn.addEventListener("click", async () => {
-        if (!confirm("Delete this client and their portal account, projects, and billing records?")) return;
-        await TKM.request(`/api/admin/clients/${btn.dataset.delClient}`, { method: "DELETE" });
-        TKM.toast("Client deleted.");
-        await loadAll();
-      })
+      btn.addEventListener("click", () =>
+        TKM.safeRun(async () => {
+          if (!confirm("Delete this client and their portal account, projects, and billing records?")) return;
+          await TKM.request(`/api/admin/clients/${btn.dataset.delClient}`, { method: "DELETE" });
+          TKM.toast("Client deleted.");
+          await loadAll();
+        })
+      )
     );
 
     document.getElementById("add-client-btn").addEventListener("click", () => {
@@ -452,11 +451,17 @@
     });
 
     TKM.els.contentArea.querySelectorAll("[data-del-srv]").forEach((btn) =>
-      btn.addEventListener("click", async () => {
-        if (!confirm("Remove this service?")) return;
-        await TKM.request(`/api/admin/services/${btn.dataset.delSrv}`, { method: "DELETE" });
-        TKM.toast("Service removed.");
-        await loadAll();
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        TKM.safeRun(async () => {
+          const id = Number(btn.dataset.delSrv);
+          if (!confirm("Remove this service?")) return;
+          await TKM.request(`/api/admin/services/${id}`, { method: "DELETE" });
+          cache.services = (cache.services || []).filter((s) => s.id !== id);
+          TKM.toast("Service removed.");
+          renderServices();
+          await loadAll();
+        });
       })
     );
   }
@@ -504,7 +509,7 @@
     `;
 
     TKM.els.contentArea.querySelectorAll("[data-emp-activity]").forEach((btn) =>
-      btn.addEventListener("click", () => openEmployeeActivityModal(Number(btn.dataset.empActivity)))
+      btn.addEventListener("click", () => TKM.safeRun(() => openEmployeeActivityModal(Number(btn.dataset.empActivity))))
     );
 
     TKM.els.contentArea.querySelectorAll("[data-edit-emp]").forEach((btn) =>
@@ -586,12 +591,14 @@
     );
 
     TKM.els.contentArea.querySelectorAll("[data-del-emp]").forEach((btn) =>
-      btn.addEventListener("click", async () => {
-        if (!confirm("Delete this employee and their login account?")) return;
-        await TKM.request(`/api/admin/employees/${btn.dataset.delEmp}`, { method: "DELETE" });
-        TKM.toast("Employee deleted.");
-        await loadAll();
-      })
+      btn.addEventListener("click", () =>
+        TKM.safeRun(async () => {
+          if (!confirm("Delete this employee and their login account?")) return;
+          await TKM.request(`/api/admin/employees/${btn.dataset.delEmp}`, { method: "DELETE" });
+          TKM.toast("Employee deleted.");
+          await loadAll();
+        })
+      )
     );
 
     document.getElementById("add-emp-btn").addEventListener("click", () => {
@@ -842,12 +849,14 @@
     );
 
     TKM.els.contentArea.querySelectorAll("[data-del-proj]").forEach((btn) =>
-      btn.addEventListener("click", async () => {
-        if (!confirm("Delete this project and all its completion logs & tasks?")) return;
-        await TKM.request(`/api/admin/projects/${btn.dataset.delProj}`, { method: "DELETE" });
-        TKM.toast("Project deleted.");
-        await loadAll();
-      })
+      btn.addEventListener("click", () =>
+        TKM.safeRun(async () => {
+          if (!confirm("Delete this project and all its completion logs & tasks?")) return;
+          await TKM.request(`/api/admin/projects/${btn.dataset.delProj}`, { method: "DELETE" });
+          TKM.toast("Project deleted.");
+          await loadAll();
+        })
+      )
     );
 
     document.getElementById("add-proj-btn").addEventListener("click", () => {
@@ -1175,20 +1184,24 @@
     );
 
     TKM.els.contentArea.querySelectorAll("[data-cancel]").forEach((btn) =>
-      btn.addEventListener("click", async () => {
-        await TKM.request(`/api/admin/tasks/${btn.dataset.cancel}/cancel`, { method: "PATCH" });
-        TKM.toast("Task cancelled.");
-        await loadAll();
-      })
+      btn.addEventListener("click", () =>
+        TKM.safeRun(async () => {
+          await TKM.request(`/api/admin/tasks/${btn.dataset.cancel}/cancel`, { method: "PATCH" });
+          TKM.toast("Task cancelled.");
+          await loadAll();
+        })
+      )
     );
 
     TKM.els.contentArea.querySelectorAll("[data-del-task]").forEach((btn) =>
-      btn.addEventListener("click", async () => {
-        if (!confirm("Delete this task?")) return;
-        await TKM.request(`/api/admin/tasks/${btn.dataset.delTask}`, { method: "DELETE" });
-        TKM.toast("Task deleted.");
-        await loadAll();
-      })
+      btn.addEventListener("click", () =>
+        TKM.safeRun(async () => {
+          if (!confirm("Delete this task?")) return;
+          await TKM.request(`/api/admin/tasks/${btn.dataset.delTask}`, { method: "DELETE" });
+          TKM.toast("Task deleted.");
+          await loadAll();
+        })
+      )
     );
   }
 
@@ -1425,12 +1438,14 @@
     );
 
     TKM.els.contentArea.querySelectorAll("[data-del-brule]").forEach((btn) =>
-      btn.addEventListener("click", async () => {
-        if (!confirm("Delete this buffer rule?")) return;
-        await TKM.request(`/api/admin/buffer-rules/${btn.dataset.delBrule}`, { method: "DELETE" });
-        TKM.toast("Buffer rule deleted.");
-        await loadAll();
-      })
+      btn.addEventListener("click", () =>
+        TKM.safeRun(async () => {
+          if (!confirm("Delete this buffer rule?")) return;
+          await TKM.request(`/api/admin/buffer-rules/${btn.dataset.delBrule}`, { method: "DELETE" });
+          TKM.toast("Buffer rule deleted.");
+          await loadAll();
+        })
+      )
     );
   }
 
@@ -1619,12 +1634,14 @@
     );
 
     TKM.els.contentArea.querySelectorAll("[data-del-q]").forEach((btn) =>
-      btn.addEventListener("click", async () => {
-        if (!confirm("Delete this quotation?")) return;
-        await TKM.request(`/api/billing/quotations/${btn.dataset.delQ}`, { method: "DELETE" });
-        TKM.toast("Quotation deleted.");
-        await loadAll();
-      })
+      btn.addEventListener("click", () =>
+        TKM.safeRun(async () => {
+          if (!confirm("Delete this quotation?")) return;
+          await TKM.request(`/api/billing/quotations/${btn.dataset.delQ}`, { method: "DELETE" });
+          TKM.toast("Quotation deleted.");
+          await loadAll();
+        })
+      )
     );
 
     document.getElementById("new-inv-btn").addEventListener("click", () => {
@@ -1716,44 +1733,52 @@
     );
 
     TKM.els.contentArea.querySelectorAll("[data-del-inv]").forEach((btn) =>
-      btn.addEventListener("click", async () => {
-        if (!confirm("Delete this invoice?")) return;
-        await TKM.request(`/api/billing/invoices/${btn.dataset.delInv}`, { method: "DELETE" });
-        TKM.toast("Invoice deleted.");
-        await loadAll();
-      })
+      btn.addEventListener("click", () =>
+        TKM.safeRun(async () => {
+          if (!confirm("Delete this invoice?")) return;
+          await TKM.request(`/api/billing/invoices/${btn.dataset.delInv}`, { method: "DELETE" });
+          TKM.toast("Invoice deleted.");
+          await loadAll();
+        })
+      )
     );
 
     TKM.els.contentArea.querySelectorAll("[data-send-q]").forEach((btn) =>
-      btn.addEventListener("click", async () => {
-        await TKM.request(`/api/billing/quotations/${btn.dataset.sendQ}`, {
-          method: "PUT",
-          body: JSON.stringify({ status: "Sent" })
-        });
-        TKM.toast("Quotation sent to client.");
-        await loadAll();
-      })
+      btn.addEventListener("click", () =>
+        TKM.safeRun(async () => {
+          await TKM.request(`/api/billing/quotations/${btn.dataset.sendQ}`, {
+            method: "PUT",
+            body: JSON.stringify({ status: "Sent" })
+          });
+          TKM.toast("Quotation sent to client.");
+          await loadAll();
+        })
+      )
     );
 
     TKM.els.contentArea.querySelectorAll("[data-proforma]").forEach((btn) =>
-      btn.addEventListener("click", async () => {
-        const res = await TKM.request(`/api/billing/quotations/${btn.dataset.proforma}/convert-proforma`, {
-          method: "POST"
-        });
-        TKM.toast(`Pro Forma ${res.invoiceNumber} generated!`);
-        await loadAll();
-      })
+      btn.addEventListener("click", () =>
+        TKM.safeRun(async () => {
+          const res = await TKM.request(`/api/billing/quotations/${btn.dataset.proforma}/convert-proforma`, {
+            method: "POST"
+          });
+          TKM.toast(`Pro Forma ${res.invoiceNumber} generated!`);
+          await loadAll();
+        })
+      )
     );
 
     TKM.els.contentArea.querySelectorAll("[data-final]").forEach((btn) =>
-      btn.addEventListener("click", async () => {
-        const res = await TKM.request(`/api/billing/invoices/${btn.dataset.final}/convert-final`, {
-          method: "POST",
-          body: JSON.stringify({ paymentNotes: "Payment confirmed by Admin" })
-        });
-        TKM.toast(`Final Tax Invoice ${res.invoiceNumber} issued!`);
-        await loadAll();
-      })
+      btn.addEventListener("click", () =>
+        TKM.safeRun(async () => {
+          const res = await TKM.request(`/api/billing/invoices/${btn.dataset.final}/convert-final`, {
+            method: "POST",
+            body: JSON.stringify({ paymentNotes: "Payment confirmed by Admin" })
+          });
+          TKM.toast(`Final Tax Invoice ${res.invoiceNumber} issued!`);
+          await loadAll();
+        })
+      )
     );
   }
 
