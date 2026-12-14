@@ -1,0 +1,703 @@
+(() => {
+  "use strict";
+
+  const TABS = [
+    { id: "overview", label: "Dashboard & Timer" },
+    { id: "tasks", label: "My Tasks" },
+    { id: "logs", label: "Project Completion Logs" },
+    { id: "attendance", label: "Attendance & Salary" },
+    { id: "profile", label: "My Profile" }
+  ];
+
+  let activeTab = "overview";
+  let cache = null;
+  let timerInterval = null;
+  let heartbeatInterval = null;
+  let sleepWatcherInterval = null;
+  let lastTickMs = Date.now();
+
+  function isMobileClient() {
+    return /Mobile|Android|iPhone|iPad|iPod|Opera Mini|IEMobile|WPDesktop/i.test(navigator.userAgent);
+  }
+
+  async function loadData() {
+    cache = await TKM.request("/api/employee/dashboard");
+    renderCurrent();
+  }
+
+  function clearWorkTimer() {
+    if (timerInterval) {
+      clearInterval(timerInterval);
+      timerInterval = null;
+    }
+    if (heartbeatInterval) {
+      clearInterval(heartbeatInterval);
+      heartbeatInterval = null;
+    }
+    if (sleepWatcherInterval) {
+      clearInterval(sleepWatcherInterval);
+      sleepWatcherInterval = null;
+    }
+  }
+
+  function startSessionMonitors(punchInIso) {
+    clearWorkTimer();
+    lastTickMs = Date.now();
+
+    const update = () => {
+      const el = document.getElementById("emp-live-timer");
+      if (!el) return;
+      const diffSec = Math.max(0, Math.floor((Date.now() - new Date(punchInIso).getTime()) / 1000));
+      const h = String(Math.floor(diffSec / 3600)).padStart(2, "0");
+      const m = String(Math.floor((diffSec % 3600) / 60)).padStart(2, "0");
+      const s = String(diffSec % 60).padStart(2, "0");
+      el.textContent = `${h}:${m}:${s}`;
+    };
+    update();
+    timerInterval = setInterval(update, 1000);
+
+    // Heartbeat every 15s
+    heartbeatInterval = setInterval(() => {
+      TKM.request("/api/employee/attendance/heartbeat", { method: "POST" }).catch(() => {});
+    }, 15000);
+
+    // Sleep / System Suspend detection (if gap > 45s between 5s ticks)
+    sleepWatcherInterval = setInterval(async () => {
+      const now = Date.now();
+      if (now - lastTickMs > 45000) {
+        clearWorkTimer();
+        await TKM.request("/api/employee/attendance/incident", {
+          method: "POST",
+          body: JSON.stringify({ incidentType: "SLEEP_OR_SUSPEND" })
+        }).catch(() => {});
+        await loadData();
+      }
+      lastTickMs = now;
+    }, 5000);
+  }
+
+  function getGpsCoords() {
+    return new Promise((resolve, reject) => {
+      if (!navigator.geolocation) {
+        reject(new Error("Geolocation is not supported by this browser."));
+        return;
+      }
+      navigator.geolocation.getCurrentPosition(
+        (pos) => resolve({ latitude: pos.coords.latitude, longitude: pos.coords.longitude }),
+        (err) => reject(new Error(`GPS access denied or unavailable (${err.message}).`)),
+        { enableHighAccuracy: true, timeout: 10000 }
+      );
+    });
+  }
+
+  async function handlePunch(type) {
+    if (isMobileClient()) {
+      TKM.toast("Mobile attendance is disabled. Please use your office laptop/desktop.");
+      return;
+    }
+    try {
+      TKM.toast("Verifying office GPS location...");
+      const coords = await getGpsCoords();
+      const res = await TKM.request(`/api/employee/attendance/${type}`, {
+        method: "POST",
+        body: JSON.stringify({ ...coords, isMobile: isMobileClient() })
+      });
+      TKM.toast(
+        type === "punch-in"
+          ? `Punched in (${res.distanceMeters}m from office)`
+          : `Punched out (${res.totalMinutes} mins recorded)`
+      );
+      await loadData();
+    } catch (err) {
+      TKM.toast(err.message);
+    }
+  }
+
+  async function handleUnlockRepunch(reason) {
+    if (isMobileClient()) {
+      TKM.toast("Mobile attendance is disabled. Please use your office laptop/desktop.");
+      return;
+    }
+    try {
+      TKM.toast("Verifying GPS & unlocking punch-in...");
+      const coords = await getGpsCoords();
+      await TKM.request("/api/employee/attendance/unlock-repunch", {
+        method: "POST",
+        body: JSON.stringify({ reason, ...coords, isMobile: isMobileClient() })
+      });
+      TKM.toast("Reason recorded & re-punched in!");
+      await loadData();
+    } catch (err) {
+      TKM.toast(err.message);
+    }
+  }
+
+  function renderCurrent() {
+    clearWorkTimer();
+    TKM.renderNav(TABS, activeTab, (tab) => {
+      activeTab = tab;
+      renderCurrent();
+    });
+
+    document.getElementById("topbar-title").textContent =
+      `Employee Workspace — ${TABS.find((t) => t.id === activeTab).label}`;
+
+    if (activeTab === "overview") renderOverview();
+    else if (activeTab === "tasks") renderTasks();
+    else if (activeTab === "logs") renderCompletionLogs();
+    else if (activeTab === "attendance") renderAttendance();
+    else renderProfile();
+  }
+
+  function renderOverview() {
+    const { tasks, todayAttendance, monthlySummary, profile, officeGeofence, lockedIncident } = cache;
+    const assigned = tasks.length;
+    const accepted = tasks.filter((t) => t.status === "Accepted" || t.status === "In Progress").length;
+    const pending = tasks.filter((t) => t.status === "Pending").length;
+    const completed = tasks.filter((t) => t.status === "Completed").length;
+    const isPunchedIn = todayAttendance && todayAttendance.status === "Active";
+    const mobileBlocked = isMobileClient();
+
+    TKM.els.contentArea.innerHTML = `
+      ${
+        lockedIncident
+          ? `
+        <div class="timer-banner is-locked">
+          <div style="flex:1 1 320px;">
+            <span class="eyebrow" style="color:#FECACA;">PUNCH-IN LOCKED &bull; ${TKM.esc(lockedIncident.incident_type)}</span>
+            <h3 style="color:#fff;margin-bottom:0.25rem;">System Off / Sleep / Signout Detected</h3>
+            <p style="font-size:0.84rem;color:rgba(255,255,255,0.85);">
+              Detected at ${new Date(lockedIncident.detected_at).toLocaleString()}. Provide a reason below to unlock and re-punch in.
+            </p>
+          </div>
+          <form id="unlock-repunch-form" style="display:flex;gap:0.6rem;flex-wrap:wrap;flex:1 1 320px;align-items:center;">
+            <input type="text" id="unlock-reason" placeholder="Reason for system off / sleep / signout..." required
+              style="flex:1 1 200px;padding:0.62rem 0.9rem;border-radius:999px;background:#fff;color:#121620;font-size:0.86rem;">
+            <button type="submit" class="btn btn-dark" ${mobileBlocked ? "disabled" : ""}>Submit Reason &amp; Re-Punch In</button>
+          </form>
+        </div>`
+          : `
+        <div class="timer-banner">
+          <div>
+            <span class="eyebrow" style="color:var(--color-canvas-soft);">Office Geofenced Attendance (${officeGeofence.radiusMeters}m radius &bull; Laptop/Desktop Only)</span>
+            <h3 style="color:#fff;margin-bottom:0.25rem;">${
+              mobileBlocked
+                ? "Mobile Attendance Disabled"
+                : isPunchedIn
+                  ? "Active Work Session Running"
+                  : todayAttendance
+                    ? "Today's Shift Completed"
+                    : "Ready to Punch In at Office"
+            }</h3>
+            <p style="font-size:0.84rem;color:rgba(255,255,255,0.7);">
+              ${TKM.esc(officeGeofence.name)} &bull; Login: ${
+                todayAttendance ? new Date(todayAttendance.punch_in_at).toLocaleTimeString() : "--"
+              } &bull; Logout: ${
+                todayAttendance && todayAttendance.punch_out_at
+                  ? new Date(todayAttendance.punch_out_at).toLocaleTimeString()
+                  : "--"
+              }
+            </p>
+            ${
+              cache.bufferSettings
+                ? `<p style="font-size:0.78rem;color:var(--color-canvas-soft);margin-top:0.2rem;">Shift: ${TKM.esc(cache.bufferSettings.shiftStartTime)} – ${TKM.esc(cache.bufferSettings.shiftEndTime)} &bull; Punch-In Buffer: ${cache.bufferSettings.punchInBufferMinutes}m &bull; Punch-Out Buffer: ${cache.bufferSettings.punchOutBufferMinutes}m &bull; Break Buffer: ${cache.bufferSettings.breakBufferMinutes}m</p>`
+                : ""
+            }
+          </div>
+          <div style="display:flex;align-items:center;gap:1.25rem;flex-wrap:wrap;">
+            <div class="timer-clock" id="emp-live-timer">${
+              todayAttendance && todayAttendance.total_minutes
+                ? `${Math.floor(todayAttendance.total_minutes / 60)}h ${todayAttendance.total_minutes % 60}m`
+                : "00:00:00"
+            }</div>
+            ${
+              mobileBlocked
+                ? `<span class="badge badge-red">Desktop Required</span>`
+                : isPunchedIn
+                  ? `<button class="btn btn-primary" id="punch-out-btn">Punch Out</button>`
+                  : !todayAttendance
+                    ? `<button class="btn btn-primary" id="punch-in-btn">Punch In (GPS)</button>`
+                    : `<span class="badge badge-green">Shift Logged</span>`
+            }
+          </div>
+        </div>`
+      }
+
+      <div class="kpi-grid">
+        <div class="kpi-card"><span>Assigned Tasks</span><strong>${assigned}</strong></div>
+        <div class="kpi-card"><span>Accepted / Active</span><strong>${accepted}</strong></div>
+        <div class="kpi-card is-accent"><span>Pending Tasks</span><strong>${pending}</strong></div>
+        <div class="kpi-card"><span>Completed Tasks</span><strong>${completed}</strong></div>
+        <div class="kpi-card"><span>Monthly Hours</span><strong>${(monthlySummary.totalMinutes / 60).toFixed(1)}h</strong></div>
+        <div class="kpi-card"><span>Monthly Salary</span><strong>${TKM.formatINR(profile.salary)}</strong></div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h3>My Assigned Clients (${(cache.assignedClients || []).length})</h3>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr><th>Client ID</th><th>Client &amp; Company</th><th>Services</th><th>Phone &amp; Mail Address</th></tr>
+            </thead>
+            <tbody>
+              ${
+                (cache.assignedClients || []).length === 0
+                  ? `<tr><td colspan="4">No clients assigned yet.</td></tr>`
+                  : cache.assignedClients
+                      .map(
+                        (c) => `
+                  <tr>
+                    <td><span class="badge badge-dark">${TKM.esc(c.client_code)}</span></td>
+                    <td><strong>${TKM.esc(c.client_name)}</strong><div style="font-size:0.78rem;color:var(--color-text-muted);">${TKM.esc(c.company_name)}</div></td>
+                    <td>${TKM.esc(c.services || "—")}</td>
+                    <td>${TKM.esc(c.phone)}<div style="font-size:0.78rem;">${TKM.esc(c.email)}</div></td>
+                  </tr>`
+                      )
+                      .join("")
+              }
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+
+    if (isPunchedIn && !lockedIncident) startSessionMonitors(todayAttendance.punch_in_at);
+
+    const unlockForm = document.getElementById("unlock-repunch-form");
+    if (unlockForm) {
+      unlockForm.addEventListener("submit", (e) => {
+        e.preventDefault();
+        handleUnlockRepunch(document.getElementById("unlock-reason").value);
+      });
+    }
+
+    const punchInBtn = document.getElementById("punch-in-btn");
+    if (punchInBtn) punchInBtn.addEventListener("click", () => handlePunch("punch-in"));
+    const punchOutBtn = document.getElementById("punch-out-btn");
+    if (punchOutBtn) punchOutBtn.addEventListener("click", () => handlePunch("punch-out"));
+  }
+
+  function renderTasks() {
+    const { tasks } = cache;
+    TKM.els.contentArea.innerHTML = `
+      <div class="card">
+        <div class="card-header"><h3>Assigned Tasks</h3></div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Task &amp; Project</th>
+                <th>Priority</th>
+                <th>Progress</th>
+                <th>Status</th>
+                <th>Due</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${
+                tasks.length === 0
+                  ? `<tr><td colspan="6">No tasks assigned.</td></tr>`
+                  : tasks
+                      .map(
+                        (t) => `
+                <tr>
+                  <td>
+                    <strong>${TKM.esc(t.title)}</strong>
+                    <div style="font-size:0.78rem;color:var(--color-text-muted);">${TKM.esc(t.project_name)} (${TKM.esc(t.company_name)})</div>
+                  </td>
+                  <td><span class="badge badge-gray">${TKM.esc(t.priority)}</span></td>
+                  <td style="min-width:110px;">
+                    <div class="progress-track"><div class="progress-fill" style="width:${t.progress_percent}%"></div></div>
+                    <small>${t.progress_percent}%</small>
+                  </td>
+                  <td>${TKM.statusBadge(t.status)}</td>
+                  <td>${TKM.esc(t.due_date || "—")}</td>
+                  <td style="display:flex;gap:0.4rem;flex-wrap:wrap;">
+                    ${
+                      t.status === "Pending"
+                        ? `<button class="btn btn-primary btn-sm" data-task-accept="${t.id}">Accept</button>
+                           <button class="btn btn-danger btn-sm" data-task-reject="${t.id}">Reject</button>`
+                        : t.status !== "Completed" && t.status !== "Cancelled" && t.status !== "Rejected"
+                          ? `<button class="btn btn-dark btn-sm" data-task-update="${t.id}">Update / Submit</button>`
+                          : ""
+                    }
+                  </td>
+                </tr>`
+                      )
+                      .join("")
+              }
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+
+    TKM.els.contentArea.querySelectorAll("[data-task-accept]").forEach((btn) =>
+      btn.addEventListener("click", () => taskAction(btn.dataset.taskAccept, { action: "accept" }))
+    );
+    TKM.els.contentArea.querySelectorAll("[data-task-reject]").forEach((btn) =>
+      btn.addEventListener("click", () => taskAction(btn.dataset.taskReject, { action: "reject" }))
+    );
+    TKM.els.contentArea.querySelectorAll("[data-task-update]").forEach((btn) =>
+      btn.addEventListener("click", () => openTaskUpdateModal(Number(btn.dataset.taskUpdate)))
+    );
+  }
+
+  async function taskAction(id, payload) {
+    try {
+      await TKM.request(`/api/employee/tasks/${id}/respond`, {
+        method: "POST",
+        body: JSON.stringify(payload)
+      });
+      TKM.toast("Task updated.");
+      await loadData();
+    } catch (err) {
+      TKM.toast(err.message);
+    }
+  }
+
+  function openTaskUpdateModal(taskId) {
+    const t = cache.tasks.find((item) => item.id === taskId);
+    if (!t) return;
+    TKM.openModal(
+      `Update Task: ${t.title}`,
+      `
+      <form id="task-update-form" class="stack-form">
+        <div class="form-group">
+          <label>Progress (%)</label>
+          <input type="number" id="tu-progress" min="0" max="100" value="${t.progress_percent}" required>
+        </div>
+        <div class="form-group">
+          <label>Submission / Work Link</label>
+          <input type="url" id="tu-link" value="${TKM.esc(t.submission_link || "")}" placeholder="https://...">
+        </div>
+        <div class="form-group">
+          <label>Completion Notes / Comments</label>
+          <textarea id="tu-notes" rows="3">${TKM.esc(t.completion_notes || "")}</textarea>
+        </div>
+        <div style="display:flex;gap:0.6rem;justify-content:flex-end;">
+          <button type="submit" class="btn btn-dark">Save Progress</button>
+          <button type="button" id="tu-submit-done" class="btn btn-primary">Submit Completed</button>
+        </div>
+      </form>`
+    );
+
+    document.getElementById("task-update-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      await taskAction(taskId, {
+        action: "progress",
+        progressPercent: Number(document.getElementById("tu-progress").value),
+        submissionLink: document.getElementById("tu-link").value,
+        completionNotes: document.getElementById("tu-notes").value
+      });
+      TKM.closeModal();
+    });
+
+    document.getElementById("tu-submit-done").addEventListener("click", async () => {
+      await taskAction(taskId, {
+        action: "submit",
+        submissionLink: document.getElementById("tu-link").value,
+        completionNotes: document.getElementById("tu-notes").value
+      });
+      TKM.closeModal();
+    });
+  }
+
+  function renderCompletionLogs() {
+    const { projects, recentLogs } = cache;
+    const today = new Date().toISOString().slice(0, 10);
+
+    TKM.els.contentArea.innerHTML = `
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3>Update Project Completion Log</h3>
+            <p style="font-size:0.84rem;color:var(--color-text-muted);">Every update is immediately visible in the client's individual portal.</p>
+          </div>
+        </div>
+        <form id="completion-log-form" class="form-grid">
+          <div class="form-group">
+            <label>Assigned Project</label>
+            <select id="cl-project" required>
+              ${
+                projects.length === 0
+                  ? `<option value="">No assigned projects</option>`
+                  : projects.map((p) => `<option value="${p.id}">${TKM.esc(p.project_name)} (${TKM.esc(p.company_name)})</option>`).join("")
+              }
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Current Status</label>
+            <select id="cl-status" required>
+              <option>In Progress</option>
+              <option>Under Review</option>
+              <option>Client Review</option>
+              <option>Completed</option>
+              <option>On Hold</option>
+              <option>Assigned</option>
+              <option>Not Started</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Work Completed</label>
+            <input type="text" id="cl-work" placeholder="e.g. Payment gateway & checkout deployed" required>
+          </div>
+          <div class="form-group">
+            <label>Completion Date</label>
+            <input type="date" id="cl-date" value="${today}" required>
+          </div>
+          <div class="form-group">
+            <label>Project Link / Preview Link</label>
+            <input type="url" id="cl-link" placeholder="https://staging.techkeymonk.com/...">
+          </div>
+          <div class="form-group">
+            <label>Overall Completion %</label>
+            <input type="number" id="cl-progress" min="0" max="100" value="80">
+          </div>
+          <div class="form-group full">
+            <label>Work Description</label>
+            <textarea id="cl-desc" rows="2" placeholder="Describe the completed milestone..." required></textarea>
+          </div>
+          <div class="form-group full">
+            <label>Additional Notes</label>
+            <input type="text" id="cl-notes" placeholder="Optional client notes">
+          </div>
+          <div class="form-group full">
+            <button type="submit" class="btn btn-primary" ${projects.length === 0 ? "disabled" : ""}>
+              Publish Completion Log to Client Portal
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <div class="card">
+        <div class="card-header"><h3>Your Submitted Logs</h3></div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>Project</th><th>Work Completed</th><th>Link</th><th>Status</th><th>Date</th></tr></thead>
+            <tbody>
+              ${
+                recentLogs.length === 0
+                  ? `<tr><td colspan="5">No logs yet.</td></tr>`
+                  : recentLogs
+                      .map(
+                        (l) => `
+                <tr>
+                  <td><strong>${TKM.esc(l.project_name)}</strong></td>
+                  <td>${TKM.esc(l.work_completed)}</td>
+                  <td>${l.project_link ? `<a href="${TKM.esc(l.project_link)}" target="_blank" style="color:var(--color-accent);">Open &nearr;</a>` : "—"}</td>
+                  <td>${TKM.statusBadge(l.status)}</td>
+                  <td>${TKM.esc(l.completion_date)}</td>
+                </tr>`
+                      )
+                      .join("")
+              }
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+
+    const form = document.getElementById("completion-log-form");
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      try {
+        await TKM.request("/api/employee/completion-logs", {
+          method: "POST",
+          body: JSON.stringify({
+            projectId: Number(document.getElementById("cl-project").value),
+            status: document.getElementById("cl-status").value,
+            workCompleted: document.getElementById("cl-work").value,
+            completionDate: document.getElementById("cl-date").value,
+            projectLink: document.getElementById("cl-link").value,
+            progressPercent: Number(document.getElementById("cl-progress").value),
+            workDescription: document.getElementById("cl-desc").value,
+            additionalNotes: document.getElementById("cl-notes").value
+          })
+        });
+        TKM.toast("Completion log published & synced to Client Portal!");
+        await loadData();
+      } catch (err) {
+        TKM.toast(err.message);
+      }
+    });
+  }
+
+  function renderAttendance() {
+    const { attendanceHistory, monthlySummary, profile } = cache;
+    TKM.els.contentArea.innerHTML = `
+      <div class="kpi-grid">
+        <div class="kpi-card"><span>Current Month</span><strong>${TKM.esc(monthlySummary.month)}</strong></div>
+        <div class="kpi-card"><span>Days Present</span><strong>${monthlySummary.daysPresent}</strong></div>
+        <div class="kpi-card"><span>Total Hours</span><strong>${(monthlySummary.totalMinutes / 60).toFixed(1)} hrs</strong></div>
+        <div class="kpi-card is-accent"><span>Monthly Salary</span><strong>${TKM.formatINR(profile.salary)}</strong></div>
+      </div>
+      <div class="card">
+        <div class="card-header"><h3>Buffer Time &amp; Salary Deduction Rules</h3></div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>Rule Name</th><th>Buffer Type</th><th>Buffer Time</th><th>Salary Deduction</th></tr></thead>
+            <tbody>
+              ${
+                (cache.bufferRules || []).length === 0
+                  ? `<tr><td colspan="4">No active buffer deduction rules.</td></tr>`
+                  : cache.bufferRules
+                      .map(
+                        (r) => `
+                  <tr>
+                    <td><strong>${TKM.esc(r.rule_name)}</strong></td>
+                    <td><span class="badge badge-gray">${TKM.esc(r.buffer_type)}</span></td>
+                    <td>${r.buffer_minutes} mins</td>
+                    <td><strong>${r.deduction_type === "PERCENT" ? `${r.deduction_amount}%` : TKM.formatINR(r.deduction_amount)}</strong></td>
+                  </tr>`
+                      )
+                      .join("")
+              }
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header"><h3>Daily Attendance History</h3></div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>Date</th><th>Punch In</th><th>Punch Out</th><th>Distance</th><th>Total Hours</th><th>Status</th></tr></thead>
+            <tbody>
+              ${
+                attendanceHistory.length === 0
+                  ? `<tr><td colspan="6">No attendance records yet.</td></tr>`
+                  : attendanceHistory
+                      .map(
+                        (a) => `
+                <tr>
+                  <td><strong>${TKM.esc(a.work_date)}</strong></td>
+                  <td>${new Date(a.punch_in_at).toLocaleTimeString()}</td>
+                  <td>${a.punch_out_at ? new Date(a.punch_out_at).toLocaleTimeString() : "—"}</td>
+                  <td>${a.distance_meters}m</td>
+                  <td>${(a.total_minutes / 60).toFixed(2)}h</td>
+                  <td>${TKM.statusBadge(a.status)}</td>
+                </tr>`
+                      )
+                      .join("")
+              }
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+
+    const fileInput = document.getElementById("ep-photo-file");
+    const urlInput = document.getElementById("ep-photo-url");
+    fileInput.addEventListener("change", () => {
+      const file = fileInput.files && fileInput.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        urlInput.value = String(reader.result || "");
+      };
+      reader.readAsDataURL(file);
+    });
+
+    document.getElementById("photo-update-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      try {
+        await TKM.request("/api/employee/profile/photo", {
+          method: "PATCH",
+          body: JSON.stringify({ photoUrl: urlInput.value })
+        });
+        TKM.toast("Profile photo updated.");
+        await loadData();
+      } catch (err) {
+        TKM.toast(err.message);
+      }
+    });
+  }
+
+  function renderProfile() {
+    const p = cache.profile;
+    const initials = (p.full_name || "EM")
+      .split(" ")
+      .map((x) => x[0])
+      .join("")
+      .slice(0, 2)
+      .toUpperCase();
+
+    TKM.els.contentArea.innerHTML = `
+      <div class="card">
+        <div class="card-header"><h3>Employee Profile (${TKM.esc(p.emp_id)})</h3></div>
+
+        <div class="profile-photo-wrap">
+          ${
+            p.photo_url
+              ? `<img src="${TKM.esc(p.photo_url)}" alt="${TKM.esc(p.full_name)}" class="profile-avatar-lg">`
+              : `<div class="profile-avatar-lg">${TKM.esc(initials)}</div>`
+          }
+          <form id="photo-update-form" style="display:flex;gap:0.6rem;flex-wrap:wrap;align-items:flex-end;flex:1;">
+            <div class="form-group" style="flex:1 1 220px;">
+              <label>Update Profile Photo (URL or Upload Image)</label>
+              <input type="url" id="ep-photo-url" value="${TKM.esc(p.photo_url || "")}" placeholder="https://... or choose file below">
+            </div>
+            <div class="form-group">
+              <label>Upload File</label>
+              <input type="file" id="ep-photo-file" accept="image/*" style="padding:0.45rem;">
+            </div>
+            <button type="submit" class="btn btn-primary btn-sm">Save Photo</button>
+          </form>
+        </div>
+
+        <div class="form-grid">
+          <div class="form-group"><label>Full Name</label><input value="${TKM.esc(p.full_name)}" readonly></div>
+          <div class="form-group"><label>Designation &amp; Department</label><input value="${TKM.esc(p.designation)} — ${TKM.esc(p.department)}" readonly></div>
+          <div class="form-group"><label>Email</label><input value="${TKM.esc(p.email)}" readonly></div>
+          <div class="form-group"><label>Phone</label><input value="${TKM.esc(p.phone)}" readonly></div>
+          <div class="form-group"><label>Joining Date</label><input value="${TKM.esc(p.joining_date)}" readonly></div>
+          <div class="form-group"><label>Blood Group</label><input value="${TKM.esc(p.blood_group || "—")}" readonly></div>
+          <div class="form-group"><label>Aadhaar (Encrypted / Masked)</label><input value="${TKM.esc(p.aadhaar_masked)}" readonly></div>
+          <div class="form-group"><label>PAN (Encrypted / Masked)</label><input value="${TKM.esc(p.pan_masked)}" readonly></div>
+          <div class="form-group full">
+            <label>Social Links</label>
+            <div style="padding:0.45rem 0;">${TKM.renderSocialIcons(p.social_links)}</div>
+          </div>
+        </div>
+      </div>
+    `;
+
+    const fileInput = document.getElementById("ep-photo-file");
+    const urlInput = document.getElementById("ep-photo-url");
+    fileInput.addEventListener("change", () => {
+      const file = fileInput.files && fileInput.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        urlInput.value = String(reader.result || "");
+      };
+      reader.readAsDataURL(file);
+    });
+
+    document.getElementById("photo-update-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      try {
+        await TKM.request("/api/employee/profile/photo", {
+          method: "PATCH",
+          body: JSON.stringify({ photoUrl: urlInput.value })
+        });
+        TKM.toast("Profile photo updated.");
+        await loadData();
+      } catch (err) {
+        TKM.toast(err.message);
+      }
+    });
+  }
+
+  window.TKM_EMPLOYEE = {
+    mount() {
+      activeTab = "overview";
+      TKM.state.onLiveRefresh = loadData;
+      loadData();
+    }
+  };
+})();

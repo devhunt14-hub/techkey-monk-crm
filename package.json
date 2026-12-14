@@ -1,0 +1,15 @@
+{
+  "name": "techkey-monk-workspace",
+  "version": "1.0.0",
+  "description": "Techkey Monk Client Management, Project Tracking, Employee Workspace, Attendance, Task & Billing System",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node server/index.js"
+  },
+  "dependencies": {
+    "cookie-parser": "^1.4.7",
+    "docx": "^9.1.1",
+    "express": "^4.21.2",
+    "pdfkit": "^0.16.0"
+  }
+}

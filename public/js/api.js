@@ -1,0 +1,400 @@
+(() => {
+  "use strict";
+
+  const ROLE_HOME = {
+    ADMIN: "/admin",
+    EMPLOYEE: "/employee",
+    CLIENT: "/client"
+  };
+
+  const state = {
+    user: null,
+    activeTab: "",
+    sse: null,
+    onLiveRefresh: null
+  };
+
+  function getEls() {
+    return {
+      appShell: document.getElementById("app-shell"),
+      sidebar: document.getElementById("sidebar"),
+      sidebarNav: document.getElementById("sidebar-nav"),
+      sidebarRole: document.getElementById("sidebar-role-badge"),
+      userAvatar: document.getElementById("user-avatar"),
+      userName: document.getElementById("user-name"),
+      userSub: document.getElementById("user-sub"),
+      topbarTitle: document.getElementById("topbar-title"),
+      contentArea: document.getElementById("content-area"),
+      liveText: document.getElementById("live-status-text"),
+      notifBtn: document.getElementById("notif-btn"),
+      notifBadge: document.getElementById("notif-badge"),
+      notifDropdown: document.getElementById("notif-dropdown"),
+      notifList: document.getElementById("notif-list"),
+      markAllReadBtn: document.getElementById("mark-all-read-btn"),
+      modal: document.getElementById("app-modal"),
+      modalTitle: document.getElementById("modal-title"),
+      modalBody: document.getElementById("modal-body"),
+      modalCloseBtn: document.getElementById("modal-close-btn"),
+      toast: document.getElementById("toast")
+    };
+  }
+
+  const els = new Proxy(
+    {},
+    {
+      get(_, prop) {
+        return getEls()[prop];
+      }
+    }
+  );
+
+  async function request(url, options = {}) {
+    const res = await fetch(url, {
+      credentials: "same-origin",
+      headers: {
+        "Content-Type": "application/json",
+        ...(options.headers || {})
+      },
+      ...options
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error || `Request failed (${res.status})`);
+    }
+    return data;
+  }
+
+  function esc(val) {
+    return String(val ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function formatINR(num) {
+    return `₹${Number(num || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  }
+
+  function statusBadge(status) {
+    const s = String(status || "");
+    if (["Completed", "Paid", "Accepted"].includes(s)) return `<span class="badge badge-green">${esc(s)}</span>`;
+    if (["In Progress", "Active", "Sent", "Partially Paid"].includes(s)) return `<span class="badge badge-red">${esc(s)}</span>`;
+    if (["Under Review", "Client Review", "Viewed", "Pending Payment"].includes(s)) return `<span class="badge badge-amber">${esc(s)}</span>`;
+    if (["Cancelled", "Rejected", "Overdue", "Expired"].includes(s)) return `<span class="badge badge-dark">${esc(s)}</span>`;
+    return `<span class="badge badge-gray">${esc(s)}</span>`;
+  }
+
+  function renderSocialIcons(links) {
+    if (!links || typeof links !== "object") return "—";
+    const defs = [
+      {
+        key: "linkedin",
+        label: "LinkedIn",
+        svg: `<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19 3a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14m-.5 15.5v-5.3a3.26 3.26 0 0 0-3.26-3.26c-.85 0-1.84.52-2.28 1.3v-1.11h-2.79v8.37h2.79v-4.93c0-.77.62-1.4 1.39-1.4a1.4 1.4 0 0 1 1.4 1.4v4.93h2.75M6.88 8.56a1.68 1.68 0 0 0 1.68-1.68c0-.93-.75-1.69-1.68-1.69a1.69 1.69 0 0 0-1.69 1.69c0 .93.76 1.68 1.69 1.68m1.39 9.94v-8.37H5.5v8.37h2.77z"/></svg>`
+      },
+      {
+        key: "instagram",
+        label: "Instagram",
+        svg: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2" width="20" height="20" rx="5" ry="5"></rect><path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"></path><line x1="17.5" y1="6.5" x2="17.51" y2="6.5"></line></svg>`
+      },
+      {
+        key: "facebook",
+        label: "Facebook",
+        svg: `<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M14 13.5h2.5l1-4H14v-2c0-1.03 0-2 2-2h1.5V2.14c-.326-.043-1.557-.14-2.857-.14C11.928 2 10 3.657 10 6.7v2.8H7v4h3V22h4v-8.5z"/></svg>`
+      },
+      {
+        key: "threads",
+        label: "Threads",
+        svg: `<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12.186 24h-.007c-3.581-.024-6.334-1.205-8.184-3.509C2.35 18.44 1.5 15.586 1.472 12.01v-.017c.03-3.579.879-6.43 2.525-8.482C5.845 1.205 8.6.024 12.18 0h.014c2.746.02 5.043.725 6.826 2.098 1.677 1.29 2.858 3.13 3.509 5.467l-2.04.569c-1.104-3.96-3.898-5.984-8.304-6.015-2.91.022-5.11.936-6.54 2.717C4.307 6.504 3.616 8.914 3.589 12c.027 3.086.718 5.496 2.057 7.164 1.43 1.783 3.631 2.698 6.54 2.717 2.623-.02 4.358-.631 5.8-2.045 1.647-1.613 1.618-3.593 1.09-4.798-.31-.71-.873-1.3-1.634-1.75-.192 1.352-.622 2.446-1.284 3.272-.886 1.102-2.14 1.704-3.73 1.79-1.202.065-2.361-.218-3.259-.801-1.063-.689-1.685-1.74-1.752-2.964-.065-1.19.408-2.285 1.33-3.082.88-.76 2.119-1.207 3.583-1.291a13.853 13.853 0 0 1 3.02.142c-.126-.742-.375-1.332-.75-1.757-.513-.586-1.308-.883-2.359-.89h-.029c-.844 0-1.992.232-2.721 1.32l-1.757-1.182c.98-1.454 2.568-2.256 4.478-2.256h.044c3.194.02 5.097 1.975 5.287 5.388.108.046.216.094.321.142 1.49.7 2.58 1.761 3.154 3.07.797 1.82.871 4.79-1.548 7.158-1.85 1.81-4.094 2.628-7.277 2.65Zm1.003-11.69c-.242 0-.487.007-.739.021-1.836.103-2.98.946-2.916 2.143.067 1.256 1.452 1.839 2.784 1.767 1.224-.065 2.818-.543 3.086-3.71a10.5 10.5 0 0 0-2.215-.221z"/></svg>`
+      }
+    ];
+
+    const buttons = defs
+      .filter((d) => links[d.key] && String(links[d.key]).trim())
+      .map(
+        (d) =>
+          `<a href="${esc(links[d.key].trim())}" class="social-icon-btn" target="_blank" rel="noopener noreferrer" title="${d.label}" aria-label="${d.label}">${d.svg}</a>`
+      )
+      .join("");
+
+    return buttons ? `<div class="social-links-row">${buttons}</div>` : "—";
+  }
+
+  let toastTimer = null;
+  function toast(msg) {
+    const toastEl = document.getElementById("toast");
+    if (!toastEl) return;
+    toastEl.textContent = msg;
+    toastEl.classList.add("is-visible");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove("is-visible"), 2800);
+  }
+
+  function openModal(title, html) {
+    document.getElementById("modal-title").textContent = title;
+    document.getElementById("modal-body").innerHTML = html;
+    document.getElementById("app-modal").hidden = false;
+  }
+
+  function closeModal() {
+    const modal = document.getElementById("app-modal");
+    if (!modal) return;
+    modal.hidden = true;
+    document.getElementById("modal-body").innerHTML = "";
+  }
+
+  async function loadNotifications() {
+    try {
+      const { notifications, unreadCount } = await request("/api/notifications");
+      const badge = document.getElementById("notif-badge");
+      const list = document.getElementById("notif-list");
+      if (!badge || !list) return;
+
+      if (unreadCount > 0) {
+        badge.hidden = false;
+        badge.textContent = unreadCount > 99 ? "99+" : String(unreadCount);
+      } else {
+        badge.hidden = true;
+      }
+
+      list.innerHTML =
+        notifications.length === 0
+          ? `<div class="notif-item">No notifications yet.</div>`
+          : notifications
+              .map(
+                (n) => `
+              <div class="notif-item ${n.is_read ? "" : "is-unread"}">
+                <strong>${esc(n.title)}</strong>
+                <span>${esc(n.message)}</span>
+                <time>${esc(n.created_at)}</time>
+              </div>`
+              )
+              .join("");
+    } catch {
+      // Ignore transient errors
+    }
+  }
+
+  let pendingLiveRefresh = false;
+  let hadDisconnected = false;
+
+  function isEditingInContentForm() {
+    const active = document.activeElement;
+    const content = document.getElementById("content-area");
+    if (!active || !content || !content.contains(active)) return false;
+    return ["INPUT", "TEXTAREA", "SELECT"].includes(active.tagName);
+  }
+
+  function triggerLiveRefresh() {
+    if (typeof state.onLiveRefresh !== "function") return;
+    if (isEditingInContentForm()) {
+      pendingLiveRefresh = true;
+      return;
+    }
+    pendingLiveRefresh = false;
+    state.onLiveRefresh();
+  }
+
+  function connectSSE() {
+    if (state.sse) state.sse.close();
+    const sse = new EventSource("/api/events");
+
+    sse.addEventListener("connected", () => {
+      const statusEl = document.getElementById("live-status-text");
+      if (statusEl) statusEl.textContent = "Live Sync";
+      if (hadDisconnected) {
+        hadDisconnected = false;
+        triggerLiveRefresh();
+      }
+    });
+
+    sse.onerror = () => {
+      hadDisconnected = true;
+      const statusEl = document.getElementById("live-status-text");
+      if (statusEl) statusEl.textContent = "Reconnecting...";
+    };
+
+    const eventLabels = {
+      project_updated: "Project & completion logs updated",
+      task_updated: "Task status updated",
+      billing_updated: "Quotation / Invoice updated",
+      attendance_updated: "Attendance updated",
+      client_updated: "Client directory updated",
+      employee_updated: "Employee directory updated",
+      service_updated: "Services catalog updated"
+    };
+
+    Object.keys(eventLabels).forEach((ev) => {
+      sse.addEventListener(ev, () => {
+        loadNotifications();
+        triggerLiveRefresh();
+        toast(`Live Sync: ${eventLabels[ev]}`);
+      });
+    });
+
+    document.addEventListener("focusout", () => {
+      if (pendingLiveRefresh) {
+        setTimeout(() => {
+          if (pendingLiveRefresh && !isEditingInContentForm()) {
+            triggerLiveRefresh();
+          }
+        }, 120);
+      }
+    });
+
+    state.sse = sse;
+  }
+
+  function renderNav(tabs, activeId, onSelect) {
+    state.activeTab = activeId;
+    const nav = document.getElementById("sidebar-nav");
+    const sidebar = document.getElementById("sidebar");
+    nav.innerHTML = tabs
+      .map(
+        (t) => `<button type="button" class="nav-item ${t.id === activeId ? "is-active" : ""}" data-tab="${esc(t.id)}">${esc(t.label)}</button>`
+      )
+      .join("");
+
+    nav.querySelectorAll(".nav-item").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const nextId = btn.dataset.tab;
+        sidebar.classList.remove("is-open");
+        onSelect(nextId);
+      });
+    });
+  }
+
+  async function bootLoginPage() {
+    try {
+      const { user } = await request("/api/auth/me");
+      if (user && ROLE_HOME[user.role]) {
+        window.location.replace(ROLE_HOME[user.role]);
+        return;
+      }
+    } catch {
+      // Not authenticated yet; stay on login page
+    }
+
+    const form = document.getElementById("login-form");
+    const identifier = document.getElementById("login-identifier");
+    const password = document.getElementById("login-password");
+    const errorBox = document.getElementById("login-error");
+
+    document.querySelectorAll(".demo-pill").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        identifier.value = btn.dataset.user;
+        password.value = btn.dataset.pass;
+        form.requestSubmit();
+      });
+    });
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      errorBox.hidden = true;
+      try {
+        const { user } = await request("/api/auth/login", {
+          method: "POST",
+          body: JSON.stringify({
+            identifier: identifier.value,
+            password: password.value
+          })
+        });
+        window.location.replace(ROLE_HOME[user.role] || "/");
+      } catch (err) {
+        errorBox.textContent = err.message;
+        errorBox.hidden = false;
+      }
+    });
+  }
+
+  async function bootRolePage(expectedRole, onReady) {
+    let user = null;
+    try {
+      const res = await request("/api/auth/me");
+      user = res.user;
+    } catch {
+      window.location.replace("/");
+      return;
+    }
+
+    if (!user || user.role !== expectedRole) {
+      window.location.replace(ROLE_HOME[user?.role] || "/");
+      return;
+    }
+
+    state.user = user;
+    document.getElementById("app-shell").hidden = false;
+
+    const initials = (user.full_name || "TM")
+      .split(" ")
+      .map((p) => p[0])
+      .join("")
+      .slice(0, 2)
+      .toUpperCase();
+
+    document.getElementById("user-avatar").textContent = initials;
+    document.getElementById("user-name").textContent = user.full_name;
+    document.getElementById("user-sub").textContent =
+      user.role === "EMPLOYEE"
+        ? `${user.empId || ""} · ${user.designation || "Employee"}`
+        : user.role === "CLIENT"
+          ? `${user.clientCode || ""} · ${user.companyName || "Client"}`
+          : "Administrator";
+
+    document.getElementById("logout-btn").addEventListener("click", async () => {
+      await request("/api/auth/logout", { method: "POST" }).catch(() => {});
+      if (state.sse) state.sse.close();
+      window.location.replace("/");
+    });
+
+    document.getElementById("menu-toggle-btn").addEventListener("click", () => {
+      document.getElementById("sidebar").classList.add("is-open");
+    });
+    document.getElementById("sidebar-close-btn").addEventListener("click", () => {
+      document.getElementById("sidebar").classList.remove("is-open");
+    });
+
+    document.getElementById("notif-btn").addEventListener("click", () => {
+      const dd = document.getElementById("notif-dropdown");
+      dd.hidden = !dd.hidden;
+    });
+    document.getElementById("mark-all-read-btn").addEventListener("click", async () => {
+      await request("/api/notifications/read-all", { method: "POST" });
+      loadNotifications();
+    });
+    document.addEventListener("click", (e) => {
+      if (!e.target.closest(".notif-wrap")) {
+        const dd = document.getElementById("notif-dropdown");
+        if (dd) dd.hidden = true;
+      }
+    });
+
+    document.getElementById("modal-close-btn").addEventListener("click", closeModal);
+    document.getElementById("app-modal").addEventListener("click", (e) => {
+      if (e.target.id === "app-modal") closeModal();
+    });
+
+    connectSSE();
+    loadNotifications();
+    onReady();
+  }
+
+  window.TKM = {
+    state,
+    els,
+    request,
+    esc,
+    formatINR,
+    statusBadge,
+    renderSocialIcons,
+    toast,
+    openModal,
+    closeModal,
+    renderNav,
+    loadNotifications,
+    bootLoginPage,
+    bootRolePage
+  };
+})();

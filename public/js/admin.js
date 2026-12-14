@@ -1,0 +1,1767 @@
+(() => {
+  "use strict";
+
+  const TABS = [
+    { id: "overview", label: "Dashboard" },
+    { id: "services", label: "Services" },
+    { id: "employees", label: "Employees" },
+    { id: "clients", label: "Clients" },
+    { id: "tasks", label: "Tasks" },
+    { id: "projects", label: "Projects & Logs" },
+    { id: "attendance", label: "Attendance & Geofence" },
+    { id: "billing", label: "Quotation & Invoices" }
+  ];
+
+  function getActiveServiceNames() {
+    return (cache.services || []).filter((s) => s.is_active).map((s) => s.name);
+  }
+
+  let activeTab = "overview";
+  let clientServiceFilter = "All";
+  let serviceCategoryFilter = "All";
+  let cache = {};
+
+  async function loadAll() {
+    const [dash, clients, services, employees, projects, tasks, attendance, quotations, invoices] =
+      await Promise.all([
+        TKM.request("/api/admin/dashboard"),
+        TKM.request("/api/admin/clients"),
+        TKM.request("/api/admin/services"),
+        TKM.request("/api/admin/employees"),
+        TKM.request("/api/admin/projects"),
+        TKM.request("/api/admin/tasks"),
+        TKM.request("/api/admin/attendance"),
+        TKM.request("/api/billing/quotations"),
+        TKM.request("/api/billing/invoices")
+      ]);
+    cache = {
+      dash,
+      clients: clients.clients,
+      services: services.services,
+      employees: employees.employees,
+      projects: projects.projects,
+      tasks: tasks.tasks,
+      attendance: attendance.records,
+      officeGeofence: attendance.officeGeofence,
+      bufferSettings: attendance.bufferSettings || {},
+      bufferRules: attendance.bufferRules || [],
+      quotations: quotations.quotations,
+      invoices: invoices.invoices
+    };
+    renderCurrent();
+  }
+
+  function renderCurrent() {
+    TKM.renderNav(TABS, activeTab, (tab) => {
+      activeTab = tab;
+      renderCurrent();
+    });
+    document.getElementById("topbar-title").textContent =
+      `Admin Dashboard — ${TABS.find((t) => t.id === activeTab).label}`;
+
+    if (activeTab === "overview") renderOverview();
+    else if (activeTab === "clients") renderClients();
+    else if (activeTab === "services") renderServices();
+    else if (activeTab === "employees") renderEmployees();
+    else if (activeTab === "projects") renderProjects();
+    else if (activeTab === "tasks") renderTasks();
+    else if (activeTab === "attendance") renderAttendance();
+    else renderBilling();
+  }
+
+  function renderOverview() {
+    const k = cache.dash.kpis;
+    TKM.els.contentArea.innerHTML = `
+      <div class="kpi-grid">
+        <div class="kpi-card"><span>Total Employees</span><strong>${k.totalEmployees}</strong></div>
+        <div class="kpi-card"><span>Total Clients</span><strong>${k.totalClients}</strong></div>
+        <div class="kpi-card is-accent"><span>Active Projects</span><strong>${k.activeProjects}</strong></div>
+        <div class="kpi-card"><span>Completed Projects</span><strong>${k.completedProjects}</strong></div>
+        <div class="kpi-card"><span>Pending Tasks</span><strong>${k.pendingTasks}</strong></div>
+        <div class="kpi-card"><span>Today Attendance</span><strong>${k.todayAttendanceCount}</strong></div>
+        <div class="kpi-card"><span>Total Work Hours</span><strong>${k.totalWorkingHours}h</strong></div>
+        <div class="kpi-card"><span>Pending Quotations</span><strong>${k.pendingQuotations}</strong></div>
+        <div class="kpi-card"><span>Generated Invoices</span><strong>${k.generatedInvoices}</strong></div>
+      </div>
+    `;
+  }
+
+  function renderDropdownSlicer(id, placeholder, options, selected = []) {
+    const selectedClean = selected.filter(Boolean);
+    const label =
+      selectedClean.length > 0 ? selectedClean.join(", ") : placeholder;
+
+    return `
+      <div class="dropdown-slicer" id="${id}" data-placeholder="${TKM.esc(placeholder)}">
+        <button type="button" class="dropdown-slicer-btn" aria-expanded="false">
+          <span class="dropdown-slicer-text">${TKM.esc(label)}</span>
+          <span aria-hidden="true">&#9662;</span>
+        </button>
+        <div class="dropdown-slicer-menu" hidden>
+          ${
+            options.length === 0
+              ? `<div style="padding:0.5rem 0.65rem;font-size:0.82rem;color:var(--color-text-muted);">No services available.</div>`
+              : options
+                  .map((opt) => {
+                    const checked = selectedClean.includes(opt);
+                    return `
+                    <label class="dropdown-slicer-option">
+                      <input type="checkbox" value="${TKM.esc(opt)}" ${checked ? "checked" : ""}>
+                      <span>${TKM.esc(opt)}</span>
+                    </label>`;
+                  })
+                  .join("")
+          }
+        </div>
+      </div>
+    `;
+  }
+
+  function bindDropdownSlicer(id) {
+    const root = document.getElementById(id);
+    if (!root) return;
+    const btn = root.querySelector(".dropdown-slicer-btn");
+    const textEl = root.querySelector(".dropdown-slicer-text");
+    const menu = root.querySelector(".dropdown-slicer-menu");
+    const placeholder = root.dataset.placeholder || "Select options";
+
+    const updateLabel = () => {
+      const vals = Array.from(root.querySelectorAll("input:checked")).map((i) => i.value);
+      textEl.textContent = vals.length > 0 ? vals.join(", ") : placeholder;
+    };
+
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const willOpen = menu.hidden;
+      document.querySelectorAll(".dropdown-slicer-menu").forEach((m) => (m.hidden = true));
+      menu.hidden = !willOpen;
+      btn.setAttribute("aria-expanded", String(willOpen));
+    });
+
+    menu.addEventListener("click", (e) => e.stopPropagation());
+    root.querySelectorAll("input[type='checkbox']").forEach((cb) => {
+      cb.addEventListener("change", updateLabel);
+    });
+
+    document.addEventListener("click", () => {
+      menu.hidden = true;
+      btn.setAttribute("aria-expanded", "false");
+    });
+  }
+
+  function renderClients() {
+    const activeServiceNames = getActiveServiceNames();
+    const filteredClients =
+      clientServiceFilter === "All"
+        ? cache.clients
+        : cache.clients.filter((c) =>
+            (c.services || "")
+              .split(",")
+              .map((s) => s.trim())
+              .includes(clientServiceFilter)
+          );
+
+    TKM.els.contentArea.innerHTML = `
+      <div class="card">
+        <div class="card-header">
+          <div style="display:flex;align-items:center;gap:0.9rem;flex-wrap:wrap;">
+            <h3>Clients (${filteredClients.length})</h3>
+            <select id="client-filter-dropdown" class="slicer-select" aria-label="Filter clients by service">
+              <option value="All" ${clientServiceFilter === "All" ? "selected" : ""}>All Services</option>
+              ${activeServiceNames
+                .map(
+                  (srv) =>
+                    `<option value="${TKM.esc(srv)}" ${clientServiceFilter === srv ? "selected" : ""}>${TKM.esc(srv)}</option>`
+                )
+                .join("")}
+            </select>
+          </div>
+          <button class="btn btn-primary btn-sm" id="add-client-btn">+ Onboard Client</button>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>Client ID</th><th>Client &amp; Company</th><th>Services</th><th>Phone &amp; Mail Address</th><th>Assigned Employee</th><th>Projects</th><th>Actions</th></tr></thead>
+            <tbody>
+              ${
+                filteredClients.length === 0
+                  ? `<tr><td colspan="7">${clientServiceFilter === "All" ? 'No clients onboarded yet. Click "+ Onboard Client" to add one.' : `No clients found for "${TKM.esc(clientServiceFilter)}".`}</td></tr>`
+                  : filteredClients
+                      .map(
+                        (c) => `
+                  <tr>
+                    <td><span class="badge badge-dark">${TKM.esc(c.client_code)}</span></td>
+                    <td><strong>${TKM.esc(c.client_name)}</strong><div style="font-size:0.78rem;color:var(--color-text-muted);">${TKM.esc(c.company_name)}</div></td>
+                    <td>${
+                      c.services
+                        ? c.services
+                            .split(",")
+                            .map((s) => `<span class="badge badge-gray" style="margin:2px;">${TKM.esc(s.trim())}</span>`)
+                            .join("")
+                        : "—"
+                    }</td>
+                    <td>${TKM.esc(c.phone)}<div style="font-size:0.78rem;">${TKM.esc(c.email)}</div><div style="font-size:0.74rem;color:var(--color-text-muted);">${TKM.esc(c.address || "")}</div></td>
+                    <td>${c.assigned_employee_name ? `<strong>${TKM.esc(c.assigned_employee_name)}</strong><div style="font-size:0.74rem;color:var(--color-text-muted);">${TKM.esc(c.assigned_emp_id || "")}</div>` : `<span class="badge badge-amber">Unassigned</span>`}</td>
+                    <td><strong>${c.project_count}</strong></td>
+                    <td style="display:flex;gap:0.35rem;flex-wrap:wrap;">
+                      <button class="btn btn-outline btn-sm" data-assign-client="${c.id}">Assign</button>
+                      <button class="btn btn-outline btn-sm" data-edit-client="${c.id}">Edit</button>
+                      <button class="btn btn-danger btn-sm" data-del-client="${c.id}">Delete</button>
+                    </td>
+                  </tr>`
+                      )
+                      .join("")
+              }
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+
+    document.getElementById("client-filter-dropdown").addEventListener("change", (e) => {
+      clientServiceFilter = e.target.value;
+      renderClients();
+    });
+
+    TKM.els.contentArea.querySelectorAll("[data-assign-client]").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        const clientId = Number(btn.dataset.assignClient);
+        const c = cache.clients.find((item) => item.id === clientId);
+        TKM.openModal(
+          `Assign Employee — ${c ? c.company_name : "Client"}`,
+          `
+          <form id="assign-client-form" class="stack-form">
+            <div class="form-group">
+              <label>Select Employee</label>
+              <select id="ac-emp">
+                <option value="">Unassigned</option>
+                ${cache.employees
+                  .map(
+                    (e) =>
+                      `<option value="${e.id}" ${c && c.assigned_employee_id === e.id ? "selected" : ""}>${TKM.esc(e.full_name)} (${TKM.esc(e.emp_id)})</option>`
+                  )
+                  .join("")}
+              </select>
+            </div>
+            <button type="submit" class="btn btn-primary">Save Assignment</button>
+          </form>`
+        );
+        document.getElementById("assign-client-form").addEventListener("submit", async (e) => {
+          e.preventDefault();
+          const val = document.getElementById("ac-emp").value;
+          await TKM.request(`/api/admin/clients/${clientId}/assign`, {
+            method: "PATCH",
+            body: JSON.stringify({ assignedEmployeeId: val ? Number(val) : null })
+          });
+          TKM.closeModal();
+          TKM.toast("Client assignment updated.");
+          await loadAll();
+        });
+      })
+    );
+
+    TKM.els.contentArea.querySelectorAll("[data-edit-client]").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        const clientId = Number(btn.dataset.editClient);
+        const c = cache.clients.find((item) => item.id === clientId);
+        if (!c) return;
+        const activeServices = (c.services || "").split(",").map((s) => s.trim());
+
+        TKM.openModal(
+          `Edit Client — ${c.client_code}`,
+          `
+          <form id="edit-client-form" class="form-grid">
+            <div class="form-group"><label>Client Name</label><input id="ec-name" value="${TKM.esc(c.client_name)}" required></div>
+            <div class="form-group"><label>Company Name</label><input id="ec-company" value="${TKM.esc(c.company_name)}" required></div>
+            <div class="form-group"><label>Client Phone Number</label><input id="ec-phone" value="${TKM.esc(c.phone)}" required></div>
+            <div class="form-group"><label>Client Mail Address</label><input type="email" id="ec-email" value="${TKM.esc(c.email)}" required></div>
+            <div class="form-group full"><label>Office / Mailing Address</label><input id="ec-addr" value="${TKM.esc(c.address || "")}"></div>
+            <div class="form-group full">
+              <label>Service Slicer</label>
+              ${renderDropdownSlicer("ec-services", "Select Services", getActiveServiceNames(), activeServices)}
+            </div>
+            <div class="form-group full">
+              <label>Assigned Employee</label>
+              <select id="ec-emp">
+                <option value="">Unassigned</option>
+                ${cache.employees
+                  .map(
+                    (e) =>
+                      `<option value="${e.id}" ${c.assigned_employee_id === e.id ? "selected" : ""}>${TKM.esc(e.full_name)} (${TKM.esc(e.emp_id)})</option>`
+                  )
+                  .join("")}
+              </select>
+            </div>
+            <div class="form-group full"><button type="submit" class="btn btn-primary btn-full">Save Client Changes</button></div>
+          </form>`
+        );
+
+        bindDropdownSlicer("ec-services");
+        document.getElementById("edit-client-form").addEventListener("submit", async (e) => {
+          e.preventDefault();
+          const selected = Array.from(document.querySelectorAll("#ec-services input:checked")).map((el) => el.value);
+          const empVal = document.getElementById("ec-emp").value;
+          try {
+            await TKM.request(`/api/admin/clients/${clientId}`, {
+              method: "PUT",
+              body: JSON.stringify({
+                clientName: document.getElementById("ec-name").value,
+                companyName: document.getElementById("ec-company").value,
+                phone: document.getElementById("ec-phone").value,
+                email: document.getElementById("ec-email").value,
+                address: document.getElementById("ec-addr").value,
+                services: selected,
+                assignedEmployeeId: empVal ? Number(empVal) : null
+              })
+            });
+            TKM.closeModal();
+            TKM.toast("Client updated.");
+            await loadAll();
+          } catch (err) {
+            TKM.toast(err.message);
+          }
+        });
+      })
+    );
+
+    TKM.els.contentArea.querySelectorAll("[data-del-client]").forEach((btn) =>
+      btn.addEventListener("click", async () => {
+        if (!confirm("Delete this client and their portal account, projects, and billing records?")) return;
+        await TKM.request(`/api/admin/clients/${btn.dataset.delClient}`, { method: "DELETE" });
+        TKM.toast("Client deleted.");
+        await loadAll();
+      })
+    );
+
+    document.getElementById("add-client-btn").addEventListener("click", () => {
+      TKM.openModal(
+        "Onboard New Client",
+        `
+        <form id="new-client-form" class="form-grid">
+          <div class="form-group"><label>Client Name</label><input id="nc-name" required></div>
+          <div class="form-group"><label>Company Name</label><input id="nc-company" required></div>
+          <div class="form-group"><label>Client Phone Number</label><input id="nc-phone" required></div>
+          <div class="form-group"><label>Client Mail Address</label><input type="email" id="nc-email" required></div>
+          <div class="form-group full"><label>Office / Mailing Address</label><input id="nc-addr"></div>
+          <div class="form-group full">
+            <label>Service Slicer (Select Services)</label>
+            ${renderDropdownSlicer("nc-services", "Select Services", getActiveServiceNames())}
+          </div>
+          <div class="form-group full">
+            <label>Assign Client to Employee</label>
+            <select id="nc-emp">
+              <option value="">Unassigned (Assign Later)</option>
+              ${cache.employees
+                .map((e) => `<option value="${e.id}">${TKM.esc(e.full_name)} (${TKM.esc(e.emp_id)})</option>`)
+                .join("")}
+            </select>
+          </div>
+          <div class="form-group"><label>Portal Username</label><input id="nc-user" required></div>
+          <div class="form-group"><label>Portal Password</label><input type="password" id="nc-pass" required minlength="6"></div>
+          <div class="form-group full"><button type="submit" class="btn btn-primary btn-full">Create Client &amp; Portal</button></div>
+        </form>`
+      );
+
+      bindDropdownSlicer("nc-services");
+      document.getElementById("new-client-form").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const selectedServices = Array.from(document.querySelectorAll("#nc-services input:checked")).map((el) => el.value);
+        const empVal = document.getElementById("nc-emp").value;
+        try {
+          const res = await TKM.request("/api/admin/clients", {
+            method: "POST",
+            body: JSON.stringify({
+              clientName: document.getElementById("nc-name").value,
+              companyName: document.getElementById("nc-company").value,
+              phone: document.getElementById("nc-phone").value,
+              email: document.getElementById("nc-email").value,
+              address: document.getElementById("nc-addr").value,
+              services: selectedServices,
+              assignedEmployeeId: empVal ? Number(empVal) : null,
+              username: document.getElementById("nc-user").value,
+              password: document.getElementById("nc-pass").value
+            })
+          });
+          TKM.closeModal();
+          TKM.toast(`Client onboarded (${res.clientCode})`);
+          await loadAll();
+        } catch (err) {
+          TKM.toast(err.message);
+        }
+      });
+    });
+  }
+
+  function renderServices() {
+    TKM.els.contentArea.innerHTML = `
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3>Provided Services (${cache.services.length})</h3>
+            <p style="font-size:0.82rem;color:var(--color-text-muted);margin-top:0.2rem;">Services shown here power the Service Slicers across Employees, Clients, and Projects.</p>
+          </div>
+          <button class="btn btn-primary btn-sm" id="add-service-btn">+ Add Service</button>
+        </div>
+
+        <div class="service-slicer">
+          ${
+            cache.services.length === 0
+              ? `<small style="color:var(--color-text-muted);">No services added yet. Click "+ Add Service" to add one.</small>`
+              : cache.services
+                  .map(
+                    (s) => `
+                <span class="slicer-pill is-selected" style="gap:0.55rem;cursor:default;">
+                  <span>${TKM.esc(s.name)}</span>
+                  <button type="button" data-del-srv="${s.id}" aria-label="Remove ${TKM.esc(s.name)}" title="Remove" style="color:#fff;font-weight:700;line-height:1;opacity:0.85;">&times;</button>
+                </span>`
+                  )
+                  .join("")
+          }
+        </div>
+      </div>
+    `;
+
+    document.getElementById("add-service-btn").addEventListener("click", () => {
+      TKM.openModal(
+        "Add Service",
+        `
+        <form id="new-srv-form" class="stack-form">
+          <div class="form-group">
+            <label>Service Name</label>
+            <input id="ns-name" placeholder="e.g. Web Development" required>
+          </div>
+          <button type="submit" class="btn btn-primary btn-full">Add Service</button>
+        </form>`
+      );
+
+      document.getElementById("new-srv-form").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        try {
+          await TKM.request("/api/admin/services", {
+            method: "POST",
+            body: JSON.stringify({
+              name: document.getElementById("ns-name").value
+            })
+          });
+          TKM.closeModal();
+          TKM.toast("Service added.");
+          await loadAll();
+        } catch (err) {
+          TKM.toast(err.message);
+        }
+      });
+    });
+
+    TKM.els.contentArea.querySelectorAll("[data-del-srv]").forEach((btn) =>
+      btn.addEventListener("click", async () => {
+        if (!confirm("Remove this service?")) return;
+        await TKM.request(`/api/admin/services/${btn.dataset.delSrv}`, { method: "DELETE" });
+        TKM.toast("Service removed.");
+        await loadAll();
+      })
+    );
+  }
+
+  function renderEmployees() {
+    TKM.els.contentArea.innerHTML = `
+      <div class="card">
+        <div class="card-header">
+          <h3>Employees (${cache.employees.length})</h3>
+          <button class="btn btn-primary btn-sm" id="add-emp-btn">+ Add Employee</button>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr><th>EMPID</th><th>Name &amp; Role</th><th>Contact</th><th>Social Links</th><th>Encrypted PII (Admin View)</th><th>Salary</th><th>Tasks / Hours</th><th>Actions</th></tr>
+            </thead>
+            <tbody>
+              ${
+                cache.employees.length === 0
+                  ? `<tr><td colspan="8">No employees added yet. Click "+ Add Employee" to create one.</td></tr>`
+                  : cache.employees
+                      .map(
+                        (e) => `
+                  <tr>
+                    <td><span class="badge badge-dark">${TKM.esc(e.emp_id)}</span></td>
+                    <td><strong>${TKM.esc(e.full_name)}</strong><div style="font-size:0.78rem;color:var(--color-text-muted);">${TKM.esc(e.designation)} &bull; ${TKM.esc(e.department)}</div></td>
+                    <td>${TKM.esc(e.phone)}<div style="font-size:0.78rem;">${TKM.esc(e.email)}</div></td>
+                    <td>${TKM.renderSocialIcons(e.social_links)}</td>
+                    <td style="font-size:0.76rem;">Aadhaar: ${TKM.esc(e.aadhaar || "—")}<br>PAN: ${TKM.esc(e.pan || "—")} | Blood: ${TKM.esc(e.blood_group || "—")}</td>
+                    <td><strong>${TKM.formatINR(e.salary)}</strong></td>
+                    <td>${e.completed_tasks} done / ${e.active_tasks} active<br><small>${(e.total_minutes / 60).toFixed(1)} hrs logged</small></td>
+                    <td style="display:flex;gap:0.35rem;flex-wrap:wrap;">
+                      <button class="btn btn-dark btn-sm" data-emp-activity="${e.id}">Activity</button>
+                      <button class="btn btn-outline btn-sm" data-edit-emp="${e.id}">Edit</button>
+                      <button class="btn btn-danger btn-sm" data-del-emp="${e.id}">Delete</button>
+                    </td>
+                  </tr>`
+                      )
+                      .join("")
+              }
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+
+    TKM.els.contentArea.querySelectorAll("[data-emp-activity]").forEach((btn) =>
+      btn.addEventListener("click", () => openEmployeeActivityModal(Number(btn.dataset.empActivity)))
+    );
+
+    TKM.els.contentArea.querySelectorAll("[data-edit-emp]").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        const empId = Number(btn.dataset.editEmp);
+        const e = cache.employees.find((item) => item.id === empId);
+        if (!e) return;
+        const sl = e.social_links || {};
+
+        TKM.openModal(
+          `Edit Employee — ${e.emp_id}`,
+          `
+          <form id="edit-emp-form" class="form-grid">
+            <div class="form-group"><label>Full Name</label><input id="ee-name" value="${TKM.esc(e.full_name)}" required></div>
+            <div class="form-group"><label>Phone</label><input id="ee-phone" value="${TKM.esc(e.phone)}" required></div>
+            <div class="form-group"><label>Email</label><input type="email" id="ee-email" value="${TKM.esc(e.email)}" required></div>
+            <div class="form-group"><label>Designation</label><input id="ee-desig" value="${TKM.esc(e.designation)}" required></div>
+            <div class="form-group full">
+              <label>Department (Service Slicer)</label>
+              ${(() => {
+                const activeDepts = (e.department || "").split(",").map((d) => d.trim()).filter(Boolean);
+                const opts = Array.from(new Set([...getActiveServiceNames(), ...activeDepts]));
+                return renderDropdownSlicer("ee-dept-slicer", "Select Department(s)", opts, activeDepts);
+              })()}
+            </div>
+            <div class="form-group"><label>Joining Date</label><input type="date" id="ee-join" value="${TKM.esc(e.joining_date)}" required></div>
+            <div class="form-group"><label>Aadhaar Number (Encrypted)</label><input id="ee-aadhaar" value="${TKM.esc(e.aadhaar || "")}"></div>
+            <div class="form-group"><label>PAN Number (Encrypted)</label><input id="ee-pan" value="${TKM.esc(e.pan || "")}"></div>
+            <div class="form-group"><label>Monthly Salary (INR)</label><input type="number" id="ee-salary" value="${TKM.esc(e.salary || 0)}"></div>
+            <div class="form-group"><label>Blood Group</label><input id="ee-blood" value="${TKM.esc(e.blood_group || "")}"></div>
+            <div class="form-group"><label>LinkedIn URL</label><input type="url" id="ee-linkedin" value="${TKM.esc(sl.linkedin || "")}"></div>
+            <div class="form-group"><label>Instagram URL</label><input type="url" id="ee-instagram" value="${TKM.esc(sl.instagram || "")}"></div>
+            <div class="form-group"><label>Facebook URL</label><input type="url" id="ee-facebook" value="${TKM.esc(sl.facebook || "")}"></div>
+            <div class="form-group"><label>Threads URL</label><input type="url" id="ee-threads" value="${TKM.esc(sl.threads || "")}"></div>
+            <div class="form-group full"><button type="submit" class="btn btn-primary btn-full">Save Employee Changes</button></div>
+          </form>`
+        );
+
+        bindDropdownSlicer("ee-dept-slicer");
+        document.getElementById("edit-emp-form").addEventListener("submit", async (ev) => {
+          ev.preventDefault();
+          const selectedDepts = Array.from(
+            document.querySelectorAll("#ee-dept-slicer input:checked")
+          ).map((el) => el.value);
+          if (selectedDepts.length === 0) {
+            TKM.toast("Please select at least one department from the slicer.");
+            return;
+          }
+          try {
+            await TKM.request(`/api/admin/employees/${empId}`, {
+              method: "PUT",
+              body: JSON.stringify({
+                fullName: document.getElementById("ee-name").value,
+                phone: document.getElementById("ee-phone").value,
+                email: document.getElementById("ee-email").value,
+                designation: document.getElementById("ee-desig").value,
+                department: selectedDepts.join(", "),
+                joiningDate: document.getElementById("ee-join").value,
+                aadhaar: document.getElementById("ee-aadhaar").value,
+                pan: document.getElementById("ee-pan").value,
+                salary: document.getElementById("ee-salary").value,
+                bloodGroup: document.getElementById("ee-blood").value,
+                socialLinks: {
+                  linkedin: document.getElementById("ee-linkedin").value.trim(),
+                  instagram: document.getElementById("ee-instagram").value.trim(),
+                  facebook: document.getElementById("ee-facebook").value.trim(),
+                  threads: document.getElementById("ee-threads").value.trim()
+                }
+              })
+            });
+            TKM.closeModal();
+            TKM.toast("Employee updated.");
+            await loadAll();
+          } catch (err) {
+            TKM.toast(err.message);
+          }
+        });
+      })
+    );
+
+    TKM.els.contentArea.querySelectorAll("[data-del-emp]").forEach((btn) =>
+      btn.addEventListener("click", async () => {
+        if (!confirm("Delete this employee and their login account?")) return;
+        await TKM.request(`/api/admin/employees/${btn.dataset.delEmp}`, { method: "DELETE" });
+        TKM.toast("Employee deleted.");
+        await loadAll();
+      })
+    );
+
+    document.getElementById("add-emp-btn").addEventListener("click", () => {
+      TKM.openModal(
+        "Create Employee Account",
+        `
+        <form id="new-emp-form" class="form-grid">
+          <div class="form-group"><label>Full Name</label><input id="ne-name" required></div>
+          <div class="form-group"><label>Phone</label><input id="ne-phone" required></div>
+          <div class="form-group"><label>Email</label><input type="email" id="ne-email" required></div>
+          <div class="form-group"><label>Designation</label><input id="ne-desig" required></div>
+          <div class="form-group full">
+            <label>Department (Service Slicer)</label>
+            ${renderDropdownSlicer("ne-dept-slicer", "Select Department(s)", getActiveServiceNames())}
+          </div>
+          <div class="form-group"><label>Joining Date</label><input type="date" id="ne-join" value="${new Date().toISOString().slice(0, 10)}" required></div>
+          <div class="form-group"><label>Aadhaar Number (Encrypted)</label><input id="ne-aadhaar"></div>
+          <div class="form-group"><label>PAN Number (Encrypted)</label><input id="ne-pan"></div>
+          <div class="form-group"><label>Monthly Salary (INR)</label><input type="number" id="ne-salary" min="0" required></div>
+          <div class="form-group"><label>Blood Group</label><input id="ne-blood"></div>
+          <div class="form-group"><label>LinkedIn URL</label><input type="url" id="ne-linkedin" placeholder="https://linkedin.com/in/..."></div>
+          <div class="form-group"><label>Instagram URL</label><input type="url" id="ne-instagram" placeholder="https://instagram.com/..."></div>
+          <div class="form-group"><label>Facebook URL</label><input type="url" id="ne-facebook" placeholder="https://facebook.com/..."></div>
+          <div class="form-group"><label>Threads URL</label><input type="url" id="ne-threads" placeholder="https://threads.net/@..."></div>
+          <div class="form-group"><label>Username</label><input id="ne-user" required></div>
+          <div class="form-group"><label>Password</label><input type="password" id="ne-pass" required minlength="6"></div>
+          <div class="form-group full"><button type="submit" class="btn btn-primary btn-full">Create Employee</button></div>
+        </form>`
+      );
+      bindDropdownSlicer("ne-dept-slicer");
+      document.getElementById("new-emp-form").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const selectedDepts = Array.from(
+          document.querySelectorAll("#ne-dept-slicer input:checked")
+        ).map((el) => el.value);
+        if (selectedDepts.length === 0) {
+          TKM.toast("Please select at least one department from the slicer.");
+          return;
+        }
+        try {
+          const res = await TKM.request("/api/admin/employees", {
+            method: "POST",
+            body: JSON.stringify({
+              fullName: document.getElementById("ne-name").value,
+              phone: document.getElementById("ne-phone").value,
+              email: document.getElementById("ne-email").value,
+              designation: document.getElementById("ne-desig").value,
+              department: selectedDepts.join(", "),
+              joiningDate: document.getElementById("ne-join").value,
+              aadhaar: document.getElementById("ne-aadhaar").value,
+              pan: document.getElementById("ne-pan").value,
+              salary: document.getElementById("ne-salary").value,
+              bloodGroup: document.getElementById("ne-blood").value,
+              socialLinks: {
+                linkedin: document.getElementById("ne-linkedin").value.trim(),
+                instagram: document.getElementById("ne-instagram").value.trim(),
+                facebook: document.getElementById("ne-facebook").value.trim(),
+                threads: document.getElementById("ne-threads").value.trim()
+              },
+              username: document.getElementById("ne-user").value,
+              password: document.getElementById("ne-pass").value
+            })
+          });
+          TKM.closeModal();
+          TKM.toast(`Employee created (${res.empId})`);
+          await loadAll();
+        } catch (err) {
+          TKM.toast(err.message);
+        }
+      });
+    });
+  }
+
+  async function openEmployeeActivityModal(empId) {
+    const data = await TKM.request(`/api/admin/employees/${empId}/activity`);
+    const { employee, summary, attendance, incidents } = data;
+    const total = Math.max(1, summary.activeMinutes + summary.inactiveMinutes);
+    const activePct = Math.round((summary.activeMinutes / total) * 100);
+    const inactivePct = 100 - activePct;
+
+    TKM.openModal(
+      `Activity Capsule — ${employee.full_name} (${employee.emp_id})`,
+      `
+      <div style="display:flex;align-items:center;gap:0.9rem;margin-bottom:1.15rem;">
+        ${
+          employee.photo_url
+            ? `<img src="${TKM.esc(employee.photo_url)}" alt="" class="profile-avatar-lg" style="width:52px;height:52px;">`
+            : `<div class="profile-avatar-lg" style="width:52px;height:52px;font-size:1rem;">${TKM.esc(employee.full_name.slice(0, 2).toUpperCase())}</div>`
+        }
+        <div>
+          <strong>${TKM.esc(employee.full_name)}</strong>
+          <div style="font-size:0.8rem;color:var(--color-text-muted);">${TKM.esc(employee.designation)} &bull; ${TKM.esc(employee.department)}</div>
+        </div>
+        ${summary.hasLockedIncident ? `<span class="badge badge-red" style="margin-left:auto;">SYSTEM OFF / LOCKED</span>` : `<span class="badge badge-green" style="margin-left:auto;">NORMAL</span>`}
+      </div>
+
+      <div style="margin-bottom:1.25rem;">
+        <div class="capsule-bar" title="Green = Active Hours, Red = Inactive / System Off">
+          <div class="capsule-seg-active" style="width:${summary.activeMinutes === 0 && summary.inactiveMinutes === 0 ? 100 : activePct}%"></div>
+          <div class="capsule-seg-inactive" style="width:${summary.activeMinutes === 0 && summary.inactiveMinutes === 0 ? 0 : inactivePct}%"></div>
+        </div>
+        <div class="capsule-legend">
+          <span><i class="legend-dot" style="background:#10B981;"></i>Active Hours: ${(summary.activeMinutes / 60).toFixed(2)}h (${summary.activeMinutes}m)</span>
+          <span><i class="legend-dot" style="background:#F33A3A;"></i>Inactive / System Off: ${(summary.inactiveMinutes / 60).toFixed(2)}h (${summary.inactiveMinutes}m)</span>
+        </div>
+      </div>
+
+      <h4 style="font-size:0.85rem;margin-bottom:0.5rem;">System Off / Sleep / Incident History</h4>
+      <div style="display:flex;flex-direction:column;gap:0.5rem;margin-bottom:1rem;">
+        ${
+          incidents.length === 0
+            ? `<p style="font-size:0.82rem;color:var(--color-text-muted);">No system off or suspicious activity incidents recorded.</p>`
+            : incidents
+                .map(
+                  (inc) => `
+              <div style="border-left:4px solid #F33A3A;background:#FEF2F2;padding:0.6rem 0.8rem;border-radius:8px;font-size:0.82rem;">
+                <div style="display:flex;justify-content:space-between;align-items:center;">
+                  <strong style="color:#991B1B;">${TKM.esc(inc.incident_type)}</strong>
+                  <span class="badge ${inc.status === "LOCKED" ? "badge-red" : "badge-gray"}">${TKM.esc(inc.status)}</span>
+                </div>
+                <div>Detected: ${new Date(inc.detected_at).toLocaleString()} ${inc.resumed_at ? `| Resumed: ${new Date(inc.resumed_at).toLocaleString()} (${inc.inactive_minutes}m inactive)` : ""}</div>
+                ${inc.employee_reason ? `<div><strong>Reason:</strong> ${TKM.esc(inc.employee_reason)}</div>` : ""}
+              </div>`
+                )
+                .join("")
+        }
+      </div>
+
+      <h4 style="font-size:0.85rem;margin-bottom:0.5rem;">Active Attendance Sessions</h4>
+      <div style="display:flex;flex-direction:column;gap:0.45rem;">
+        ${
+          attendance.length === 0
+            ? `<p style="font-size:0.82rem;color:var(--color-text-muted);">No attendance sessions yet.</p>`
+            : attendance
+                .slice(0, 8)
+                .map(
+                  (a) => `
+              <div style="border-left:4px solid #10B981;background:#ECFDF5;padding:0.55rem 0.8rem;border-radius:8px;font-size:0.82rem;">
+                <strong>${TKM.esc(a.work_date)}</strong> &bull; ${new Date(a.punch_in_at).toLocaleTimeString()} – ${a.punch_out_at ? new Date(a.punch_out_at).toLocaleTimeString() : "Active"} (${a.total_minutes}m)
+              </div>`
+                )
+                .join("")
+        }
+      </div>`
+    );
+  }
+
+  function renderProjects() {
+    TKM.els.contentArea.innerHTML = `
+      <div class="card">
+        <div class="card-header">
+          <h3>Projects &amp; Completion Logs (${cache.projects.length})</h3>
+          <button class="btn btn-primary btn-sm" id="add-proj-btn">+ Assign New Project</button>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>Project</th><th>Client</th><th>Assigned To</th><th>Progress</th><th>Status</th><th>Live Link</th><th>Actions</th></tr></thead>
+            <tbody>
+              ${
+                cache.projects.length === 0
+                  ? `<tr><td colspan="7">No projects created yet.</td></tr>`
+                  : cache.projects
+                      .map(
+                        (p) => `
+                  <tr>
+                    <td><strong>${TKM.esc(p.project_name)}</strong><div style="font-size:0.76rem;color:var(--color-text-muted);">${TKM.esc(p.category)}</div></td>
+                    <td>${TKM.esc(p.company_name)}</td>
+                    <td>${TKM.esc(p.assigned_employee_name || "Unassigned")}</td>
+                    <td>${p.progress_percent}%</td>
+                    <td>${TKM.statusBadge(p.status)}</td>
+                    <td>${p.live_link ? `<a href="${TKM.esc(p.live_link)}" target="_blank" style="color:var(--color-accent);">Open &nearr;</a>` : "—"}</td>
+                    <td style="display:flex;gap:0.35rem;flex-wrap:wrap;">
+                      <button class="btn btn-dark btn-sm" data-proj-logs="${p.id}">Logs (${p.completion_logs.length})</button>
+                      <button class="btn btn-outline btn-sm" data-edit-proj="${p.id}">Edit</button>
+                      <button class="btn btn-danger btn-sm" data-del-proj="${p.id}">Delete</button>
+                    </td>
+                  </tr>`
+                      )
+                      .join("")
+              }
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+
+    // View / Create / Edit / Delete Completion Logs Modal
+    TKM.els.contentArea.querySelectorAll("[data-proj-logs]").forEach((btn) =>
+      btn.addEventListener("click", () => openProjectLogsModal(Number(btn.dataset.projLogs)))
+    );
+
+    TKM.els.contentArea.querySelectorAll("[data-edit-proj]").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        const pid = Number(btn.dataset.editProj);
+        const p = cache.projects.find((item) => item.id === pid);
+        if (!p) return;
+
+        TKM.openModal(
+          `Edit Project — ${p.project_name}`,
+          `
+          <form id="edit-proj-form" class="form-grid">
+            <div class="form-group"><label>Client</label>
+              <select id="ep-client" required>${cache.clients.map((c) => `<option value="${c.id}" ${c.id === p.client_id ? "selected" : ""}>${TKM.esc(c.company_name)}</option>`).join("")}</select>
+            </div>
+            <div class="form-group"><label>Assigned Employee</label>
+              <select id="ep-emp"><option value="">Unassigned</option>${cache.employees.map((e) => `<option value="${e.id}" ${e.id === p.assigned_employee_id ? "selected" : ""}>${TKM.esc(e.full_name)}</option>`).join("")}</select>
+            </div>
+            <div class="form-group"><label>Project Name</label><input id="ep-name" value="${TKM.esc(p.project_name)}" required></div>
+            <div class="form-group"><label>Category</label><input id="ep-cat" value="${TKM.esc(p.category)}" required></div>
+            <div class="form-group"><label>Status</label>
+              <select id="ep-status">
+                ${["Not Started", "Assigned", "In Progress", "Under Review", "Client Review", "Completed", "On Hold"]
+                  .map((s) => `<option ${s === p.status ? "selected" : ""}>${s}</option>`)
+                  .join("")}
+              </select>
+            </div>
+            <div class="form-group"><label>Progress (%)</label><input type="number" id="ep-prog" min="0" max="100" value="${p.progress_percent}"></div>
+            <div class="form-group full"><label>Live Link</label><input type="url" id="ep-link" value="${TKM.esc(p.live_link || "")}"></div>
+            <div class="form-group"><label>Start Date</label><input type="date" id="ep-start" value="${TKM.esc(p.start_date)}" required></div>
+            <div class="form-group"><label>Expected Completion</label><input type="date" id="ep-end" value="${TKM.esc(p.expected_completion_date)}" required></div>
+            <div class="form-group full"><label>Description</label><textarea id="ep-desc" rows="2">${TKM.esc(p.description || "")}</textarea></div>
+            <div class="form-group full"><button type="submit" class="btn btn-primary btn-full">Save Project Changes</button></div>
+          </form>`
+        );
+
+        document.getElementById("edit-proj-form").addEventListener("submit", async (e) => {
+          e.preventDefault();
+          await TKM.request(`/api/admin/projects/${pid}`, {
+            method: "PUT",
+            body: JSON.stringify({
+              clientId: Number(document.getElementById("ep-client").value),
+              assignedEmployeeId: document.getElementById("ep-emp").value ? Number(document.getElementById("ep-emp").value) : null,
+              projectName: document.getElementById("ep-name").value,
+              category: document.getElementById("ep-cat").value,
+              status: document.getElementById("ep-status").value,
+              progressPercent: Number(document.getElementById("ep-prog").value),
+              liveLink: document.getElementById("ep-link").value,
+              startDate: document.getElementById("ep-start").value,
+              expectedCompletionDate: document.getElementById("ep-end").value,
+              description: document.getElementById("ep-desc").value
+            })
+          });
+          TKM.closeModal();
+          TKM.toast("Project updated.");
+          await loadAll();
+        });
+      })
+    );
+
+    TKM.els.contentArea.querySelectorAll("[data-del-proj]").forEach((btn) =>
+      btn.addEventListener("click", async () => {
+        if (!confirm("Delete this project and all its completion logs & tasks?")) return;
+        await TKM.request(`/api/admin/projects/${btn.dataset.delProj}`, { method: "DELETE" });
+        TKM.toast("Project deleted.");
+        await loadAll();
+      })
+    );
+
+    document.getElementById("add-proj-btn").addEventListener("click", () => {
+      if (cache.clients.length === 0) {
+        TKM.toast("Onboard a client first before creating a project.");
+        return;
+      }
+      const today = new Date().toISOString().slice(0, 10);
+      TKM.openModal(
+        "Assign Project to Client",
+        `
+        <form id="new-proj-form" class="form-grid">
+          <div class="form-group"><label>Client</label>
+            <select id="np-client" required>${cache.clients.map((c) => `<option value="${c.id}">${TKM.esc(c.company_name)} (${TKM.esc(c.client_code)})</option>`).join("")}</select>
+          </div>
+          <div class="form-group"><label>Assign Employee</label>
+            <select id="np-emp"><option value="">Unassigned</option>${cache.employees.map((e) => `<option value="${e.id}">${TKM.esc(e.full_name)} (${TKM.esc(e.emp_id)})</option>`).join("")}</select>
+          </div>
+          <div class="form-group"><label>Project Name</label><input id="np-name" required></div>
+          <div class="form-group"><label>Category</label>
+            ${
+              getActiveServiceNames().length > 0
+                ? `<select id="np-cat">${getActiveServiceNames().map((s) => `<option>${TKM.esc(s)}</option>`).join("")}</select>`
+                : `<input id="np-cat" placeholder="e.g. Web Development" required>`
+            }
+          </div>
+          <div class="form-group"><label>Start Date</label><input type="date" id="np-start" value="${today}" required></div>
+          <div class="form-group"><label>Expected Completion</label><input type="date" id="np-end" value="${today}" required></div>
+          <div class="form-group full"><label>Description</label><textarea id="np-desc" rows="2"></textarea></div>
+          <div class="form-group full"><button type="submit" class="btn btn-primary btn-full">Create Project</button></div>
+        </form>`
+      );
+      document.getElementById("new-proj-form").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        try {
+          await TKM.request("/api/admin/projects", {
+            method: "POST",
+            body: JSON.stringify({
+              clientId: Number(document.getElementById("np-client").value),
+              assignedEmployeeId: document.getElementById("np-emp").value ? Number(document.getElementById("np-emp").value) : null,
+              projectName: document.getElementById("np-name").value,
+              category: document.getElementById("np-cat").value,
+              startDate: document.getElementById("np-start").value,
+              expectedCompletionDate: document.getElementById("np-end").value,
+              description: document.getElementById("np-desc").value
+            })
+          });
+          TKM.closeModal();
+          TKM.toast("Project created.");
+          await loadAll();
+        } catch (err) {
+          TKM.toast(err.message);
+        }
+      });
+    });
+  }
+
+  function openProjectLogsModal(projectId) {
+    const p = cache.projects.find((item) => item.id === projectId);
+    if (!p) return;
+    const today = new Date().toISOString().slice(0, 10);
+
+    TKM.openModal(
+      `Completion Logs — ${p.project_name}`,
+      `
+      <form id="admin-add-log-form" class="form-grid" style="margin-bottom:1.25rem;padding-bottom:1rem;border-bottom:1px solid var(--color-border-light);">
+        <div class="form-group"><label>Work Completed</label><input id="al-work" required></div>
+        <div class="form-group"><label>Status</label>
+          <select id="al-status">${["In Progress", "Under Review", "Client Review", "Completed", "On Hold", "Assigned", "Not Started"].map((s) => `<option>${s}</option>`).join("")}</select>
+        </div>
+        <div class="form-group"><label>Project Link</label><input type="url" id="al-link" value="${TKM.esc(p.live_link || "")}"></div>
+        <div class="form-group"><label>Date</label><input type="date" id="al-date" value="${today}"></div>
+        <div class="form-group full"><label>Work Description</label><input id="al-desc" required></div>
+        <div class="form-group full"><button type="submit" class="btn btn-primary btn-sm">+ Add Completion Log</button></div>
+      </form>
+
+      <div style="display:flex;flex-direction:column;gap:0.75rem;">
+        ${
+          p.completion_logs.length === 0
+            ? `<p style="font-size:0.85rem;color:var(--color-text-muted);">No completion logs yet.</p>`
+            : p.completion_logs
+                .map(
+                  (l) => `
+            <div style="border:1px solid var(--color-border-light);border-radius:10px;padding:0.75rem;">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;">
+                <strong>${TKM.esc(l.work_completed)}</strong>
+                ${TKM.statusBadge(l.status)}
+              </div>
+              <p style="font-size:0.82rem;margin:0.25rem 0;">${TKM.esc(l.work_description)}</p>
+              <div style="font-size:0.76rem;color:var(--color-text-muted);margin-bottom:0.45rem;">${TKM.esc(l.completion_date)} &bull; ${TKM.esc(l.project_link || "No link")}</div>
+              <div style="display:flex;gap:0.4rem;">
+                <button type="button" class="btn btn-outline btn-sm" data-edit-log="${l.id}">Edit</button>
+                <button type="button" class="btn btn-danger btn-sm" data-del-log="${l.id}">Delete</button>
+              </div>
+            </div>`
+                )
+                .join("")
+        }
+      </div>`
+    );
+
+    document.getElementById("admin-add-log-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      await TKM.request(`/api/admin/projects/${projectId}/logs`, {
+        method: "POST",
+        body: JSON.stringify({
+          workCompleted: document.getElementById("al-work").value,
+          status: document.getElementById("al-status").value,
+          projectLink: document.getElementById("al-link").value,
+          completionDate: document.getElementById("al-date").value,
+          workDescription: document.getElementById("al-desc").value
+        })
+      });
+      TKM.toast("Completion log added.");
+      await loadAll();
+      openProjectLogsModal(projectId);
+    });
+
+    document.querySelectorAll("[data-del-log]").forEach((b) =>
+      b.addEventListener("click", async () => {
+        await TKM.request(`/api/admin/completion-logs/${b.dataset.delLog}`, { method: "DELETE" });
+        TKM.toast("Completion log deleted.");
+        await loadAll();
+        openProjectLogsModal(projectId);
+      })
+    );
+
+    document.querySelectorAll("[data-edit-log]").forEach((b) =>
+      b.addEventListener("click", () => {
+        const logId = Number(b.dataset.editLog);
+        const log = p.completion_logs.find((x) => x.id === logId);
+        if (!log) return;
+        TKM.openModal(
+          "Edit Completion Log",
+          `
+          <form id="edit-log-form" class="form-grid">
+            <div class="form-group"><label>Work Completed</label><input id="el-work" value="${TKM.esc(log.work_completed)}" required></div>
+            <div class="form-group"><label>Status</label>
+              <select id="el-status">${["In Progress", "Under Review", "Client Review", "Completed", "On Hold", "Assigned", "Not Started"].map((s) => `<option ${s === log.status ? "selected" : ""}>${s}</option>`).join("")}</select>
+            </div>
+            <div class="form-group"><label>Project Link</label><input type="url" id="el-link" value="${TKM.esc(log.project_link || "")}"></div>
+            <div class="form-group"><label>Date</label><input type="date" id="el-date" value="${TKM.esc(log.completion_date)}"></div>
+            <div class="form-group full"><label>Description</label><textarea id="el-desc" rows="2" required>${TKM.esc(log.work_description)}</textarea></div>
+            <div class="form-group full"><label>Additional Notes</label><input id="el-notes" value="${TKM.esc(log.additional_notes || "")}"></div>
+            <div class="form-group full"><button type="submit" class="btn btn-primary btn-full">Save Log Changes</button></div>
+          </form>`
+        );
+        document.getElementById("edit-log-form").addEventListener("submit", async (e) => {
+          e.preventDefault();
+          await TKM.request(`/api/admin/completion-logs/${logId}`, {
+            method: "PUT",
+            body: JSON.stringify({
+              workCompleted: document.getElementById("el-work").value,
+              status: document.getElementById("el-status").value,
+              projectLink: document.getElementById("el-link").value,
+              completionDate: document.getElementById("el-date").value,
+              workDescription: document.getElementById("el-desc").value,
+              additionalNotes: document.getElementById("el-notes").value
+            })
+          });
+          TKM.toast("Log updated.");
+          await loadAll();
+          openProjectLogsModal(projectId);
+        });
+      })
+    );
+  }
+
+  function renderTasks() {
+    TKM.els.contentArea.innerHTML = `
+      <div class="card">
+        <div class="card-header">
+          <h3>Task Management &amp; Transfers (${cache.tasks.length})</h3>
+          <button class="btn btn-primary btn-sm" id="add-task-btn">+ Assign Task</button>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>Task</th><th>Project</th><th>Assigned To</th><th>Priority</th><th>Status</th><th>Actions</th></tr></thead>
+            <tbody>
+              ${
+                cache.tasks.length === 0
+                  ? `<tr><td colspan="6">No tasks assigned yet.</td></tr>`
+                  : cache.tasks
+                      .map(
+                        (t) => `
+                  <tr>
+                    <td><strong>${TKM.esc(t.title)}</strong><div style="font-size:0.76rem;color:var(--color-text-muted);">${t.progress_percent}% complete</div></td>
+                    <td>${TKM.esc(t.project_name)}</td>
+                    <td>${TKM.esc(t.assigned_employee_name || "Unassigned")}</td>
+                    <td><span class="badge badge-gray">${TKM.esc(t.priority)}</span></td>
+                    <td>${TKM.statusBadge(t.status)}</td>
+                    <td style="display:flex;gap:0.35rem;flex-wrap:wrap;">
+                      <button class="btn btn-outline btn-sm" data-edit-task="${t.id}">Edit</button>
+                      <button class="btn btn-outline btn-sm" data-transfer="${t.id}">Transfer</button>
+                      ${t.status !== "Cancelled" ? `<button class="btn btn-outline btn-sm" data-cancel="${t.id}">Cancel</button>` : ""}
+                      <button class="btn btn-danger btn-sm" data-del-task="${t.id}">Delete</button>
+                    </td>
+                  </tr>`
+                      )
+                      .join("")
+              }
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+
+    document.getElementById("add-task-btn").addEventListener("click", () => {
+      if (cache.projects.length === 0 || cache.employees.length === 0) {
+        TKM.toast("Create a project and employee first.");
+        return;
+      }
+      TKM.openModal(
+        "Assign New Task",
+        `
+        <form id="new-task-form" class="form-grid">
+          <div class="form-group"><label>Project</label>
+            <select id="nt-proj" required>${cache.projects.map((p) => `<option value="${p.id}">${TKM.esc(p.project_name)}</option>`).join("")}</select>
+          </div>
+          <div class="form-group"><label>Assign To Employee</label>
+            <select id="nt-emp" required>${cache.employees.map((e) => `<option value="${e.id}">${TKM.esc(e.full_name)} (${TKM.esc(e.emp_id)})</option>`).join("")}</select>
+          </div>
+          <div class="form-group full"><label>Task Title</label><input id="nt-title" required></div>
+          <div class="form-group"><label>Priority</label>
+            <select id="nt-prio"><option>Medium</option><option>High</option><option>Urgent</option><option>Low</option></select>
+          </div>
+          <div class="form-group"><label>Due Date</label><input type="date" id="nt-due"></div>
+          <div class="form-group full"><label>Description</label><textarea id="nt-desc" rows="2"></textarea></div>
+          <div class="form-group full"><button type="submit" class="btn btn-primary btn-full">Assign Task</button></div>
+        </form>`
+      );
+      document.getElementById("new-task-form").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        try {
+          await TKM.request("/api/admin/tasks", {
+            method: "POST",
+            body: JSON.stringify({
+              projectId: Number(document.getElementById("nt-proj").value),
+              assignedToEmployeeId: Number(document.getElementById("nt-emp").value),
+              title: document.getElementById("nt-title").value,
+              priority: document.getElementById("nt-prio").value,
+              dueDate: document.getElementById("nt-due").value,
+              description: document.getElementById("nt-desc").value
+            })
+          });
+          TKM.closeModal();
+          TKM.toast("Task assigned.");
+          await loadAll();
+        } catch (err) {
+          TKM.toast(err.message);
+        }
+      });
+    });
+
+    TKM.els.contentArea.querySelectorAll("[data-edit-task]").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        const tid = Number(btn.dataset.editTask);
+        const t = cache.tasks.find((item) => item.id === tid);
+        if (!t) return;
+        TKM.openModal(
+          `Edit Task — ${t.title}`,
+          `
+          <form id="edit-task-form" class="form-grid">
+            <div class="form-group full"><label>Task Title</label><input id="et-title" value="${TKM.esc(t.title)}" required></div>
+            <div class="form-group"><label>Priority</label>
+              <select id="et-prio">${["Low", "Medium", "High", "Urgent"].map((p) => `<option ${p === t.priority ? "selected" : ""}>${p}</option>`).join("")}</select>
+            </div>
+            <div class="form-group"><label>Status</label>
+              <select id="et-status">${["Pending", "Accepted", "Rejected", "In Progress", "Completed", "Cancelled"].map((s) => `<option ${s === t.status ? "selected" : ""}>${s}</option>`).join("")}</select>
+            </div>
+            <div class="form-group"><label>Progress (%)</label><input type="number" id="et-prog" min="0" max="100" value="${t.progress_percent}"></div>
+            <div class="form-group"><label>Due Date</label><input type="date" id="et-due" value="${TKM.esc(t.due_date || "")}"></div>
+            <div class="form-group full"><label>Description</label><textarea id="et-desc" rows="2">${TKM.esc(t.description || "")}</textarea></div>
+            <div class="form-group full"><button type="submit" class="btn btn-primary btn-full">Save Task Changes</button></div>
+          </form>`
+        );
+        document.getElementById("edit-task-form").addEventListener("submit", async (e) => {
+          e.preventDefault();
+          await TKM.request(`/api/admin/tasks/${tid}`, {
+            method: "PUT",
+            body: JSON.stringify({
+              title: document.getElementById("et-title").value,
+              priority: document.getElementById("et-prio").value,
+              status: document.getElementById("et-status").value,
+              progressPercent: Number(document.getElementById("et-prog").value),
+              dueDate: document.getElementById("et-due").value,
+              description: document.getElementById("et-desc").value
+            })
+          });
+          TKM.closeModal();
+          TKM.toast("Task updated.");
+          await loadAll();
+        });
+      })
+    );
+
+    TKM.els.contentArea.querySelectorAll("[data-transfer]").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        const taskId = Number(btn.dataset.transfer);
+        TKM.openModal(
+          "Transfer Task (Admin Only)",
+          `
+          <form id="transfer-form" class="stack-form">
+            <div class="form-group"><label>New Employee</label>
+              <select id="tf-emp" required>${cache.employees.map((e) => `<option value="${e.id}">${TKM.esc(e.full_name)} (${TKM.esc(e.emp_id)})</option>`).join("")}</select>
+            </div>
+            <div class="form-group"><label>Transfer Note</label><input id="tf-note" placeholder="Reason for reassignment"></div>
+            <button type="submit" class="btn btn-primary">Confirm Transfer</button>
+          </form>`
+        );
+        document.getElementById("transfer-form").addEventListener("submit", async (e) => {
+          e.preventDefault();
+          await TKM.request(`/api/admin/tasks/${taskId}/transfer`, {
+            method: "POST",
+            body: JSON.stringify({
+              newEmployeeId: Number(document.getElementById("tf-emp").value),
+              note: document.getElementById("tf-note").value
+            })
+          });
+          TKM.closeModal();
+          TKM.toast("Task transferred & employees notified.");
+          await loadAll();
+        });
+      })
+    );
+
+    TKM.els.contentArea.querySelectorAll("[data-cancel]").forEach((btn) =>
+      btn.addEventListener("click", async () => {
+        await TKM.request(`/api/admin/tasks/${btn.dataset.cancel}/cancel`, { method: "PATCH" });
+        TKM.toast("Task cancelled.");
+        await loadAll();
+      })
+    );
+
+    TKM.els.contentArea.querySelectorAll("[data-del-task]").forEach((btn) =>
+      btn.addEventListener("click", async () => {
+        if (!confirm("Delete this task?")) return;
+        await TKM.request(`/api/admin/tasks/${btn.dataset.delTask}`, { method: "DELETE" });
+        TKM.toast("Task deleted.");
+        await loadAll();
+      })
+    );
+  }
+
+  function renderAttendance() {
+    const g = cache.officeGeofence;
+    const b = cache.bufferSettings || {
+      shiftStartTime: "09:30",
+      shiftEndTime: "18:30",
+      punchInBufferMinutes: 15,
+      punchOutBufferMinutes: 15,
+      breakBufferMinutes: 45
+    };
+    TKM.els.contentArea.innerHTML = `
+      <div class="card">
+        <div class="card-header"><h3>Office Geofence Settings</h3></div>
+        <form id="geofence-form" class="form-grid">
+          <div class="form-group"><label>Office Name</label><input id="gf-name" value="${TKM.esc(g.name)}" required></div>
+          <div class="form-group"><label>Permitted Radius (meters)</label><input type="number" id="gf-rad" value="${g.radiusMeters}" min="25" max="5000" required></div>
+          <div class="form-group"><label>Latitude</label><input type="number" step="any" id="gf-lat" value="${g.latitude}" required></div>
+          <div class="form-group"><label>Longitude</label><input type="number" step="any" id="gf-lng" value="${g.longitude}" required></div>
+          <div class="form-group full"><button type="submit" class="btn btn-dark">Save Geofence Config</button></div>
+        </form>
+      </div>
+
+      <div class="card">
+        <div class="card-header"><h3>Buffer Timings Configuration</h3></div>
+        <form id="buffer-form" class="form-grid">
+          <div class="form-group"><label>Shift Start Time</label><input type="time" id="bf-start" value="${TKM.esc(b.shiftStartTime)}" required></div>
+          <div class="form-group"><label>Shift End Time</label><input type="time" id="bf-end" value="${TKM.esc(b.shiftEndTime)}" required></div>
+          <div class="form-group"><label>Punch-In Buffer Time (mins)</label><input type="number" id="bf-in" min="0" max="180" value="${Number(b.punchInBufferMinutes ?? 15)}" required></div>
+          <div class="form-group"><label>Punch-Out Buffer Time (mins)</label><input type="number" id="bf-out" min="0" max="180" value="${Number(b.punchOutBufferMinutes ?? 15)}" required></div>
+          <div class="form-group full"><label>Daily Break / Buffer Time (mins)</label><input type="number" id="bf-break" min="0" max="240" value="${Number(b.breakBufferMinutes ?? 45)}" required></div>
+          <div class="form-group full"><button type="submit" class="btn btn-primary">Save Buffer Timings</button></div>
+        </form>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h3>Buffer Time &amp; Salary Deduction Rules (${cache.bufferRules.length})</h3>
+          <button type="button" class="btn btn-primary btn-sm" id="add-buffer-rule-btn">+ Add Buffer Rule</button>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>Rule Name</th><th>Buffer Type</th><th>Buffer Time</th><th>Salary Deduction</th><th>Status</th><th>Actions</th></tr></thead>
+            <tbody>
+              ${
+                cache.bufferRules.length === 0
+                  ? `<tr><td colspan="6">No buffer deduction rules added yet. Click "+ Add Buffer Rule" to create one.</td></tr>`
+                  : cache.bufferRules
+                      .map(
+                        (r) => `
+                  <tr>
+                    <td><strong>${TKM.esc(r.rule_name)}</strong></td>
+                    <td><span class="badge badge-gray">${TKM.esc(r.buffer_type)}</span></td>
+                    <td>${r.buffer_minutes} mins</td>
+                    <td><strong>${r.deduction_type === "PERCENT" ? `${r.deduction_amount}%` : TKM.formatINR(r.deduction_amount)}</strong></td>
+                    <td>${r.is_active ? `<span class="badge badge-green">Active</span>` : `<span class="badge badge-dark">Inactive</span>`}</td>
+                    <td style="display:flex;gap:0.35rem;flex-wrap:wrap;">
+                      <button type="button" class="btn btn-outline btn-sm" data-edit-brule="${r.id}">Edit</button>
+                      <button type="button" class="btn btn-danger btn-sm" data-del-brule="${r.id}">Delete</button>
+                    </td>
+                  </tr>`
+                      )
+                      .join("")
+              }
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header"><h3>Employee Attendance &amp; Working Hours</h3></div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>Employee</th><th>Date</th><th>Punch In</th><th>Punch Out</th><th>Distance</th><th>Total Hours</th><th>Status</th></tr></thead>
+            <tbody>
+              ${
+                cache.attendance.length === 0
+                  ? `<tr><td colspan="7">No attendance records yet.</td></tr>`
+                  : cache.attendance
+                      .map(
+                        (a) => `
+                  <tr>
+                    <td><strong>${TKM.esc(a.full_name)}</strong> <small>(${TKM.esc(a.emp_id)})</small></td>
+                    <td>${TKM.esc(a.work_date)}</td>
+                    <td>${new Date(a.punch_in_at).toLocaleTimeString()}</td>
+                    <td>${a.punch_out_at ? new Date(a.punch_out_at).toLocaleTimeString() : "—"}</td>
+                    <td>${a.distance_meters}m</td>
+                    <td>${(a.total_minutes / 60).toFixed(2)}h</td>
+                    <td>${TKM.statusBadge(a.status)}</td>
+                  </tr>`
+                      )
+                      .join("")
+              }
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+
+    document.getElementById("geofence-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      await TKM.request("/api/admin/settings/geofence", {
+        method: "PUT",
+        body: JSON.stringify({
+          name: document.getElementById("gf-name").value,
+          radiusMeters: Number(document.getElementById("gf-rad").value),
+          latitude: Number(document.getElementById("gf-lat").value),
+          longitude: Number(document.getElementById("gf-lng").value)
+        })
+      });
+      TKM.toast("Office geofence updated.");
+      await loadAll();
+    });
+
+    document.getElementById("buffer-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      await TKM.request("/api/admin/settings/buffer", {
+        method: "PUT",
+        body: JSON.stringify({
+          shiftStartTime: document.getElementById("bf-start").value,
+          shiftEndTime: document.getElementById("bf-end").value,
+          punchInBufferMinutes: Number(document.getElementById("bf-in").value),
+          punchOutBufferMinutes: Number(document.getElementById("bf-out").value),
+          breakBufferMinutes: Number(document.getElementById("bf-break").value)
+        })
+      });
+      TKM.toast("Buffer timings saved.");
+      await loadAll();
+    });
+
+    document.getElementById("add-buffer-rule-btn").addEventListener("click", () => {
+      TKM.openModal(
+        "Add Buffer Time & Salary Deduction Rule",
+        `
+        <form id="new-brule-form" class="form-grid">
+          <div class="form-group"><label>Rule Name</label><input id="nbr-name" placeholder="e.g. Late Arrival > 15m" required></div>
+          <div class="form-group"><label>Buffer Type</label>
+            <select id="nbr-type">
+              <option>Punch-In Late</option>
+              <option>Punch-Out Early</option>
+              <option>Break Overrun</option>
+              <option>Custom</option>
+            </select>
+          </div>
+          <div class="form-group"><label>Buffer Time (mins)</label><input type="number" id="nbr-mins" min="0" value="15" required></div>
+          <div class="form-group"><label>Salary Deduction Type</label>
+            <select id="nbr-dtype">
+              <option value="FIXED">Fixed Amount (INR)</option>
+              <option value="PERCENT">Percentage (%)</option>
+            </select>
+          </div>
+          <div class="form-group"><label>Deduction Amount</label><input type="number" id="nbr-damt" min="0" step="any" value="0" required></div>
+          <div class="form-group"><label>Status</label>
+            <select id="nbr-active"><option value="1">Active</option><option value="0">Inactive</option></select>
+          </div>
+          <div class="form-group full"><button type="submit" class="btn btn-primary btn-full">Save Buffer Rule</button></div>
+        </form>`
+      );
+
+      document.getElementById("new-brule-form").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        await TKM.request("/api/admin/buffer-rules", {
+          method: "POST",
+          body: JSON.stringify({
+            ruleName: document.getElementById("nbr-name").value,
+            bufferType: document.getElementById("nbr-type").value,
+            bufferMinutes: Number(document.getElementById("nbr-mins").value),
+            deductionType: document.getElementById("nbr-dtype").value,
+            deductionAmount: Number(document.getElementById("nbr-damt").value),
+            isActive: document.getElementById("nbr-active").value === "1"
+          })
+        });
+        TKM.closeModal();
+        TKM.toast("Buffer rule added.");
+        await loadAll();
+      });
+    });
+
+    TKM.els.contentArea.querySelectorAll("[data-edit-brule]").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        const rid = Number(btn.dataset.editBrule);
+        const r = cache.bufferRules.find((x) => x.id === rid);
+        if (!r) return;
+
+        TKM.openModal(
+          `Edit Buffer Rule — ${r.rule_name}`,
+          `
+          <form id="edit-brule-form" class="form-grid">
+            <div class="form-group"><label>Rule Name</label><input id="ebr-name" value="${TKM.esc(r.rule_name)}" required></div>
+            <div class="form-group"><label>Buffer Type</label>
+              <select id="ebr-type">
+                ${["Punch-In Late", "Punch-Out Early", "Break Overrun", "Custom"]
+                  .map((t) => `<option ${t === r.buffer_type ? "selected" : ""}>${t}</option>`)
+                  .join("")}
+              </select>
+            </div>
+            <div class="form-group"><label>Buffer Time (mins)</label><input type="number" id="ebr-mins" min="0" value="${r.buffer_minutes}" required></div>
+            <div class="form-group"><label>Salary Deduction Type</label>
+              <select id="ebr-dtype">
+                <option value="FIXED" ${r.deduction_type === "FIXED" ? "selected" : ""}>Fixed Amount (INR)</option>
+                <option value="PERCENT" ${r.deduction_type === "PERCENT" ? "selected" : ""}>Percentage (%)</option>
+              </select>
+            </div>
+            <div class="form-group"><label>Deduction Amount</label><input type="number" id="ebr-damt" min="0" step="any" value="${r.deduction_amount}" required></div>
+            <div class="form-group"><label>Status</label>
+              <select id="ebr-active">
+                <option value="1" ${r.is_active ? "selected" : ""}>Active</option>
+                <option value="0" ${!r.is_active ? "selected" : ""}>Inactive</option>
+              </select>
+            </div>
+            <div class="form-group full"><button type="submit" class="btn btn-primary btn-full">Save Rule Changes</button></div>
+          </form>`
+        );
+
+        document.getElementById("edit-brule-form").addEventListener("submit", async (e) => {
+          e.preventDefault();
+          await TKM.request(`/api/admin/buffer-rules/${rid}`, {
+            method: "PUT",
+            body: JSON.stringify({
+              ruleName: document.getElementById("ebr-name").value,
+              bufferType: document.getElementById("ebr-type").value,
+              bufferMinutes: Number(document.getElementById("ebr-mins").value),
+              deductionType: document.getElementById("ebr-dtype").value,
+              deductionAmount: Number(document.getElementById("ebr-damt").value),
+              isActive: document.getElementById("ebr-active").value === "1"
+            })
+          });
+          TKM.closeModal();
+          TKM.toast("Buffer rule updated.");
+          await loadAll();
+        });
+      })
+    );
+
+    TKM.els.contentArea.querySelectorAll("[data-del-brule]").forEach((btn) =>
+      btn.addEventListener("click", async () => {
+        if (!confirm("Delete this buffer rule?")) return;
+        await TKM.request(`/api/admin/buffer-rules/${btn.dataset.delBrule}`, { method: "DELETE" });
+        TKM.toast("Buffer rule deleted.");
+        await loadAll();
+      })
+    );
+  }
+
+  function renderBilling() {
+    TKM.els.contentArea.innerHTML = `
+      <div class="card">
+        <div class="card-header">
+          <h3>Quotations (${cache.quotations.length})</h3>
+          <button class="btn btn-primary btn-sm" id="new-quote-btn">+ Create Quotation</button>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>Quotation #</th><th>Client</th><th>Grand Total</th><th>Status</th><th>Workflow, CRUD &amp; Downloads</th></tr></thead>
+            <tbody>
+              ${
+                cache.quotations.length === 0
+                  ? `<tr><td colspan="5">No quotations created yet.</td></tr>`
+                  : cache.quotations
+                      .map(
+                        (q) => `
+                  <tr>
+                    <td><strong>${TKM.esc(q.quotation_number)}</strong><div style="font-size:0.76rem;">${TKM.esc(q.quotation_date)}</div></td>
+                    <td>${TKM.esc(q.company_name)}</td>
+                    <td><strong>${TKM.formatINR(q.grand_total)}</strong></td>
+                    <td>${TKM.statusBadge(q.status)}</td>
+                    <td style="display:flex;gap:0.35rem;flex-wrap:wrap;">
+                      <a class="btn btn-outline btn-sm" href="/api/billing/quotations/${q.id}/download/pdf" target="_blank">PDF</a>
+                      <a class="btn btn-outline btn-sm" href="/api/billing/quotations/${q.id}/download/docx" target="_blank">DOCX</a>
+                      <button class="btn btn-outline btn-sm" data-edit-q="${q.id}">Edit</button>
+                      ${q.status === "Draft" ? `<button class="btn btn-dark btn-sm" data-send-q="${q.id}">Send</button>` : ""}
+                      ${q.status === "Accepted" && !q.admin_verified ? `<button class="btn btn-primary btn-sm" data-proforma="${q.id}">Approve &rarr; Pro Forma</button>` : ""}
+                      <button class="btn btn-danger btn-sm" data-del-q="${q.id}">Delete</button>
+                    </td>
+                  </tr>`
+                      )
+                      .join("")
+              }
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h3>Pro Forma &amp; Final Tax Invoices (${cache.invoices.length})</h3>
+          <button class="btn btn-primary btn-sm" id="new-inv-btn">+ Create Invoice</button>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>Invoice #</th><th>Type</th><th>Client</th><th>Total / Paid</th><th>Status</th><th>Actions</th></tr></thead>
+            <tbody>
+              ${
+                cache.invoices.length === 0
+                  ? `<tr><td colspan="6">No invoices generated yet.</td></tr>`
+                  : cache.invoices
+                      .map(
+                        (inv) => `
+                  <tr>
+                    <td><strong>${TKM.esc(inv.invoice_number)}</strong></td>
+                    <td><span class="badge badge-gray">${TKM.esc(inv.invoice_type)}</span></td>
+                    <td>${TKM.esc(inv.company_name)}</td>
+                    <td><strong>${TKM.formatINR(inv.grand_total)}</strong><div style="font-size:0.76rem;">Paid: ${TKM.formatINR(inv.paid_amount)}</div></td>
+                    <td>${TKM.statusBadge(inv.status)}</td>
+                    <td style="display:flex;gap:0.35rem;flex-wrap:wrap;">
+                      <a class="btn btn-outline btn-sm" href="/api/billing/invoices/${inv.id}/download/pdf" target="_blank">PDF</a>
+                      <a class="btn btn-outline btn-sm" href="/api/billing/invoices/${inv.id}/download/docx" target="_blank">DOCX</a>
+                      <button class="btn btn-outline btn-sm" data-edit-inv="${inv.id}">Edit</button>
+                      ${inv.invoice_type === "PROFORMA" && inv.status !== "Paid" ? `<button class="btn btn-primary btn-sm" data-final="${inv.id}">Convert &rarr; Final</button>` : ""}
+                      <button class="btn btn-danger btn-sm" data-del-inv="${inv.id}">Delete</button>
+                    </td>
+                  </tr>`
+                      )
+                      .join("")
+              }
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+
+    document.getElementById("new-quote-btn").addEventListener("click", () => {
+      if (cache.clients.length === 0) {
+        TKM.toast("Onboard a client first before creating a quotation.");
+        return;
+      }
+      TKM.openModal(
+        "Create Quotation",
+        `
+        <form id="new-quote-form" class="form-grid">
+          <div class="form-group"><label>Client</label>
+            <select id="nq-client" required>${cache.clients.map((c) => `<option value="${c.id}">${TKM.esc(c.company_name)}</option>`).join("")}</select>
+          </div>
+          <div class="form-group"><label>Status</label>
+            <select id="nq-status"><option value="Sent">Send Immediately</option><option value="Draft">Save as Draft</option></select>
+          </div>
+          <div class="form-group"><label>Service / Product Name</label><input id="nq-item" required></div>
+          <div class="form-group"><label>Unit Price (INR)</label><input type="number" id="nq-price" min="0" required></div>
+          <div class="form-group"><label>Quantity</label><input type="number" id="nq-qty" value="1" min="1" required></div>
+          <div class="form-group"><label>GST %</label><input type="number" id="nq-tax" value="18" required></div>
+          <div class="form-group"><label>Discount (INR)</label><input type="number" id="nq-disc" value="0"></div>
+          <div class="form-group"><label>Item Description</label><input id="nq-desc"></div>
+          <div class="form-group full"><label>Terms &amp; Conditions</label><input id="nq-terms"></div>
+          <div class="form-group full"><button type="submit" class="btn btn-primary btn-full">Generate Quotation</button></div>
+        </form>`
+      );
+      document.getElementById("new-quote-form").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        try {
+          await TKM.request("/api/billing/quotations", {
+            method: "POST",
+            body: JSON.stringify({
+              clientId: Number(document.getElementById("nq-client").value),
+              status: document.getElementById("nq-status").value,
+              taxRate: Number(document.getElementById("nq-tax").value),
+              discount: Number(document.getElementById("nq-disc").value),
+              terms: document.getElementById("nq-terms").value,
+              items: [
+                {
+                  name: document.getElementById("nq-item").value,
+                  description: document.getElementById("nq-desc").value,
+                  qty: Number(document.getElementById("nq-qty").value),
+                  unitPrice: Number(document.getElementById("nq-price").value)
+                }
+              ]
+            })
+          });
+          TKM.closeModal();
+          TKM.toast("Quotation created.");
+          await loadAll();
+        } catch (err) {
+          TKM.toast(err.message);
+        }
+      });
+    });
+
+    TKM.els.contentArea.querySelectorAll("[data-edit-q]").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        const qid = Number(btn.dataset.editQ);
+        const q = cache.quotations.find((x) => x.id === qid);
+        if (!q) return;
+        const first = (JSON.parse(q.items_json || "[]")[0]) || { name: "", description: "", qty: 1, unitPrice: 0 };
+
+        TKM.openModal(
+          `Edit Quotation — ${q.quotation_number}`,
+          `
+          <form id="edit-quote-form" class="form-grid">
+            <div class="form-group"><label>Status</label>
+              <select id="eq-status">${["Draft", "Sent", "Viewed", "Accepted", "Rejected", "Expired"].map((s) => `<option ${s === q.status ? "selected" : ""}>${s}</option>`).join("")}</select>
+            </div>
+            <div class="form-group"><label>Valid Until</label><input type="date" id="eq-valid" value="${TKM.esc(q.validity_date)}"></div>
+            <div class="form-group"><label>Service / Product</label><input id="eq-item" value="${TKM.esc(first.name)}" required></div>
+            <div class="form-group"><label>Unit Price (INR)</label><input type="number" id="eq-price" value="${first.unitPrice}" required></div>
+            <div class="form-group"><label>Qty</label><input type="number" id="eq-qty" value="${first.qty}" min="1" required></div>
+            <div class="form-group"><label>GST %</label><input type="number" id="eq-tax" value="${q.tax_rate}" required></div>
+            <div class="form-group"><label>Discount (INR)</label><input type="number" id="eq-disc" value="${q.discount}"></div>
+            <div class="form-group"><label>Item Description</label><input id="eq-desc" value="${TKM.esc(first.description || "")}"></div>
+            <div class="form-group full"><label>Terms</label><input id="eq-terms" value="${TKM.esc(q.terms || "")}"></div>
+            <div class="form-group full"><button type="submit" class="btn btn-primary btn-full">Save Quotation</button></div>
+          </form>`
+        );
+        document.getElementById("edit-quote-form").addEventListener("submit", async (e) => {
+          e.preventDefault();
+          await TKM.request(`/api/billing/quotations/${qid}`, {
+            method: "PUT",
+            body: JSON.stringify({
+              status: document.getElementById("eq-status").value,
+              validityDate: document.getElementById("eq-valid").value,
+              taxRate: Number(document.getElementById("eq-tax").value),
+              discount: Number(document.getElementById("eq-disc").value),
+              terms: document.getElementById("eq-terms").value,
+              items: [
+                {
+                  name: document.getElementById("eq-item").value,
+                  description: document.getElementById("eq-desc").value,
+                  qty: Number(document.getElementById("eq-qty").value),
+                  unitPrice: Number(document.getElementById("eq-price").value)
+                }
+              ]
+            })
+          });
+          TKM.closeModal();
+          TKM.toast("Quotation updated.");
+          await loadAll();
+        });
+      })
+    );
+
+    TKM.els.contentArea.querySelectorAll("[data-del-q]").forEach((btn) =>
+      btn.addEventListener("click", async () => {
+        if (!confirm("Delete this quotation?")) return;
+        await TKM.request(`/api/billing/quotations/${btn.dataset.delQ}`, { method: "DELETE" });
+        TKM.toast("Quotation deleted.");
+        await loadAll();
+      })
+    );
+
+    document.getElementById("new-inv-btn").addEventListener("click", () => {
+      if (cache.clients.length === 0) {
+        TKM.toast("Onboard a client first before creating an invoice.");
+        return;
+      }
+      TKM.openModal(
+        "Create Invoice",
+        `
+        <form id="new-inv-form" class="form-grid">
+          <div class="form-group"><label>Client</label>
+            <select id="ni-client" required>${cache.clients.map((c) => `<option value="${c.id}">${TKM.esc(c.company_name)}</option>`).join("")}</select>
+          </div>
+          <div class="form-group"><label>Invoice Type</label>
+            <select id="ni-type"><option value="FINAL">Final Tax Invoice</option><option value="PROFORMA">Pro Forma Invoice</option></select>
+          </div>
+          <div class="form-group"><label>Service / Product</label><input id="ni-item" required></div>
+          <div class="form-group"><label>Unit Price (INR)</label><input type="number" id="ni-price" min="0" required></div>
+          <div class="form-group"><label>Qty</label><input type="number" id="ni-qty" value="1" min="1" required></div>
+          <div class="form-group"><label>GST %</label><input type="number" id="ni-tax" value="18" required></div>
+          <div class="form-group"><label>Discount (INR)</label><input type="number" id="ni-disc" value="0"></div>
+          <div class="form-group"><label>Paid Amount (INR)</label><input type="number" id="ni-paid" value="0"></div>
+          <div class="form-group full"><label>Notes</label><input id="ni-notes"></div>
+          <div class="form-group full"><button type="submit" class="btn btn-primary btn-full">Create Invoice</button></div>
+        </form>`
+      );
+      document.getElementById("new-inv-form").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        await TKM.request("/api/billing/invoices", {
+          method: "POST",
+          body: JSON.stringify({
+            clientId: Number(document.getElementById("ni-client").value),
+            invoiceType: document.getElementById("ni-type").value,
+            taxRate: Number(document.getElementById("ni-tax").value),
+            discount: Number(document.getElementById("ni-disc").value),
+            paidAmount: Number(document.getElementById("ni-paid").value),
+            notes: document.getElementById("ni-notes").value,
+            items: [
+              {
+                name: document.getElementById("ni-item").value,
+                description: "",
+                qty: Number(document.getElementById("ni-qty").value),
+                unitPrice: Number(document.getElementById("ni-price").value)
+              }
+            ]
+          })
+        });
+        TKM.closeModal();
+        TKM.toast("Invoice created.");
+        await loadAll();
+      });
+    });
+
+    TKM.els.contentArea.querySelectorAll("[data-edit-inv]").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        const iid = Number(btn.dataset.editInv);
+        const inv = cache.invoices.find((x) => x.id === iid);
+        if (!inv) return;
+        TKM.openModal(
+          `Edit Invoice — ${inv.invoice_number}`,
+          `
+          <form id="edit-inv-form" class="form-grid">
+            <div class="form-group"><label>Status</label>
+              <select id="ei-status">${["Draft", "Pending Payment", "Partially Paid", "Paid", "Overdue", "Cancelled"].map((s) => `<option ${s === inv.status ? "selected" : ""}>${s}</option>`).join("")}</select>
+            </div>
+            <div class="form-group"><label>Paid Amount (INR)</label><input type="number" id="ei-paid" value="${inv.paid_amount}"></div>
+            <div class="form-group"><label>Due Date</label><input type="date" id="ei-due" value="${TKM.esc(inv.due_date)}"></div>
+            <div class="form-group"><label>Notes</label><input id="ei-notes" value="${TKM.esc(inv.notes || "")}"></div>
+            <div class="form-group full"><button type="submit" class="btn btn-primary btn-full">Save Invoice</button></div>
+          </form>`
+        );
+        document.getElementById("edit-inv-form").addEventListener("submit", async (e) => {
+          e.preventDefault();
+          await TKM.request(`/api/billing/invoices/${iid}`, {
+            method: "PUT",
+            body: JSON.stringify({
+              status: document.getElementById("ei-status").value,
+              paidAmount: Number(document.getElementById("ei-paid").value),
+              dueDate: document.getElementById("ei-due").value,
+              notes: document.getElementById("ei-notes").value
+            })
+          });
+          TKM.closeModal();
+          TKM.toast("Invoice updated.");
+          await loadAll();
+        });
+      })
+    );
+
+    TKM.els.contentArea.querySelectorAll("[data-del-inv]").forEach((btn) =>
+      btn.addEventListener("click", async () => {
+        if (!confirm("Delete this invoice?")) return;
+        await TKM.request(`/api/billing/invoices/${btn.dataset.delInv}`, { method: "DELETE" });
+        TKM.toast("Invoice deleted.");
+        await loadAll();
+      })
+    );
+
+    TKM.els.contentArea.querySelectorAll("[data-send-q]").forEach((btn) =>
+      btn.addEventListener("click", async () => {
+        await TKM.request(`/api/billing/quotations/${btn.dataset.sendQ}`, {
+          method: "PUT",
+          body: JSON.stringify({ status: "Sent" })
+        });
+        TKM.toast("Quotation sent to client.");
+        await loadAll();
+      })
+    );
+
+    TKM.els.contentArea.querySelectorAll("[data-proforma]").forEach((btn) =>
+      btn.addEventListener("click", async () => {
+        const res = await TKM.request(`/api/billing/quotations/${btn.dataset.proforma}/convert-proforma`, {
+          method: "POST"
+        });
+        TKM.toast(`Pro Forma ${res.invoiceNumber} generated!`);
+        await loadAll();
+      })
+    );
+
+    TKM.els.contentArea.querySelectorAll("[data-final]").forEach((btn) =>
+      btn.addEventListener("click", async () => {
+        const res = await TKM.request(`/api/billing/invoices/${btn.dataset.final}/convert-final`, {
+          method: "POST",
+          body: JSON.stringify({ paymentNotes: "Payment confirmed by Admin" })
+        });
+        TKM.toast(`Final Tax Invoice ${res.invoiceNumber} issued!`);
+        await loadAll();
+      })
+    );
+  }
+
+  window.TKM_ADMIN = {
+    mount() {
+      activeTab = "overview";
+      TKM.state.onLiveRefresh = loadAll;
+      loadAll();
+    }
+  };
+})();
