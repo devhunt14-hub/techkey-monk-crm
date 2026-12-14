@@ -327,35 +327,57 @@ async function syncTablesToTurso(db, tableNames) {
   db.setSetting("workspace_rev", nextRev);
 
   const exported = db.exportTables();
-  const stmts = ["PRAGMA foreign_keys = OFF"];
+  const orderedDirty = TABLES.filter((t) => dirty.has(t));
+  const stmts = [];
 
-  for (const table of dirty) {
+  // 1. Upsert in forward dependency order (parents before children) without triggering ON DELETE CASCADE
+  for (const table of orderedDirty) {
     const rows = exported[table] || [];
     if (table === "audit_logs") {
-      // Append only new audit_logs rows instead of rewriting all history
       const newLogs = rows.filter((r) => Number(r.id) > lastSyncedAuditId);
       for (const row of newLogs) {
         const cols = Object.keys(row);
         const placeholders = cols.map(() => "?").join(", ");
         stmts.push({
-          sql: `INSERT OR REPLACE INTO audit_logs (${cols.join(", ")}) VALUES (${placeholders})`,
+          sql: `INSERT OR IGNORE INTO audit_logs (${cols.join(", ")}) VALUES (${placeholders})`,
           args: cols.map((col) => (row[col] === undefined ? null : row[col]))
         });
       }
       continue;
     }
-    stmts.push(`DELETE FROM ${table}`);
+
+    const pk = table === "settings" ? "key" : "id";
     for (const row of rows) {
       const cols = Object.keys(row);
       const placeholders = cols.map(() => "?").join(", ");
+      const updateCols = cols.filter((col) => col !== pk);
+      const updateClause =
+        updateCols.length > 0
+          ? `ON CONFLICT(${pk}) DO UPDATE SET ${updateCols.map((c) => `${c} = excluded.${c}`).join(", ")}`
+          : `ON CONFLICT(${pk}) DO NOTHING`;
       stmts.push({
-        sql: `INSERT INTO ${table} (${cols.join(", ")}) VALUES (${placeholders})`,
+        sql: `INSERT INTO ${table} (${cols.join(", ")}) VALUES (${placeholders}) ${updateClause}`,
         args: cols.map((col) => (row[col] === undefined ? null : row[col]))
       });
     }
   }
 
-  stmts.push("PRAGMA foreign_keys = ON");
+  // 2. Delete removed rows in reverse dependency order (children before parents)
+  for (const table of [...orderedDirty].reverse()) {
+    if (table === "audit_logs") continue;
+    const rows = exported[table] || [];
+    const pk = table === "settings" ? "key" : "id";
+    if (rows.length === 0) {
+      stmts.push(`DELETE FROM ${table}`);
+    } else {
+      const placeholders = rows.map(() => "?").join(", ");
+      stmts.push({
+        sql: `DELETE FROM ${table} WHERE ${pk} NOT IN (${placeholders})`,
+        args: rows.map((r) => r[pk])
+      });
+    }
+  }
+
   await c.batch(stmts, "write");
 
   if (dirty.has("audit_logs")) {
