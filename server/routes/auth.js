@@ -13,7 +13,7 @@ function buildUserContext(user) {
     full_name: user.full_name
   };
   if (user.role === "EMPLOYEE") {
-    const emp = db.prepare(`SELECT id, emp_id, designation, department FROM employees WHERE user_id = ?`).get(user.id);
+    const emp = db.find("employees", (e) => e.user_id === user.id);
     if (emp) {
       ctx.employeeId = emp.id;
       ctx.empId = emp.emp_id;
@@ -21,7 +21,7 @@ function buildUserContext(user) {
       ctx.department = emp.department;
     }
   } else if (user.role === "CLIENT") {
-    const client = db.prepare(`SELECT id, client_code, company_name FROM clients WHERE user_id = ?`).get(user.id);
+    const client = db.find("clients", (c) => c.user_id === user.id);
     if (client) {
       ctx.clientId = client.id;
       ctx.clientCode = client.client_code;
@@ -38,11 +38,13 @@ router.post("/login", (req, res) => {
   }
 
   const normalized = String(identifier).trim().toLowerCase();
-  const user = db
-    .prepare(
-      `SELECT * FROM users WHERE (lower(username) = ? OR lower(email) = ?) AND is_active = 1`
-    )
-    .get(normalized, normalized);
+  const user = db.find(
+    "users",
+    (u) =>
+      u.is_active === 1 &&
+      (String(u.username || "").toLowerCase() === normalized ||
+        String(u.email || "").toLowerCase() === normalized)
+  );
 
   if (!user || !verifyPassword(password, user.password_hash)) {
     return res.status(401).json({ error: "Invalid credentials." });
@@ -64,24 +66,32 @@ router.post("/login", (req, res) => {
 
 router.post("/logout", requireAuth, (req, res) => {
   if (req.user.role === "EMPLOYEE" && req.user.employeeId) {
-    const activeAtt = db
-      .prepare(`SELECT * FROM attendance WHERE employee_id = ? AND status = 'Active' ORDER BY id DESC LIMIT 1`)
-      .get(req.user.employeeId);
+    const activeList = db
+      .all("attendance", (a) => a.employee_id === req.user.employeeId && a.status === "Active")
+      .sort((a, b) => b.id - a.id);
+    const activeAtt = activeList[0];
     if (activeAtt) {
       const nowIso = new Date().toISOString();
       const totalMins = Math.max(
         1,
         Math.round((Date.now() - new Date(activeAtt.punch_in_at).getTime()) / 60000)
       );
-      db.prepare(`UPDATE attendance SET punch_out_at = ?, total_minutes = ?, status = 'Completed' WHERE id = ?`).run(
-        nowIso,
-        totalMins,
-        activeAtt.id
-      );
-      db.prepare(
-        `INSERT INTO attendance_incidents (employee_id, attendance_id, incident_type, detected_at, status)
-         VALUES (?, ?, 'SIGNOUT', ?, 'LOCKED')`
-      ).run(req.user.employeeId, activeAtt.id, nowIso);
+      db.updateById("attendance", activeAtt.id, {
+        punch_out_at: nowIso,
+        total_minutes: totalMins,
+        status: "Completed"
+      });
+      db.insert("attendance_incidents", {
+        employee_id: req.user.employeeId,
+        attendance_id: activeAtt.id,
+        incident_type: "SIGNOUT",
+        detected_at: nowIso,
+        resumed_at: "",
+        employee_reason: "",
+        inactive_minutes: 0,
+        geo_enc: "",
+        status: "LOCKED"
+      });
     }
   }
   recordAudit(req.user, "LOGOUT", "user", req.user.id, `${req.user.role} signed out`);
@@ -90,7 +100,7 @@ router.post("/logout", requireAuth, (req, res) => {
 });
 
 router.get("/me", requireAuth, (req, res) => {
-  const user = db.prepare(`SELECT * FROM users WHERE id = ? AND is_active = 1`).get(req.user.id);
+  const user = db.find("users", (u) => u.id === req.user.id && u.is_active === 1);
   if (!user) return res.status(401).json({ error: "User inactive" });
   res.json({ user: buildUserContext(user) });
 });
@@ -100,14 +110,11 @@ router.post("/change-password", requireAuth, (req, res) => {
   if (!currentPassword || !newPassword || String(newPassword).length < 6) {
     return res.status(400).json({ error: "New password must be at least 6 characters." });
   }
-  const user = db.prepare(`SELECT * FROM users WHERE id = ?`).get(req.user.id);
+  const user = db.getById("users", req.user.id);
   if (!user || !verifyPassword(currentPassword, user.password_hash)) {
     return res.status(400).json({ error: "Current password is incorrect." });
   }
-  db.prepare(`UPDATE users SET password_hash = ? WHERE id = ?`).run(
-    hashPassword(newPassword),
-    req.user.id
-  );
+  db.updateById("users", req.user.id, { password_hash: hashPassword(newPassword) });
   recordAudit(req.user, "PASSWORD_CHANGED", "user", req.user.id, "Updated account password");
   res.json({ ok: true });
 });

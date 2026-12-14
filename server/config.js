@@ -1,5 +1,4 @@
 const fs = require("node:fs");
-const os = require("node:os");
 const path = require("node:path");
 const crypto = require("node:crypto");
 
@@ -25,11 +24,7 @@ const IS_VERCEL = Boolean(process.env.VERCEL);
 
 module.exports = {
   PORT: Number(process.env.PORT) || 3000,
-  // Local SQLite is only an ephemeral query cache; Firebase RTDB is the primary database.
-  DB_PATH:
-    process.env.TKM_DB_PATH ||
-    path.join(os.tmpdir(), "techkeymonk.db"),
-  BACKUP_DIR: IS_VERCEL ? path.join("/tmp", "backups") : path.join(os.tmpdir(), "tkm-backups"),
+  IS_VERCEL,
   PUBLIC_DIR: path.join(ROOT_DIR, "public"),
 
   // Secrets (derive deterministic dev fallback only when env vars are unset)

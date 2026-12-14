@@ -17,35 +17,44 @@ function isMobileRequest(req) {
 
 function checkStaleActiveSession(employeeId) {
   const active = db
-    .prepare(`SELECT * FROM attendance WHERE employee_id = ? AND status = 'Active' ORDER BY id DESC LIMIT 1`)
-    .get(employeeId);
+    .all("attendance", (a) => a.employee_id === employeeId && a.status === "Active")
+    .sort((a, b) => b.id - a.id)[0];
   if (!active) return;
 
   const refTime = active.last_heartbeat_at || active.punch_in_at;
   const elapsedMs = Date.now() - new Date(refTime).getTime();
   if (elapsedMs > 90000) {
-    const existingLock = db
-      .prepare(`SELECT id FROM attendance_incidents WHERE employee_id = ? AND status = 'LOCKED'`)
-      .get(employeeId);
+    const existingLock = db.find(
+      "attendance_incidents",
+      (i) => i.employee_id === employeeId && i.status === "LOCKED"
+    );
     if (!existingLock) {
       const nowIso = new Date().toISOString();
       const workedMins = Math.max(
         1,
         Math.round((new Date(refTime).getTime() - new Date(active.punch_in_at).getTime()) / 60000)
       );
-      db.prepare(`UPDATE attendance SET punch_out_at = ?, total_minutes = ?, status = 'Completed' WHERE id = ?`).run(
-        refTime,
-        workedMins,
-        active.id
-      );
-      db.prepare(
-        `INSERT INTO attendance_incidents (employee_id, attendance_id, incident_type, detected_at, status)
-         VALUES (?, ?, 'SYSTEM_OFF', ?, 'LOCKED')`
-      ).run(employeeId, active.id, nowIso);
+      db.updateById("attendance", active.id, {
+        punch_out_at: refTime,
+        total_minutes: workedMins,
+        status: "Completed"
+      });
+      db.insert("attendance_incidents", {
+        employee_id: employeeId,
+        attendance_id: active.id,
+        incident_type: "SYSTEM_OFF",
+        detected_at: nowIso,
+        resumed_at: "",
+        employee_reason: "",
+        inactive_minutes: 0,
+        geo_enc: "",
+        status: "LOCKED"
+      });
       broadcastEvent("attendance_updated", { employeeId, action: "system-off" });
     }
   }
 }
+
 function maskValue(val, visibleTail = 4) {
   if (!val) return "Not set";
   const clean = String(val).trim();
@@ -55,7 +64,7 @@ function maskValue(val, visibleTail = 4) {
 
 router.get("/dashboard", (req, res) => {
   checkStaleActiveSession(req.user.employeeId);
-  const emp = db.prepare(`SELECT * FROM employees WHERE id = ?`).get(req.user.employeeId);
+  const emp = db.getById("employees", req.user.employeeId);
   if (!emp) return res.status(404).json({ error: "Employee profile not found" });
 
   const profile = {
@@ -75,81 +84,86 @@ router.get("/dashboard", (req, res) => {
     department: emp.department
   };
 
+  const projectMap = new Map(db.all("projects").map((p) => [p.id, p]));
+  const clientMap = new Map(db.all("clients").map((c) => [c.id, c]));
+
   const tasks = db
-    .prepare(
-      `SELECT t.*, p.project_name, c.company_name
-       FROM tasks t
-       JOIN projects p ON t.project_id = p.id
-       JOIN clients c ON p.client_id = c.id
-       WHERE t.assigned_to_employee_id = ?
-       ORDER BY t.updated_at DESC, t.id DESC`
-    )
-    .all(emp.id);
+    .all("tasks", (t) => t.assigned_to_employee_id === emp.id)
+    .sort((a, b) => String(b.updated_at || "").localeCompare(String(a.updated_at || "")) || b.id - a.id)
+    .map((t) => {
+      const p = projectMap.get(t.project_id);
+      const c = p ? clientMap.get(p.client_id) : null;
+      return p && c ? { ...t, project_name: p.project_name, company_name: c.company_name } : null;
+    })
+    .filter(Boolean);
 
   const projects = db
-    .prepare(
-      `SELECT p.*, c.company_name, c.client_name, c.client_code
-       FROM projects p
-       JOIN clients c ON p.client_id = c.id
-       WHERE p.assigned_employee_id = ?
-       ORDER BY p.updated_at DESC, p.id DESC`
-    )
-    .all(emp.id);
+    .all("projects", (p) => p.assigned_employee_id === emp.id)
+    .sort((a, b) => String(b.updated_at || "").localeCompare(String(a.updated_at || "")) || b.id - a.id)
+    .map((p) => {
+      const c = clientMap.get(p.client_id);
+      return c
+        ? { ...p, company_name: c.company_name, client_name: c.client_name, client_code: c.client_code }
+        : null;
+    })
+    .filter(Boolean);
 
   const assignedClients = db
-    .prepare(
-      `SELECT id, client_code, client_name, company_name, phone, email, address, services
-       FROM clients
-       WHERE assigned_employee_id = ?
-       ORDER BY id DESC`
-    )
-    .all(emp.id);
+    .all("clients", (c) => c.assigned_employee_id === emp.id)
+    .sort((a, b) => b.id - a.id)
+    .map((c) => ({
+      id: c.id,
+      client_code: c.client_code,
+      client_name: c.client_name,
+      company_name: c.company_name,
+      phone: c.phone,
+      email: c.email,
+      address: c.address,
+      services: c.services
+    }));
 
   const todayStr = new Date().toISOString().slice(0, 10);
   const monthPrefix = todayStr.slice(0, 7);
 
-  const todayAttendance = db
-    .prepare(
-      `SELECT * FROM attendance WHERE employee_id = ? AND work_date = ? ORDER BY id DESC LIMIT 1`
-    )
-    .get(emp.id, todayStr);
+  const empAttendance = db
+    .all("attendance", (a) => a.employee_id === emp.id)
+    .sort((a, b) => b.id - a.id);
 
-  const attendanceHistory = db
-    .prepare(
-      `SELECT * FROM attendance WHERE employee_id = ? ORDER BY id DESC LIMIT 30`
-    )
-    .all(emp.id);
+  const todayAttendance = empAttendance.find((a) => a.work_date === todayStr) || null;
+  const attendanceHistory = empAttendance.slice(0, 30);
 
-  const monthlyMinutes = db
-    .prepare(
-      `SELECT COALESCE(SUM(total_minutes), 0) AS mins, COUNT(*) AS days
-       FROM attendance WHERE employee_id = ? AND work_date LIKE ?`
-    )
-    .get(emp.id, `${monthPrefix}%`);
+  const monthlyRecords = empAttendance.filter((a) => String(a.work_date || "").startsWith(monthPrefix));
+  const monthlyMinutes = {
+    mins: monthlyRecords.reduce((sum, a) => sum + Number(a.total_minutes || 0), 0),
+    days: monthlyRecords.length
+  };
 
   const recentLogs = db
-    .prepare(
-      `SELECT cl.*, p.project_name
-       FROM completion_logs cl
-       JOIN projects p ON cl.project_id = p.id
-       WHERE cl.employee_id = ?
-       ORDER BY cl.id DESC LIMIT 15`
-    )
-    .all(emp.id);
+    .all("completion_logs", (cl) => cl.employee_id === emp.id)
+    .sort((a, b) => b.id - a.id)
+    .slice(0, 15)
+    .map((cl) => {
+      const p = projectMap.get(cl.project_id);
+      return p ? { ...cl, project_name: p.project_name } : null;
+    })
+    .filter(Boolean);
 
   const office = getOfficeSettings();
   const bufferSettings = getBufferSettings();
-  const bufferRules = db.prepare(`SELECT * FROM buffer_rules WHERE is_active = 1 ORDER BY id DESC`).all();
-  const lockedIncident = db
-    .prepare(`SELECT * FROM attendance_incidents WHERE employee_id = ? AND status = 'LOCKED' ORDER BY id DESC LIMIT 1`)
-    .get(emp.id);
+  const bufferRules = db
+    .all("buffer_rules", (r) => r.is_active === 1)
+    .sort((a, b) => b.id - a.id);
+  const lockedIncident =
+    db
+      .all("attendance_incidents", (i) => i.employee_id === emp.id && i.status === "LOCKED")
+      .sort((a, b) => b.id - a.id)[0] || null;
 
   res.json({
     profile,
     tasks,
     projects,
     assignedClients,
-    todayAttendance: todayAttendance || null,
+    todayAttendance,
     attendanceHistory,
     monthlySummary: {
       month: monthPrefix,
@@ -160,11 +174,10 @@ router.get("/dashboard", (req, res) => {
     officeGeofence: office,
     bufferSettings,
     bufferRules,
-    lockedIncident: lockedIncident || null
+    lockedIncident
   });
 });
 
-// Employee can edit their Profile Photo ONLY
 router.patch("/profile/photo", (req, res) => {
   const { photoUrl } = req.body || {};
   if (!photoUrl || typeof photoUrl !== "string") {
@@ -178,18 +191,18 @@ router.patch("/profile/photo", (req, res) => {
     return res.status(400).json({ error: "Image is too large (max ~1MB)." });
   }
 
-  db.prepare(`UPDATE employees SET photo_url = ? WHERE id = ?`).run(clean, req.user.employeeId);
+  db.updateById("employees", req.user.employeeId, { photo_url: clean });
   recordAudit(req.user, "PROFILE_PHOTO_UPDATED", "employee", req.user.employeeId, "Updated profile photo");
   broadcastEvent("employee_updated", { employeeId: req.user.employeeId });
   res.json({ ok: true, photoUrl: clean });
 });
 
-// Accept / Reject / Update Task Progress / Submit Completed Work
 router.post("/tasks/:id/respond", (req, res) => {
   const { action, progressPercent, submissionLink, completionNotes } = req.body || {};
-  const task = db
-    .prepare(`SELECT * FROM tasks WHERE id = ? AND assigned_to_employee_id = ?`)
-    .get(Number(req.params.id), req.user.employeeId);
+  const task = db.find(
+    "tasks",
+    (t) => t.id === Number(req.params.id) && t.assigned_to_employee_id === req.user.employeeId
+  );
 
   if (!task) return res.status(404).json({ error: "Task not found" });
 
@@ -210,30 +223,24 @@ router.post("/tasks/:id/respond", (req, res) => {
     return res.status(400).json({ error: "Invalid task action." });
   }
 
-  db.prepare(
-    `UPDATE tasks
-     SET status = ?, progress_percent = ?, submission_link = ?, completion_notes = ?, updated_at = datetime('now')
-     WHERE id = ?`
-  ).run(
-    nextStatus,
-    nextProgress,
-    submissionLink !== undefined ? submissionLink : task.submission_link,
-    completionNotes !== undefined ? completionNotes : task.completion_notes,
-    task.id
-  );
+  db.updateById("tasks", task.id, {
+    status: nextStatus,
+    progress_percent: nextProgress,
+    submission_link: submissionLink !== undefined ? submissionLink : task.submission_link,
+    completion_notes: completionNotes !== undefined ? completionNotes : task.completion_notes,
+    updated_at: db.nowSql()
+  });
 
-  db.prepare(
-    `INSERT INTO task_history (task_id, action, to_employee_id, performed_by_user_id, note)
-     VALUES (?, ?, ?, ?, ?)`
-  ).run(
-    task.id,
-    `EMPLOYEE_${action.toUpperCase()}`,
-    req.user.employeeId,
-    req.user.id,
-    completionNotes || `Status updated to ${nextStatus} (${nextProgress}%)`
-  );
+  db.insert("task_history", {
+    task_id: task.id,
+    action: `EMPLOYEE_${action.toUpperCase()}`,
+    from_employee_id: null,
+    to_employee_id: req.user.employeeId,
+    performed_by_user_id: req.user.id,
+    note: completionNotes || `Status updated to ${nextStatus} (${nextProgress}%)`
+  });
 
-  const admins = db.prepare(`SELECT id FROM users WHERE role = 'ADMIN'`).all();
+  const admins = db.all("users", (u) => u.role === "ADMIN");
   admins.forEach((a) =>
     createNotification(
       a.id,
@@ -249,7 +256,6 @@ router.post("/tasks/:id/respond", (req, res) => {
   res.json({ ok: true, status: nextStatus, progressPercent: nextProgress });
 });
 
-// Submit Project Completion Log (immediately syncs to Client Portal)
 router.post("/completion-logs", (req, res) => {
   const {
     projectId,
@@ -266,14 +272,14 @@ router.post("/completion-logs", (req, res) => {
     return res.status(400).json({ error: "Project, work completed, description, and status are required." });
   }
 
-  const project = db
-    .prepare(
-      `SELECT p.*, c.user_id AS client_user_id, c.company_name
-       FROM projects p
-       JOIN clients c ON p.client_id = c.id
-       WHERE p.id = ? AND p.assigned_employee_id = ?`
-    )
-    .get(Number(projectId), req.user.employeeId);
+  const rawProject = db.find(
+    "projects",
+    (p) => p.id === Number(projectId) && p.assigned_employee_id === req.user.employeeId
+  );
+  const client = rawProject ? db.getById("clients", rawProject.client_id) : null;
+  const project = rawProject && client
+    ? { ...rawProject, client_user_id: client.user_id, company_name: client.company_name }
+    : null;
 
   if (!project) {
     return res.status(404).json({ error: "Assigned project not found." });
@@ -301,31 +307,24 @@ router.post("/completion-logs", (req, res) => {
         ? Math.max(0, Math.min(100, Number(progressPercent)))
         : project.progress_percent;
 
-  const logRes = db
-    .prepare(
-      `INSERT INTO completion_logs (
-        project_id, employee_id, work_completed, work_description, project_link,
-        completion_date, status, additional_notes
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-    )
-    .run(
-      project.id,
-      req.user.employeeId,
-      workCompleted.trim(),
-      workDescription.trim(),
-      nextLink,
-      effectiveDate,
-      status,
-      (additionalNotes || "").trim()
-    );
+  const logRes = db.insert("completion_logs", {
+    project_id: project.id,
+    employee_id: req.user.employeeId,
+    work_completed: workCompleted.trim(),
+    work_description: workDescription.trim(),
+    project_link: nextLink,
+    completion_date: effectiveDate,
+    status,
+    additional_notes: (additionalNotes || "").trim()
+  });
 
-  db.prepare(
-    `UPDATE projects
-     SET status = ?, live_link = ?, progress_percent = ?, updated_at = datetime('now')
-     WHERE id = ?`
-  ).run(status, nextLink, nextProgress, project.id);
+  db.updateById("projects", project.id, {
+    status,
+    live_link: nextLink,
+    progress_percent: nextProgress,
+    updated_at: db.nowSql()
+  });
 
-  // Notify Client & Admins
   const notifTitle = status === "Completed" ? "Project Completed" : "Project Completion Log Added";
   createNotification(
     project.client_user_id,
@@ -334,7 +333,7 @@ router.post("/completion-logs", (req, res) => {
     "project"
   );
 
-  const admins = db.prepare(`SELECT id FROM users WHERE role = 'ADMIN'`).all();
+  const admins = db.all("users", (u) => u.role === "ADMIN");
   admins.forEach((a) =>
     createNotification(
       a.id,
@@ -363,7 +362,6 @@ router.post("/completion-logs", (req, res) => {
   res.status(201).json({ ok: true, logId: logRes.lastInsertRowid });
 });
 
-// GPS Geofenced Punch-In (Desktop/Laptop only + Encrypted location + Lock check)
 router.post("/attendance/punch-in", (req, res) => {
   if (isMobileRequest(req)) {
     return res.status(403).json({
@@ -371,9 +369,10 @@ router.post("/attendance/punch-in", (req, res) => {
     });
   }
 
-  const locked = db
-    .prepare(`SELECT id FROM attendance_incidents WHERE employee_id = ? AND status = 'LOCKED'`)
-    .get(req.user.employeeId);
+  const locked = db.find(
+    "attendance_incidents",
+    (i) => i.employee_id === req.user.employeeId && i.status === "LOCKED"
+  );
   if (locked) {
     return res.status(423).json({
       error: "Punch-In is locked due to a previous System Off / Sleep / Signout event. Please submit a reason to re-punch in."
@@ -398,15 +397,17 @@ router.post("/attendance/punch-in", (req, res) => {
   );
 
   if (distance > office.radiusMeters) {
-    db.prepare(
-      `INSERT INTO attendance_incidents (employee_id, incident_type, detected_at, employee_reason, geo_enc, status)
-       VALUES (?, 'LOCATION_EXCESS', ?, ?, ?, 'LOGGED')`
-    ).run(
-      req.user.employeeId,
-      new Date().toISOString(),
-      `Blocked punch-in ${Math.round(distance)}m outside office radius (${office.radiusMeters}m)`,
-      geoEnc
-    );
+    db.insert("attendance_incidents", {
+      employee_id: req.user.employeeId,
+      attendance_id: null,
+      incident_type: "LOCATION_EXCESS",
+      detected_at: new Date().toISOString(),
+      resumed_at: "",
+      employee_reason: `Blocked punch-in ${Math.round(distance)}m outside office radius (${office.radiusMeters}m)`,
+      inactive_minutes: 0,
+      geo_enc: geoEnc,
+      status: "LOGGED"
+    });
     broadcastEvent("attendance_updated", { employeeId: req.user.employeeId, action: "location-excess" });
 
     return res.status(403).json({
@@ -417,25 +418,31 @@ router.post("/attendance/punch-in", (req, res) => {
   }
 
   const todayStr = new Date().toISOString().slice(0, 10);
-  const active = db
-    .prepare(
-      `SELECT * FROM attendance WHERE employee_id = ? AND work_date = ? AND status = 'Active'`
-    )
-    .get(req.user.employeeId, todayStr);
+  const active = db.find(
+    "attendance",
+    (a) => a.employee_id === req.user.employeeId && a.work_date === todayStr && a.status === "Active"
+  );
 
   if (active) {
     return res.status(400).json({ error: "You are already punched in for today." });
   }
 
   const nowIso = new Date().toISOString();
-  const result = db
-    .prepare(
-      `INSERT INTO attendance (
-        employee_id, work_date, punch_in_at, punch_in_lat, punch_in_lng, distance_meters,
-        punch_in_geo_enc, last_heartbeat_at, status
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Active')`
-    )
-    .run(req.user.employeeId, todayStr, nowIso, latitude, longitude, Math.round(distance), geoEnc, nowIso);
+  const result = db.insert("attendance", {
+    employee_id: req.user.employeeId,
+    work_date: todayStr,
+    punch_in_at: nowIso,
+    punch_out_at: "",
+    punch_in_lat: latitude,
+    punch_in_lng: longitude,
+    punch_out_lat: null,
+    punch_out_lng: null,
+    distance_meters: Math.round(distance),
+    total_minutes: 0,
+    punch_in_geo_enc: geoEnc,
+    last_heartbeat_at: nowIso,
+    status: "Active"
+  });
 
   recordAudit(
     req.user,
@@ -454,45 +461,52 @@ router.post("/attendance/punch-in", (req, res) => {
   });
 });
 
-// Active Session Heartbeat
 router.post("/attendance/heartbeat", (req, res) => {
   const nowIso = new Date().toISOString();
-  db.prepare(`UPDATE attendance SET last_heartbeat_at = ? WHERE employee_id = ? AND status = 'Active'`).run(
-    nowIso,
-    req.user.employeeId
+  db.updateWhere(
+    "attendance",
+    (a) => a.employee_id === req.user.employeeId && a.status === "Active",
+    { last_heartbeat_at: nowIso }
   );
   res.json({ ok: true, at: nowIso });
 });
 
-// Report Sleep / System Off / Suspicious Activity (locks punch-in)
 router.post("/attendance/incident", (req, res) => {
   const { incidentType } = req.body || {};
   const allowed = ["SLEEP_OR_SUSPEND", "SYSTEM_OFF", "SIGNOUT", "SUSPICIOUS_ACTIVITY"];
   const type = allowed.includes(incidentType) ? incidentType : "SUSPICIOUS_ACTIVITY";
 
   const active = db
-    .prepare(`SELECT * FROM attendance WHERE employee_id = ? AND status = 'Active' ORDER BY id DESC LIMIT 1`)
-    .get(req.user.employeeId);
+    .all("attendance", (a) => a.employee_id === req.user.employeeId && a.status === "Active")
+    .sort((a, b) => b.id - a.id)[0];
 
   const nowIso = new Date().toISOString();
   if (active) {
     const mins = Math.max(1, Math.round((Date.now() - new Date(active.punch_in_at).getTime()) / 60000));
-    db.prepare(`UPDATE attendance SET punch_out_at = ?, total_minutes = ?, status = 'Completed' WHERE id = ?`).run(
-      nowIso,
-      mins,
-      active.id
-    );
+    db.updateById("attendance", active.id, {
+      punch_out_at: nowIso,
+      total_minutes: mins,
+      status: "Completed"
+    });
   }
 
-  const existingLock = db
-    .prepare(`SELECT id FROM attendance_incidents WHERE employee_id = ? AND status = 'LOCKED'`)
-    .get(req.user.employeeId);
+  const existingLock = db.find(
+    "attendance_incidents",
+    (i) => i.employee_id === req.user.employeeId && i.status === "LOCKED"
+  );
 
   if (!existingLock) {
-    db.prepare(
-      `INSERT INTO attendance_incidents (employee_id, attendance_id, incident_type, detected_at, status)
-       VALUES (?, ?, ?, ?, 'LOCKED')`
-    ).run(req.user.employeeId, active ? active.id : null, type, nowIso);
+    db.insert("attendance_incidents", {
+      employee_id: req.user.employeeId,
+      attendance_id: active ? active.id : null,
+      incident_type: type,
+      detected_at: nowIso,
+      resumed_at: "",
+      employee_reason: "",
+      inactive_minutes: 0,
+      geo_enc: "",
+      status: "LOCKED"
+    });
   }
 
   recordAudit(req.user, "ATTENDANCE_LOCKED", "attendance", req.user.employeeId, `Detected ${type}`);
@@ -500,7 +514,6 @@ router.post("/attendance/incident", (req, res) => {
   res.json({ ok: true, locked: true });
 });
 
-// Submit Reason & Re-Punch In (Unlocks punch-in and resumes tracking)
 router.post("/attendance/unlock-repunch", (req, res) => {
   if (isMobileRequest(req)) {
     return res.status(403).json({
@@ -529,8 +542,8 @@ router.post("/attendance/unlock-repunch", (req, res) => {
   }
 
   const locked = db
-    .prepare(`SELECT * FROM attendance_incidents WHERE employee_id = ? AND status = 'LOCKED' ORDER BY id DESC LIMIT 1`)
-    .get(req.user.employeeId);
+    .all("attendance_incidents", (i) => i.employee_id === req.user.employeeId && i.status === "LOCKED")
+    .sort((a, b) => b.id - a.id)[0];
 
   const nowIso = new Date().toISOString();
   if (locked) {
@@ -538,22 +551,30 @@ router.post("/attendance/unlock-repunch", (req, res) => {
       1,
       Math.round((Date.now() - new Date(locked.detected_at).getTime()) / 60000)
     );
-    db.prepare(
-      `UPDATE attendance_incidents
-       SET resumed_at = ?, employee_reason = ?, inactive_minutes = ?, status = 'RESOLVED'
-       WHERE id = ?`
-    ).run(nowIso, String(reason).trim(), inactiveMins, locked.id);
+    db.updateById("attendance_incidents", locked.id, {
+      resumed_at: nowIso,
+      employee_reason: String(reason).trim(),
+      inactive_minutes: inactiveMins,
+      status: "RESOLVED"
+    });
   }
 
   const todayStr = nowIso.slice(0, 10);
-  const attRes = db
-    .prepare(
-      `INSERT INTO attendance (
-        employee_id, work_date, punch_in_at, punch_in_lat, punch_in_lng, distance_meters,
-        punch_in_geo_enc, last_heartbeat_at, status
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Active')`
-    )
-    .run(req.user.employeeId, todayStr, nowIso, latitude, longitude, Math.round(distance), geoEnc, nowIso);
+  const attRes = db.insert("attendance", {
+    employee_id: req.user.employeeId,
+    work_date: todayStr,
+    punch_in_at: nowIso,
+    punch_out_at: "",
+    punch_in_lat: latitude,
+    punch_in_lng: longitude,
+    punch_out_lat: null,
+    punch_out_lng: null,
+    distance_meters: Math.round(distance),
+    total_minutes: 0,
+    punch_in_geo_enc: geoEnc,
+    last_heartbeat_at: nowIso,
+    status: "Active"
+  });
 
   recordAudit(
     req.user,
@@ -567,7 +588,6 @@ router.post("/attendance/unlock-repunch", (req, res) => {
   res.status(201).json({ ok: true, attendanceId: attRes.lastInsertRowid, punchInAt: nowIso });
 });
 
-// GPS Geofenced Punch-Out (Desktop/Laptop only)
 router.post("/attendance/punch-out", (req, res) => {
   if (isMobileRequest(req)) {
     return res.status(403).json({
@@ -589,10 +609,8 @@ router.post("/attendance/punch-out", (req, res) => {
   }
 
   const active = db
-    .prepare(
-      `SELECT * FROM attendance WHERE employee_id = ? AND status = 'Active' ORDER BY id DESC LIMIT 1`
-    )
-    .get(req.user.employeeId);
+    .all("attendance", (a) => a.employee_id === req.user.employeeId && a.status === "Active")
+    .sort((a, b) => b.id - a.id)[0];
 
   if (!active) {
     return res.status(400).json({ error: "No active punch-in session found." });
@@ -602,11 +620,13 @@ router.post("/attendance/punch-out", (req, res) => {
   const inTime = new Date(active.punch_in_at);
   const totalMinutes = Math.max(1, Math.round((now.getTime() - inTime.getTime()) / 60000));
 
-  db.prepare(
-    `UPDATE attendance
-     SET punch_out_at = ?, punch_out_lat = ?, punch_out_lng = ?, total_minutes = ?, status = 'Completed'
-     WHERE id = ?`
-  ).run(now.toISOString(), latitude, longitude, totalMinutes, active.id);
+  db.updateById("attendance", active.id, {
+    punch_out_at: now.toISOString(),
+    punch_out_lat: latitude,
+    punch_out_lng: longitude,
+    total_minutes: totalMinutes,
+    status: "Completed"
+  });
 
   recordAudit(
     req.user,

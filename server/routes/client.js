@@ -7,39 +7,45 @@ const router = express.Router();
 router.use(requireAuth, requireRole("CLIENT"));
 
 router.get("/dashboard", (req, res) => {
-  const client = db.prepare(`SELECT * FROM clients WHERE id = ?`).get(req.user.clientId);
+  const client = db.getById("clients", req.user.clientId);
   if (!client) return res.status(404).json({ error: "Client profile not found" });
 
+  const empMap = new Map(db.all("employees").map((e) => [e.id, e]));
+
   const projects = db
-    .prepare(
-      `SELECT p.*, e.full_name AS assigned_employee_name, e.emp_id AS assigned_emp_id, e.designation AS assigned_designation
-       FROM projects p
-       LEFT JOIN employees e ON p.assigned_employee_id = e.id
-       WHERE p.client_id = ?
-       ORDER BY p.updated_at DESC, p.id DESC`
-    )
-    .all(client.id);
+    .all("projects", (p) => p.client_id === client.id)
+    .sort((a, b) => String(b.updated_at || "").localeCompare(String(a.updated_at || "")) || b.id - a.id)
+    .map((p) => {
+      const emp = p.assigned_employee_id ? empMap.get(p.assigned_employee_id) : null;
+      return {
+        ...p,
+        assigned_employee_name: emp ? emp.full_name : null,
+        assigned_emp_id: emp ? emp.emp_id : null,
+        assigned_designation: emp ? emp.designation : null
+      };
+    });
 
-  const logsStmt = db.prepare(
-    `SELECT cl.*, e.full_name AS employee_name
-     FROM completion_logs cl
-     LEFT JOIN employees e ON cl.employee_id = e.id
-     WHERE cl.project_id = ?
-     ORDER BY cl.completion_date DESC, cl.id DESC`
-  );
-
-  const projectsWithLogs = projects.map((p) => ({
-    ...p,
-    completion_logs: logsStmt.all(p.id)
-  }));
+  const projectsWithLogs = projects.map((p) => {
+    const completion_logs = db
+      .all("completion_logs", (cl) => cl.project_id === p.id)
+      .sort((a, b) => String(b.completion_date || "").localeCompare(String(a.completion_date || "")) || b.id - a.id)
+      .map((cl) => {
+        const emp = cl.employee_id ? empMap.get(cl.employee_id) : null;
+        return {
+          ...cl,
+          employee_name: emp ? emp.full_name : null
+        };
+      });
+    return { ...p, completion_logs };
+  });
 
   const quotations = db
-    .prepare(`SELECT * FROM quotations WHERE client_id = ? ORDER BY id DESC`)
-    .all(client.id);
+    .all("quotations", (q) => q.client_id === client.id)
+    .sort((a, b) => b.id - a.id);
 
   const invoices = db
-    .prepare(`SELECT * FROM invoices WHERE client_id = ? ORDER BY id DESC`)
-    .all(client.id);
+    .all("invoices", (i) => i.client_id === client.id)
+    .sort((a, b) => b.id - a.id);
 
   res.json({
     client,
@@ -55,22 +61,23 @@ router.post("/quotations/:id/respond", (req, res) => {
     return res.status(400).json({ error: "Decision must be Viewed, Accepted, or Rejected." });
   }
 
-  const quotation = db
-    .prepare(`SELECT * FROM quotations WHERE id = ? AND client_id = ?`)
-    .get(Number(req.params.id), req.user.clientId);
+  const quotation = db.find(
+    "quotations",
+    (q) => q.id === Number(req.params.id) && q.client_id === req.user.clientId
+  );
 
   if (!quotation) return res.status(404).json({ error: "Quotation not found" });
   if (quotation.status === "Draft") {
     return res.status(400).json({ error: "Draft quotations cannot be responded to." });
   }
 
-  db.prepare(`UPDATE quotations SET status = ?, updated_at = datetime('now') WHERE id = ?`).run(
-    decision,
-    quotation.id
-  );
+  db.updateById("quotations", quotation.id, {
+    status: decision,
+    updated_at: db.nowSql()
+  });
 
   if (decision === "Accepted" || decision === "Rejected") {
-    const admins = db.prepare(`SELECT id FROM users WHERE role = 'ADMIN'`).all();
+    const admins = db.all("users", (u) => u.role === "ADMIN");
     admins.forEach((a) =>
       createNotification(
         a.id,

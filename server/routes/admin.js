@@ -1,7 +1,4 @@
-const fs = require("node:fs");
-const path = require("node:path");
 const express = require("express");
-const config = require("../config");
 const { db, createNotification, recordAudit, getOfficeSettings, getBufferSettings, nextCode } = require("../db");
 const { requireAuth, requireRole, hashPassword, encryptField, decryptField } = require("../security");
 const { broadcastEvent } = require("../events");
@@ -10,55 +7,49 @@ const router = express.Router();
 router.use(requireAuth, requireRole("ADMIN"));
 
 router.get("/dashboard", (req, res) => {
-  const totalEmployees = db.prepare(`SELECT COUNT(*) AS cnt FROM employees`).get().cnt;
-  const totalClients = db.prepare(`SELECT COUNT(*) AS cnt FROM clients`).get().cnt;
-  const activeProjects = db
-    .prepare(`SELECT COUNT(*) AS cnt FROM projects WHERE status NOT IN ('Completed', 'On Hold')`)
-    .get().cnt;
-  const completedProjects = db
-    .prepare(`SELECT COUNT(*) AS cnt FROM projects WHERE status = 'Completed'`)
-    .get().cnt;
-  const pendingTasks = db
-    .prepare(`SELECT COUNT(*) AS cnt FROM tasks WHERE status IN ('Pending', 'Accepted', 'In Progress')`)
-    .get().cnt;
+  const employees = db.all("employees");
+  const clients = db.all("clients");
+  const projects = db.all("projects");
+  const tasks = db.all("tasks");
+  const attendance = db.all("attendance");
+  const invoices = db.all("invoices");
+  const quotations = db.all("quotations");
 
   const todayStr = new Date().toISOString().slice(0, 10);
-  const todayAttendanceCount = db
-    .prepare(`SELECT COUNT(DISTINCT employee_id) AS cnt FROM attendance WHERE work_date = ?`)
-    .get(todayStr).cnt;
+  const todayEmployeeIds = new Set(
+    attendance.filter((a) => a.work_date === todayStr).map((a) => a.employee_id)
+  );
+  const totalMinutes = attendance.reduce((sum, a) => sum + Number(a.total_minutes || 0), 0);
 
-  const totalMinutes = db
-    .prepare(`SELECT COALESCE(SUM(total_minutes), 0) AS mins FROM attendance`)
-    .get().mins;
+  let collectedRevenue = 0;
+  let outstandingRevenue = 0;
+  for (const inv of invoices) {
+    if (inv.status === "Cancelled") continue;
+    const grand = Number(inv.grand_total || 0);
+    const paid = Number(inv.paid_amount || 0);
+    collectedRevenue += inv.status === "Paid" ? grand : paid;
+    if (["Pending Payment", "Partially Paid", "Overdue"].includes(inv.status)) {
+      outstandingRevenue += grand - paid;
+    }
+  }
 
-  const revenueRow = db
-    .prepare(
-      `SELECT
-         COALESCE(SUM(CASE WHEN status = 'Paid' THEN grand_total ELSE paid_amount END), 0) AS collected,
-         COALESCE(SUM(CASE WHEN status IN ('Pending Payment', 'Partially Paid', 'Overdue') THEN (grand_total - paid_amount) ELSE 0 END), 0) AS outstanding
-       FROM invoices WHERE status != 'Cancelled'`
-    )
-    .get();
-
-  const pendingQuotations = db
-    .prepare(`SELECT COUNT(*) AS cnt FROM quotations WHERE status IN ('Draft', 'Sent', 'Viewed', 'Accepted') AND admin_verified = 0`)
-    .get().cnt;
-
-  const generatedInvoices = db.prepare(`SELECT COUNT(*) AS cnt FROM invoices`).get().cnt;
+  const pendingQuotations = quotations.filter(
+    (q) => ["Draft", "Sent", "Viewed", "Accepted"].includes(q.status) && Number(q.admin_verified || 0) === 0
+  ).length;
 
   res.json({
     kpis: {
-      totalEmployees,
-      totalClients,
-      activeProjects,
-      completedProjects,
-      pendingTasks,
-      todayAttendanceCount,
+      totalEmployees: employees.length,
+      totalClients: clients.length,
+      activeProjects: projects.filter((p) => !["Completed", "On Hold"].includes(p.status)).length,
+      completedProjects: projects.filter((p) => p.status === "Completed").length,
+      pendingTasks: tasks.filter((t) => ["Pending", "Accepted", "In Progress"].includes(t.status)).length,
+      todayAttendanceCount: todayEmployeeIds.size,
       totalWorkingHours: +(totalMinutes / 60).toFixed(1),
-      collectedRevenue: revenueRow.collected,
-      outstandingRevenue: revenueRow.outstanding,
+      collectedRevenue,
+      outstandingRevenue,
       pendingQuotations,
-      generatedInvoices
+      generatedInvoices: invoices.length
     },
     officeGeofence: getOfficeSettings()
   });
@@ -66,17 +57,31 @@ router.get("/dashboard", (req, res) => {
 
 // Clients
 router.get("/clients", (req, res) => {
+  const userMap = new Map(db.all("users").map((u) => [u.id, u]));
+  const empMap = new Map(db.all("employees").map((e) => [e.id, e]));
+  const projectCounts = new Map();
+  for (const p of db.all("projects")) {
+    projectCounts.set(p.client_id, (projectCounts.get(p.client_id) || 0) + 1);
+  }
+
   const clients = db
-    .prepare(
-      `SELECT c.*, u.username, u.is_active,
-              e.full_name AS assigned_employee_name, e.emp_id AS assigned_emp_id,
-              (SELECT COUNT(*) FROM projects p WHERE p.client_id = c.id) AS project_count
-       FROM clients c
-       JOIN users u ON c.user_id = u.id
-       LEFT JOIN employees e ON c.assigned_employee_id = e.id
-       ORDER BY c.id DESC`
-    )
-    .all();
+    .all("clients")
+    .sort((a, b) => b.id - a.id)
+    .map((c) => {
+      const u = userMap.get(c.user_id);
+      if (!u) return null;
+      const e = c.assigned_employee_id ? empMap.get(c.assigned_employee_id) : null;
+      return {
+        ...c,
+        username: u.username,
+        is_active: u.is_active,
+        assigned_employee_name: e ? e.full_name : null,
+        assigned_emp_id: e ? e.emp_id : null,
+        project_count: projectCounts.get(c.id) || 0
+      };
+    })
+    .filter(Boolean);
+
   res.json({ clients });
 });
 
@@ -90,35 +95,35 @@ router.post("/clients", (req, res) => {
     ? services.map((s) => String(s).trim()).filter(Boolean).join(", ")
     : String(services || "").trim();
 
+  let createdUserId = null;
   try {
-    const userRes = db
-      .prepare(
-        `INSERT INTO users (username, email, password_hash, role, full_name) VALUES (?, ?, ?, 'CLIENT', ?)`
-      )
-      .run(username.trim().toLowerCase(), email.trim().toLowerCase(), hashPassword(password), clientName.trim());
+    const userRes = db.insert("users", {
+      username: username.trim().toLowerCase(),
+      email: email.trim().toLowerCase(),
+      password_hash: hashPassword(password),
+      role: "CLIENT",
+      full_name: clientName.trim(),
+      is_active: 1
+    });
+    createdUserId = userRes.lastInsertRowid;
 
-    const clientCode = nextCode("TKM-CL", "clients", "client_code");
+    const clientCode = nextCode("TKM-CL", "clients");
     const empIdNum = assignedEmployeeId ? Number(assignedEmployeeId) : null;
 
-    const cRes = db
-      .prepare(
-        `INSERT INTO clients (user_id, client_code, client_name, company_name, phone, email, address, services, assigned_employee_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      )
-      .run(
-        userRes.lastInsertRowid,
-        clientCode,
-        clientName.trim(),
-        companyName.trim(),
-        phone.trim(),
-        email.trim().toLowerCase(),
-        (address || "").trim(),
-        servicesStr,
-        empIdNum
-      );
+    const cRes = db.insert("clients", {
+      user_id: createdUserId,
+      client_code: clientCode,
+      client_name: clientName.trim(),
+      company_name: companyName.trim(),
+      phone: phone.trim(),
+      email: email.trim().toLowerCase(),
+      address: (address || "").trim(),
+      services: servicesStr,
+      assigned_employee_id: empIdNum
+    });
 
     if (empIdNum) {
-      const emp = db.prepare(`SELECT user_id FROM employees WHERE id = ?`).get(empIdNum);
+      const emp = db.getById("employees", empIdNum);
       if (emp) {
         createNotification(
           emp.user_id,
@@ -133,121 +138,21 @@ router.post("/clients", (req, res) => {
     broadcastEvent("client_updated", { clientId: cRes.lastInsertRowid, summary: `New client onboarded: ${companyName}` });
     res.status(201).json({ ok: true, id: cRes.lastInsertRowid, clientCode });
   } catch (err) {
+    if (createdUserId) db.removeById("users", createdUserId);
     res.status(400).json({ error: err.message.includes("UNIQUE") ? "Username or email already exists." : err.message });
   }
 });
 
-router.put("/employees/:id", (req, res) => {
-  const emp = db.prepare(`SELECT * FROM employees WHERE id = ?`).get(Number(req.params.id));
-  if (!emp) return res.status(404).json({ error: "Employee not found." });
-
-  const {
-    fullName,
-    phone,
-    email,
-    aadhaar,
-    pan,
-    salary,
-    bloodGroup,
-    socialLinks,
-    joiningDate,
-    designation,
-    department
-  } = req.body || {};
-
-  if (!fullName || !phone || !email || !designation || !department) {
-    return res.status(400).json({ error: "Required employee fields are missing." });
-  }
-
-  try {
-    db.prepare(
-      `UPDATE employees
-       SET full_name = ?, phone = ?, email = ?, aadhaar_enc = ?, pan_enc = ?, salary_enc = ?,
-           blood_group = ?, social_links = ?, joining_date = ?, designation = ?, department = ?
-       WHERE id = ?`
-    ).run(
-      fullName.trim(),
-      phone.trim(),
-      email.trim().toLowerCase(),
-      aadhaar !== undefined ? encryptField(aadhaar) : emp.aadhaar_enc,
-      pan !== undefined ? encryptField(pan) : emp.pan_enc,
-      salary !== undefined ? encryptField(salary) : emp.salary_enc,
-      (bloodGroup ?? emp.blood_group).trim(),
-      JSON.stringify(socialLinks || JSON.parse(emp.social_links || "{}")),
-      joiningDate || emp.joining_date,
-      designation.trim(),
-      department.trim(),
-      emp.id
-    );
-    db.prepare(`UPDATE users SET full_name = ?, email = ? WHERE id = ?`).run(
-      fullName.trim(),
-      email.trim().toLowerCase(),
-      emp.user_id
-    );
-
-    recordAudit(req.user, "EMPLOYEE_UPDATED", "employee", emp.id, `${fullName} (${emp.emp_id})`);
-    broadcastEvent("employee_updated", { employeeId: emp.id });
-    res.json({ ok: true });
-  } catch (err) {
-    res.status(400).json({ error: err.message });
-  }
-});
-
-router.delete("/employees/:id", (req, res) => {
-  const emp = db.prepare(`SELECT * FROM employees WHERE id = ?`).get(Number(req.params.id));
-  if (!emp) return res.status(404).json({ error: "Employee not found." });
-
-  db.prepare(`DELETE FROM users WHERE id = ?`).run(emp.user_id);
-  recordAudit(req.user, "EMPLOYEE_DELETED", "employee", emp.id, `${emp.full_name} (${emp.emp_id})`);
-  broadcastEvent("employee_updated", { employeeId: emp.id });
-  res.json({ ok: true });
-});
-
-// Admin Employee Activity & Active/Inactive Capsule Timeline
-router.get("/employees/:id/activity", (req, res) => {
-  const emp = db.prepare(`SELECT * FROM employees WHERE id = ?`).get(Number(req.params.id));
-  if (!emp) return res.status(404).json({ error: "Employee not found." });
-
-  const attendance = db
-    .prepare(`SELECT * FROM attendance WHERE employee_id = ? ORDER BY id DESC LIMIT 30`)
-    .all(emp.id);
-
-  const incidents = db
-    .prepare(`SELECT * FROM attendance_incidents WHERE employee_id = ? ORDER BY id DESC LIMIT 50`)
-    .all(emp.id);
-
-  const activeMinutes = attendance.reduce((sum, a) => sum + Number(a.total_minutes || 0), 0);
-  const inactiveMinutes = incidents.reduce((sum, i) => sum + Number(i.inactive_minutes || 0), 0);
-
-  res.json({
-    employee: {
-      id: emp.id,
-      emp_id: emp.emp_id,
-      full_name: emp.full_name,
-      designation: emp.designation,
-      department: emp.department,
-      photo_url: emp.photo_url
-    },
-    summary: {
-      activeMinutes,
-      inactiveMinutes,
-      hasLockedIncident: incidents.some((i) => i.status === "LOCKED")
-    },
-    attendance,
-    incidents
-  });
-});
-
 router.patch("/clients/:id/assign", (req, res) => {
   const { assignedEmployeeId } = req.body || {};
-  const client = db.prepare(`SELECT * FROM clients WHERE id = ?`).get(Number(req.params.id));
+  const client = db.getById("clients", Number(req.params.id));
   if (!client) return res.status(404).json({ error: "Client not found." });
 
   const empIdNum = assignedEmployeeId ? Number(assignedEmployeeId) : null;
-  db.prepare(`UPDATE clients SET assigned_employee_id = ? WHERE id = ?`).run(empIdNum, client.id);
+  db.updateById("clients", client.id, { assigned_employee_id: empIdNum });
 
   if (empIdNum) {
-    const emp = db.prepare(`SELECT user_id, full_name FROM employees WHERE id = ?`).get(empIdNum);
+    const emp = db.getById("employees", empIdNum);
     if (emp) {
       createNotification(
         emp.user_id,
@@ -266,7 +171,7 @@ router.patch("/clients/:id/assign", (req, res) => {
 });
 
 router.put("/clients/:id", (req, res) => {
-  const client = db.prepare(`SELECT * FROM clients WHERE id = ?`).get(Number(req.params.id));
+  const client = db.getById("clients", Number(req.params.id));
   if (!client) return res.status(404).json({ error: "Client not found." });
 
   const { clientName, companyName, phone, email, address, services, assignedEmployeeId } = req.body || {};
@@ -280,23 +185,19 @@ router.put("/clients/:id", (req, res) => {
   const empIdNum = assignedEmployeeId ? Number(assignedEmployeeId) : null;
 
   try {
-    db.prepare(
-      `UPDATE clients SET client_name = ?, company_name = ?, phone = ?, email = ?, address = ?, services = ?, assigned_employee_id = ? WHERE id = ?`
-    ).run(
-      clientName.trim(),
-      companyName.trim(),
-      phone.trim(),
-      email.trim().toLowerCase(),
-      (address || "").trim(),
-      servicesStr,
-      empIdNum,
-      client.id
-    );
-    db.prepare(`UPDATE users SET full_name = ?, email = ? WHERE id = ?`).run(
-      clientName.trim(),
-      email.trim().toLowerCase(),
-      client.user_id
-    );
+    db.updateById("users", client.user_id, {
+      full_name: clientName.trim(),
+      email: email.trim().toLowerCase()
+    });
+    db.updateById("clients", client.id, {
+      client_name: clientName.trim(),
+      company_name: companyName.trim(),
+      phone: phone.trim(),
+      email: email.trim().toLowerCase(),
+      address: (address || "").trim(),
+      services: servicesStr,
+      assigned_employee_id: empIdNum
+    });
 
     recordAudit(req.user, "CLIENT_UPDATED", "client", client.id, `${companyName} (${client.client_code})`);
     broadcastEvent("client_updated", { clientId: client.id });
@@ -307,10 +208,10 @@ router.put("/clients/:id", (req, res) => {
 });
 
 router.delete("/clients/:id", (req, res) => {
-  const client = db.prepare(`SELECT * FROM clients WHERE id = ?`).get(Number(req.params.id));
+  const client = db.getById("clients", Number(req.params.id));
   if (!client) return res.status(404).json({ error: "Client not found." });
 
-  db.prepare(`DELETE FROM users WHERE id = ?`).run(client.user_id);
+  db.removeById("users", client.user_id);
   recordAudit(req.user, "CLIENT_DELETED", "client", client.id, `${client.company_name} (${client.client_code})`);
   broadcastEvent("client_updated", { clientId: client.id });
   broadcastEvent("project_updated", {});
@@ -319,25 +220,40 @@ router.delete("/clients/:id", (req, res) => {
 
 // Employees
 router.get("/employees", (req, res) => {
-  const rows = db
-    .prepare(
-      `SELECT e.*, u.username, u.is_active,
-              (SELECT COUNT(*) FROM tasks t WHERE t.assigned_to_employee_id = e.id AND t.status = 'Completed') AS completed_tasks,
-              (SELECT COUNT(*) FROM tasks t WHERE t.assigned_to_employee_id = e.id AND t.status IN ('Pending', 'Accepted', 'In Progress')) AS active_tasks,
-              (SELECT COALESCE(SUM(a.total_minutes), 0) FROM attendance a WHERE a.employee_id = e.id) AS total_minutes
-       FROM employees e
-       JOIN users u ON e.user_id = u.id
-       ORDER BY e.id DESC`
-    )
-    .all();
+  const userMap = new Map(db.all("users").map((u) => [u.id, u]));
+  const tasks = db.all("tasks");
+  const attendance = db.all("attendance");
 
-  const employees = rows.map((e) => ({
-    ...e,
-    aadhaar: decryptField(e.aadhaar_enc),
-    pan: decryptField(e.pan_enc),
-    salary: decryptField(e.salary_enc),
-    social_links: JSON.parse(e.social_links || "{}")
-  }));
+  const employees = db
+    .all("employees")
+    .sort((a, b) => b.id - a.id)
+    .map((e) => {
+      const u = userMap.get(e.user_id);
+      if (!u) return null;
+      const completed_tasks = tasks.filter(
+        (t) => t.assigned_to_employee_id === e.id && t.status === "Completed"
+      ).length;
+      const active_tasks = tasks.filter(
+        (t) => t.assigned_to_employee_id === e.id && ["Pending", "Accepted", "In Progress"].includes(t.status)
+      ).length;
+      const total_minutes = attendance
+        .filter((a) => a.employee_id === e.id)
+        .reduce((sum, a) => sum + Number(a.total_minutes || 0), 0);
+
+      return {
+        ...e,
+        username: u.username,
+        is_active: u.is_active,
+        completed_tasks,
+        active_tasks,
+        total_minutes,
+        aadhaar: decryptField(e.aadhaar_enc),
+        pan: decryptField(e.pan_enc),
+        salary: decryptField(e.salary_enc),
+        social_links: JSON.parse(e.social_links || "{}")
+      };
+    })
+    .filter(Boolean);
 
   res.json({ employees });
 });
@@ -363,47 +279,47 @@ router.post("/employees", (req, res) => {
     return res.status(400).json({ error: "Required employee fields are missing." });
   }
 
+  let createdUserId = null;
   try {
-    const userRes = db
-      .prepare(
-        `INSERT INTO users (username, email, password_hash, role, full_name) VALUES (?, ?, ?, 'EMPLOYEE', ?)`
-      )
-      .run(username.trim().toLowerCase(), email.trim().toLowerCase(), hashPassword(password), fullName.trim());
+    const userRes = db.insert("users", {
+      username: username.trim().toLowerCase(),
+      email: email.trim().toLowerCase(),
+      password_hash: hashPassword(password),
+      role: "EMPLOYEE",
+      full_name: fullName.trim(),
+      is_active: 1
+    });
+    createdUserId = userRes.lastInsertRowid;
 
-    const empId = nextCode("TKM-EMP", "employees", "emp_id");
-    const eRes = db
-      .prepare(
-        `INSERT INTO employees (
-          user_id, emp_id, full_name, phone, email, aadhaar_enc, pan_enc, salary_enc,
-          blood_group, social_links, joining_date, designation, department
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      )
-      .run(
-        userRes.lastInsertRowid,
-        empId,
-        fullName.trim(),
-        phone.trim(),
-        email.trim().toLowerCase(),
-        encryptField(aadhaar || ""),
-        encryptField(pan || ""),
-        encryptField(salary || "0"),
-        (bloodGroup || "").trim(),
-        JSON.stringify(socialLinks || {}),
-        joiningDate || new Date().toISOString().slice(0, 10),
-        designation.trim(),
-        department.trim()
-      );
+    const empId = nextCode("TKM-EMP", "employees");
+    const eRes = db.insert("employees", {
+      user_id: createdUserId,
+      emp_id: empId,
+      full_name: fullName.trim(),
+      phone: phone.trim(),
+      email: email.trim().toLowerCase(),
+      aadhaar_enc: encryptField(aadhaar || ""),
+      pan_enc: encryptField(pan || ""),
+      salary_enc: encryptField(salary || "0"),
+      blood_group: (bloodGroup || "").trim(),
+      social_links: JSON.stringify(socialLinks || {}),
+      photo_url: "",
+      joining_date: joiningDate || new Date().toISOString().slice(0, 10),
+      designation: designation.trim(),
+      department: department.trim()
+    });
 
     recordAudit(req.user, "EMPLOYEE_CREATED", "employee", eRes.lastInsertRowid, `${fullName} (${empId})`);
     broadcastEvent("employee_updated", { employeeId: eRes.lastInsertRowid, summary: `New employee added: ${fullName}` });
     res.status(201).json({ ok: true, id: eRes.lastInsertRowid, empId });
   } catch (err) {
+    if (createdUserId) db.removeById("users", createdUserId);
     res.status(400).json({ error: err.message.includes("UNIQUE") ? "Username or email already exists." : err.message });
   }
 });
 
 router.put("/employees/:id", (req, res) => {
-  const emp = db.prepare(`SELECT * FROM employees WHERE id = ?`).get(Number(req.params.id));
+  const emp = db.getById("employees", Number(req.params.id));
   if (!emp) return res.status(404).json({ error: "Employee not found." });
 
   const {
@@ -425,30 +341,23 @@ router.put("/employees/:id", (req, res) => {
   }
 
   try {
-    db.prepare(
-      `UPDATE employees
-       SET full_name = ?, phone = ?, email = ?, aadhaar_enc = ?, pan_enc = ?, salary_enc = ?,
-           blood_group = ?, social_links = ?, joining_date = ?, designation = ?, department = ?
-       WHERE id = ?`
-    ).run(
-      fullName.trim(),
-      phone.trim(),
-      email.trim().toLowerCase(),
-      aadhaar !== undefined ? encryptField(aadhaar) : emp.aadhaar_enc,
-      pan !== undefined ? encryptField(pan) : emp.pan_enc,
-      salary !== undefined ? encryptField(salary) : emp.salary_enc,
-      (bloodGroup ?? emp.blood_group).trim(),
-      JSON.stringify(socialLinks || JSON.parse(emp.social_links || "{}")),
-      joiningDate || emp.joining_date,
-      designation.trim(),
-      department.trim(),
-      emp.id
-    );
-    db.prepare(`UPDATE users SET full_name = ?, email = ? WHERE id = ?`).run(
-      fullName.trim(),
-      email.trim().toLowerCase(),
-      emp.user_id
-    );
+    db.updateById("users", emp.user_id, {
+      full_name: fullName.trim(),
+      email: email.trim().toLowerCase()
+    });
+    db.updateById("employees", emp.id, {
+      full_name: fullName.trim(),
+      phone: phone.trim(),
+      email: email.trim().toLowerCase(),
+      aadhaar_enc: aadhaar !== undefined ? encryptField(aadhaar) : emp.aadhaar_enc,
+      pan_enc: pan !== undefined ? encryptField(pan) : emp.pan_enc,
+      salary_enc: salary !== undefined ? encryptField(salary) : emp.salary_enc,
+      blood_group: (bloodGroup ?? emp.blood_group).trim(),
+      social_links: JSON.stringify(socialLinks || JSON.parse(emp.social_links || "{}")),
+      joining_date: joiningDate || emp.joining_date,
+      designation: designation.trim(),
+      department: department.trim()
+    });
 
     recordAudit(req.user, "EMPLOYEE_UPDATED", "employee", emp.id, `${fullName} (${emp.emp_id})`);
     broadcastEvent("employee_updated", { employeeId: emp.id });
@@ -459,27 +368,28 @@ router.put("/employees/:id", (req, res) => {
 });
 
 router.delete("/employees/:id", (req, res) => {
-  const emp = db.prepare(`SELECT * FROM employees WHERE id = ?`).get(Number(req.params.id));
+  const emp = db.getById("employees", Number(req.params.id));
   if (!emp) return res.status(404).json({ error: "Employee not found." });
 
-  db.prepare(`DELETE FROM users WHERE id = ?`).run(emp.user_id);
+  db.removeById("users", emp.user_id);
   recordAudit(req.user, "EMPLOYEE_DELETED", "employee", emp.id, `${emp.full_name} (${emp.emp_id})`);
   broadcastEvent("employee_updated", { employeeId: emp.id });
   res.json({ ok: true });
 });
 
-// Admin Employee Activity & Active/Inactive Capsule Timeline
 router.get("/employees/:id/activity", (req, res) => {
-  const emp = db.prepare(`SELECT * FROM employees WHERE id = ?`).get(Number(req.params.id));
+  const emp = db.getById("employees", Number(req.params.id));
   if (!emp) return res.status(404).json({ error: "Employee not found." });
 
   const attendance = db
-    .prepare(`SELECT * FROM attendance WHERE employee_id = ? ORDER BY id DESC LIMIT 30`)
-    .all(emp.id);
+    .all("attendance", (a) => a.employee_id === emp.id)
+    .sort((a, b) => b.id - a.id)
+    .slice(0, 30);
 
   const incidents = db
-    .prepare(`SELECT * FROM attendance_incidents WHERE employee_id = ? ORDER BY id DESC LIMIT 50`)
-    .all(emp.id);
+    .all("attendance_incidents", (i) => i.employee_id === emp.id)
+    .sort((a, b) => b.id - a.id)
+    .slice(0, 50);
 
   const activeMinutes = attendance.reduce((sum, a) => sum + Number(a.total_minutes || 0), 0);
   const inactiveMinutes = incidents.reduce((sum, i) => sum + Number(i.inactive_minutes || 0), 0);
@@ -505,26 +415,36 @@ router.get("/employees/:id/activity", (req, res) => {
 
 // Projects
 router.get("/projects", (req, res) => {
+  const clientMap = new Map(db.all("clients").map((c) => [c.id, c]));
+  const empMap = new Map(db.all("employees").map((e) => [e.id, e]));
+  const allLogs = db.all("completion_logs").sort((a, b) => b.id - a.id);
+
   const projects = db
-    .prepare(
-      `SELECT p.*, c.company_name, c.client_name, c.client_code, e.full_name AS assigned_employee_name, e.emp_id
-       FROM projects p
-       JOIN clients c ON p.client_id = c.id
-       LEFT JOIN employees e ON p.assigned_employee_id = e.id
-       ORDER BY p.id DESC`
-    )
-    .all();
+    .all("projects")
+    .sort((a, b) => b.id - a.id)
+    .map((p) => {
+      const c = clientMap.get(p.client_id);
+      if (!c) return null;
+      const e = p.assigned_employee_id ? empMap.get(p.assigned_employee_id) : null;
+      const completion_logs = allLogs
+        .filter((cl) => cl.project_id === p.id)
+        .map((cl) => {
+          const logEmp = cl.employee_id ? empMap.get(cl.employee_id) : null;
+          return { ...cl, employee_name: logEmp ? logEmp.full_name : null };
+        });
+      return {
+        ...p,
+        company_name: c.company_name,
+        client_name: c.client_name,
+        client_code: c.client_code,
+        assigned_employee_name: e ? e.full_name : null,
+        emp_id: e ? e.emp_id : null,
+        completion_logs
+      };
+    })
+    .filter(Boolean);
 
-  const logsStmt = db.prepare(
-    `SELECT cl.*, e.full_name AS employee_name
-     FROM completion_logs cl
-     LEFT JOIN employees e ON cl.employee_id = e.id
-     WHERE cl.project_id = ? ORDER BY cl.id DESC`
-  );
-
-  res.json({
-    projects: projects.map((p) => ({ ...p, completion_logs: logsStmt.all(p.id) }))
-  });
+  res.json({ projects });
 });
 
 router.post("/projects", (req, res) => {
@@ -544,27 +464,21 @@ router.post("/projects", (req, res) => {
     return res.status(400).json({ error: "Client, project name, start date, and expected completion date are required." });
   }
 
-  const pRes = db
-    .prepare(
-      `INSERT INTO projects (
-        client_id, assigned_employee_id, project_name, category, description,
-        live_link, status, progress_percent, start_date, expected_completion_date
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    )
-    .run(
-      Number(clientId),
-      assignedEmployeeId ? Number(assignedEmployeeId) : null,
-      projectName.trim(),
-      (category || "Web Development").trim(),
-      (description || "").trim(),
-      (liveLink || "").trim(),
-      status || (assignedEmployeeId ? "Assigned" : "Not Started"),
-      0,
-      startDate,
-      expectedCompletionDate
-    );
+  const pRes = db.insert("projects", {
+    client_id: Number(clientId),
+    assigned_employee_id: assignedEmployeeId ? Number(assignedEmployeeId) : null,
+    project_name: projectName.trim(),
+    category: (category || "Web Development").trim(),
+    description: (description || "").trim(),
+    live_link: (liveLink || "").trim(),
+    status: status || (assignedEmployeeId ? "Assigned" : "Not Started"),
+    progress_percent: 0,
+    start_date: startDate,
+    expected_completion_date: expectedCompletionDate,
+    updated_at: db.nowSql()
+  });
 
-  const client = db.prepare(`SELECT user_id FROM clients WHERE id = ?`).get(Number(clientId));
+  const client = db.getById("clients", Number(clientId));
   if (client) {
     createNotification(
       client.user_id,
@@ -574,7 +488,7 @@ router.post("/projects", (req, res) => {
     );
   }
   if (assignedEmployeeId) {
-    const emp = db.prepare(`SELECT user_id FROM employees WHERE id = ?`).get(Number(assignedEmployeeId));
+    const emp = db.getById("employees", Number(assignedEmployeeId));
     if (emp) {
       createNotification(emp.user_id, "Project Assigned", `You have been assigned to "${projectName}".`, "project");
     }
@@ -586,7 +500,7 @@ router.post("/projects", (req, res) => {
 });
 
 router.put("/projects/:id", (req, res) => {
-  const project = db.prepare(`SELECT * FROM projects WHERE id = ?`).get(Number(req.params.id));
+  const project = db.getById("projects", Number(req.params.id));
   if (!project) return res.status(404).json({ error: "Project not found." });
 
   const {
@@ -612,25 +526,20 @@ router.put("/projects/:id", (req, res) => {
         ? Math.max(0, Math.min(100, Number(progressPercent)))
         : project.progress_percent;
 
-  db.prepare(
-    `UPDATE projects
-     SET client_id = ?, assigned_employee_id = ?, project_name = ?, category = ?, description = ?,
-         live_link = ?, status = ?, progress_percent = ?, start_date = ?, expected_completion_date = ?,
-         updated_at = datetime('now')
-     WHERE id = ?`
-  ).run(
-    clientId ? Number(clientId) : project.client_id,
-    assignedEmployeeId !== undefined ? (assignedEmployeeId ? Number(assignedEmployeeId) : null) : project.assigned_employee_id,
-    projectName.trim(),
-    (category ?? project.category).trim(),
-    (description ?? project.description).trim(),
-    (liveLink ?? project.live_link).trim(),
-    nextStatus,
-    nextProgress,
-    startDate || project.start_date,
-    expectedCompletionDate || project.expected_completion_date,
-    project.id
-  );
+  db.updateById("projects", project.id, {
+    client_id: clientId ? Number(clientId) : project.client_id,
+    assigned_employee_id:
+      assignedEmployeeId !== undefined ? (assignedEmployeeId ? Number(assignedEmployeeId) : null) : project.assigned_employee_id,
+    project_name: projectName.trim(),
+    category: (category ?? project.category).trim(),
+    description: (description ?? project.description).trim(),
+    live_link: (liveLink ?? project.live_link).trim(),
+    status: nextStatus,
+    progress_percent: nextProgress,
+    start_date: startDate || project.start_date,
+    expected_completion_date: expectedCompletionDate || project.expected_completion_date,
+    updated_at: db.nowSql()
+  });
 
   recordAudit(req.user, "PROJECT_UPDATED", "project", project.id, `${projectName} (${nextStatus})`);
   broadcastEvent("project_updated", { projectId: project.id });
@@ -638,10 +547,10 @@ router.put("/projects/:id", (req, res) => {
 });
 
 router.delete("/projects/:id", (req, res) => {
-  const project = db.prepare(`SELECT * FROM projects WHERE id = ?`).get(Number(req.params.id));
+  const project = db.getById("projects", Number(req.params.id));
   if (!project) return res.status(404).json({ error: "Project not found." });
 
-  db.prepare(`DELETE FROM projects WHERE id = ?`).run(project.id);
+  db.removeById("projects", project.id);
   recordAudit(req.user, "PROJECT_DELETED", "project", project.id, project.project_name);
   broadcastEvent("project_updated", { projectId: project.id });
   res.json({ ok: true });
@@ -649,10 +558,9 @@ router.delete("/projects/:id", (req, res) => {
 
 // Admin CRUD for Completion Logs
 router.post("/projects/:id/logs", (req, res) => {
-  const project = db
-    .prepare(`SELECT p.*, c.user_id AS client_user_id FROM projects p JOIN clients c ON p.client_id = c.id WHERE p.id = ?`)
-    .get(Number(req.params.id));
-  if (!project) return res.status(404).json({ error: "Project not found." });
+  const project = db.getById("projects", Number(req.params.id));
+  const client = project ? db.getById("clients", project.client_id) : null;
+  if (!project || !client) return res.status(404).json({ error: "Project not found." });
 
   const { workCompleted, workDescription, projectLink, completionDate, status, progressPercent, additionalNotes } = req.body || {};
   if (!workCompleted || !workDescription || !status) {
@@ -663,53 +571,43 @@ router.post("/projects/:id/logs", (req, res) => {
   const nextProgress =
     status === "Completed" ? 100 : progressPercent !== undefined ? Math.max(0, Math.min(100, Number(progressPercent))) : project.progress_percent;
 
-  const logRes = db
-    .prepare(
-      `INSERT INTO completion_logs (project_id, employee_id, work_completed, work_description, project_link, completion_date, status, additional_notes)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-    )
-    .run(
-      project.id,
-      project.assigned_employee_id,
-      workCompleted.trim(),
-      workDescription.trim(),
-      nextLink,
-      completionDate || new Date().toISOString().slice(0, 10),
-      status,
-      (additionalNotes || "").trim()
-    );
-
-  db.prepare(`UPDATE projects SET status = ?, live_link = ?, progress_percent = ?, updated_at = datetime('now') WHERE id = ?`).run(
+  const logRes = db.insert("completion_logs", {
+    project_id: project.id,
+    employee_id: project.assigned_employee_id,
+    work_completed: workCompleted.trim(),
+    work_description: workDescription.trim(),
+    project_link: nextLink,
+    completion_date: completionDate || new Date().toISOString().slice(0, 10),
     status,
-    nextLink,
-    nextProgress,
-    project.id
-  );
+    additional_notes: (additionalNotes || "").trim()
+  });
 
-  createNotification(project.client_user_id, "Project Completion Log Added", `${project.project_name}: ${workCompleted} (${status})`, "project");
+  db.updateById("projects", project.id, {
+    status,
+    live_link: nextLink,
+    progress_percent: nextProgress,
+    updated_at: db.nowSql()
+  });
+
+  createNotification(client.user_id, "Project Completion Log Added", `${project.project_name}: ${workCompleted} (${status})`, "project");
   recordAudit(req.user, "COMPLETION_LOG_ADDED", "completion_log", logRes.lastInsertRowid, `${project.project_name}: ${workCompleted}`);
   broadcastEvent("project_updated", { projectId: project.id, logId: logRes.lastInsertRowid });
   res.status(201).json({ ok: true, id: logRes.lastInsertRowid });
 });
 
 router.put("/completion-logs/:logId", (req, res) => {
-  const log = db.prepare(`SELECT * FROM completion_logs WHERE id = ?`).get(Number(req.params.logId));
+  const log = db.getById("completion_logs", Number(req.params.logId));
   if (!log) return res.status(404).json({ error: "Completion log not found." });
 
   const { workCompleted, workDescription, projectLink, completionDate, status, additionalNotes } = req.body || {};
-  db.prepare(
-    `UPDATE completion_logs
-     SET work_completed = ?, work_description = ?, project_link = ?, completion_date = ?, status = ?, additional_notes = ?
-     WHERE id = ?`
-  ).run(
-    (workCompleted ?? log.work_completed).trim(),
-    (workDescription ?? log.work_description).trim(),
-    (projectLink ?? log.project_link).trim(),
-    completionDate || log.completion_date,
-    status || log.status,
-    (additionalNotes ?? log.additional_notes).trim(),
-    log.id
-  );
+  db.updateById("completion_logs", log.id, {
+    work_completed: (workCompleted ?? log.work_completed).trim(),
+    work_description: (workDescription ?? log.work_description).trim(),
+    project_link: (projectLink ?? log.project_link).trim(),
+    completion_date: completionDate || log.completion_date,
+    status: status || log.status,
+    additional_notes: (additionalNotes ?? log.additional_notes).trim()
+  });
 
   recordAudit(req.user, "COMPLETION_LOG_UPDATED", "completion_log", log.id, workCompleted || log.work_completed);
   broadcastEvent("project_updated", { projectId: log.project_id, logId: log.id });
@@ -717,10 +615,10 @@ router.put("/completion-logs/:logId", (req, res) => {
 });
 
 router.delete("/completion-logs/:logId", (req, res) => {
-  const log = db.prepare(`SELECT * FROM completion_logs WHERE id = ?`).get(Number(req.params.logId));
+  const log = db.getById("completion_logs", Number(req.params.logId));
   if (!log) return res.status(404).json({ error: "Completion log not found." });
 
-  db.prepare(`DELETE FROM completion_logs WHERE id = ?`).run(log.id);
+  db.removeById("completion_logs", log.id);
   recordAudit(req.user, "COMPLETION_LOG_DELETED", "completion_log", log.id, log.work_completed);
   broadcastEvent("project_updated", { projectId: log.project_id, logId: log.id });
   res.json({ ok: true });
@@ -728,26 +626,38 @@ router.delete("/completion-logs/:logId", (req, res) => {
 
 // Tasks (List, Create, Update/Cancel, Transfer)
 router.get("/tasks", (req, res) => {
+  const projectMap = new Map(db.all("projects").map((p) => [p.id, p]));
+  const clientMap = new Map(db.all("clients").map((c) => [c.id, c]));
+  const empMap = new Map(db.all("employees").map((e) => [e.id, e]));
+  const allHistory = db.all("task_history").sort((a, b) => b.id - a.id);
+
   const tasks = db
-    .prepare(
-      `SELECT t.*, p.project_name, c.company_name, e.full_name AS assigned_employee_name, e.emp_id
-       FROM tasks t
-       JOIN projects p ON t.project_id = p.id
-       JOIN clients c ON p.client_id = c.id
-       LEFT JOIN employees e ON t.assigned_to_employee_id = e.id
-       ORDER BY t.id DESC`
-    )
-    .all();
+    .all("tasks")
+    .sort((a, b) => b.id - a.id)
+    .map((t) => {
+      const p = projectMap.get(t.project_id);
+      const c = p ? clientMap.get(p.client_id) : null;
+      if (!p || !c) return null;
+      const e = t.assigned_to_employee_id ? empMap.get(t.assigned_to_employee_id) : null;
+      const history = allHistory
+        .filter((h) => h.task_id === t.id)
+        .map((h) => ({
+          ...h,
+          from_name: h.from_employee_id && empMap.get(h.from_employee_id) ? empMap.get(h.from_employee_id).full_name : null,
+          to_name: h.to_employee_id && empMap.get(h.to_employee_id) ? empMap.get(h.to_employee_id).full_name : null
+        }));
+      return {
+        ...t,
+        project_name: p.project_name,
+        company_name: c.company_name,
+        assigned_employee_name: e ? e.full_name : null,
+        emp_id: e ? e.emp_id : null,
+        history
+      };
+    })
+    .filter(Boolean);
 
-  const histStmt = db.prepare(
-    `SELECT h.*, ef.full_name AS from_name, et.full_name AS to_name
-     FROM task_history h
-     LEFT JOIN employees ef ON h.from_employee_id = ef.id
-     LEFT JOIN employees et ON h.to_employee_id = et.id
-     WHERE h.task_id = ? ORDER BY h.id DESC`
-  );
-
-  res.json({ tasks: tasks.map((t) => ({ ...t, history: histStmt.all(t.id) })) });
+  res.json({ tasks });
 });
 
 router.post("/tasks", (req, res) => {
@@ -756,28 +666,31 @@ router.post("/tasks", (req, res) => {
     return res.status(400).json({ error: "Project, employee, and task title are required." });
   }
 
-  const tRes = db
-    .prepare(
-      `INSERT INTO tasks (
-        project_id, assigned_to_employee_id, assigned_by_user_id, title, description, priority, due_date
-      ) VALUES (?, ?, ?, ?, ?, ?, ?)`
-    )
-    .run(
-      Number(projectId),
-      Number(assignedToEmployeeId),
-      req.user.id,
-      title.trim(),
-      (description || "").trim(),
-      priority || "Medium",
-      dueDate || ""
-    );
+  const tRes = db.insert("tasks", {
+    project_id: Number(projectId),
+    assigned_to_employee_id: Number(assignedToEmployeeId),
+    assigned_by_user_id: req.user.id,
+    title: title.trim(),
+    description: (description || "").trim(),
+    priority: priority || "Medium",
+    status: "Pending",
+    progress_percent: 0,
+    submission_link: "",
+    completion_notes: "",
+    due_date: dueDate || "",
+    updated_at: db.nowSql()
+  });
 
-  db.prepare(
-    `INSERT INTO task_history (task_id, action, to_employee_id, performed_by_user_id, note)
-     VALUES (?, 'ASSIGNED', ?, ?, 'Assigned by Admin')`
-  ).run(tRes.lastInsertRowid, Number(assignedToEmployeeId), req.user.id);
+  db.insert("task_history", {
+    task_id: tRes.lastInsertRowid,
+    action: "ASSIGNED",
+    from_employee_id: null,
+    to_employee_id: Number(assignedToEmployeeId),
+    performed_by_user_id: req.user.id,
+    note: "Assigned by Admin"
+  });
 
-  const emp = db.prepare(`SELECT user_id FROM employees WHERE id = ?`).get(Number(assignedToEmployeeId));
+  const emp = db.getById("employees", Number(assignedToEmployeeId));
   if (emp) {
     createNotification(emp.user_id, "New Task Assigned", `Task "${title}" has been assigned to you.`, "task");
   }
@@ -791,28 +704,34 @@ router.post("/tasks/:id/transfer", (req, res) => {
   const { newEmployeeId, note } = req.body || {};
   if (!newEmployeeId) return res.status(400).json({ error: "Target employee is required." });
 
-  const task = db.prepare(`SELECT * FROM tasks WHERE id = ?`).get(Number(req.params.id));
+  const task = db.getById("tasks", Number(req.params.id));
   if (!task) return res.status(404).json({ error: "Task not found." });
 
   const prevEmpId = task.assigned_to_employee_id;
   const nextEmpId = Number(newEmployeeId);
 
-  db.prepare(
-    `UPDATE tasks SET assigned_to_employee_id = ?, status = 'Pending', updated_at = datetime('now') WHERE id = ?`
-  ).run(nextEmpId, task.id);
+  db.updateById("tasks", task.id, {
+    assigned_to_employee_id: nextEmpId,
+    status: "Pending",
+    updated_at: db.nowSql()
+  });
 
-  db.prepare(
-    `INSERT INTO task_history (task_id, action, from_employee_id, to_employee_id, performed_by_user_id, note)
-     VALUES (?, 'TRANSFERRED', ?, ?, ?, ?)`
-  ).run(task.id, prevEmpId, nextEmpId, req.user.id, note || "Transferred by Admin");
+  db.insert("task_history", {
+    task_id: task.id,
+    action: "TRANSFERRED",
+    from_employee_id: prevEmpId,
+    to_employee_id: nextEmpId,
+    performed_by_user_id: req.user.id,
+    note: note || "Transferred by Admin"
+  });
 
   if (prevEmpId) {
-    const prevEmp = db.prepare(`SELECT user_id FROM employees WHERE id = ?`).get(prevEmpId);
+    const prevEmp = db.getById("employees", prevEmpId);
     if (prevEmp) {
       createNotification(prevEmp.user_id, "Task Transferred", `Task "${task.title}" was reassigned to another team member.`, "task");
     }
   }
-  const nextEmp = db.prepare(`SELECT user_id FROM employees WHERE id = ?`).get(nextEmpId);
+  const nextEmp = db.getById("employees", nextEmpId);
   if (nextEmp) {
     createNotification(nextEmp.user_id, "Task Transferred to You", `Task "${task.title}" has been transferred to you.`, "task");
   }
@@ -823,14 +742,21 @@ router.post("/tasks/:id/transfer", (req, res) => {
 });
 
 router.patch("/tasks/:id/cancel", (req, res) => {
-  const task = db.prepare(`SELECT * FROM tasks WHERE id = ?`).get(Number(req.params.id));
+  const task = db.getById("tasks", Number(req.params.id));
   if (!task) return res.status(404).json({ error: "Task not found." });
 
-  db.prepare(`UPDATE tasks SET status = 'Cancelled', updated_at = datetime('now') WHERE id = ?`).run(task.id);
-  db.prepare(
-    `INSERT INTO task_history (task_id, action, from_employee_id, performed_by_user_id, note)
-     VALUES (?, 'CANCELLED', ?, ?, 'Cancelled by Admin')`
-  ).run(task.id, task.assigned_to_employee_id, req.user.id);
+  db.updateById("tasks", task.id, {
+    status: "Cancelled",
+    updated_at: db.nowSql()
+  });
+  db.insert("task_history", {
+    task_id: task.id,
+    action: "CANCELLED",
+    from_employee_id: task.assigned_to_employee_id,
+    to_employee_id: null,
+    performed_by_user_id: req.user.id,
+    note: "Cancelled by Admin"
+  });
 
   recordAudit(req.user, "TASK_CANCELLED", "task", task.id, task.title);
   broadcastEvent("task_updated", { taskId: task.id });
@@ -838,26 +764,22 @@ router.patch("/tasks/:id/cancel", (req, res) => {
 });
 
 router.put("/tasks/:id", (req, res) => {
-  const task = db.prepare(`SELECT * FROM tasks WHERE id = ?`).get(Number(req.params.id));
+  const task = db.getById("tasks", Number(req.params.id));
   if (!task) return res.status(404).json({ error: "Task not found." });
 
   const { title, description, priority, status, progressPercent, dueDate, projectId } = req.body || {};
   if (!title) return res.status(400).json({ error: "Task title is required." });
 
-  db.prepare(
-    `UPDATE tasks
-     SET project_id = ?, title = ?, description = ?, priority = ?, status = ?, progress_percent = ?, due_date = ?, updated_at = datetime('now')
-     WHERE id = ?`
-  ).run(
-    projectId ? Number(projectId) : task.project_id,
-    title.trim(),
-    (description ?? task.description).trim(),
-    priority || task.priority,
-    status || task.status,
-    progressPercent !== undefined ? Math.max(0, Math.min(100, Number(progressPercent))) : task.progress_percent,
-    dueDate !== undefined ? dueDate : task.due_date,
-    task.id
-  );
+  db.updateById("tasks", task.id, {
+    project_id: projectId ? Number(projectId) : task.project_id,
+    title: title.trim(),
+    description: (description ?? task.description).trim(),
+    priority: priority || task.priority,
+    status: status || task.status,
+    progress_percent: progressPercent !== undefined ? Math.max(0, Math.min(100, Number(progressPercent))) : task.progress_percent,
+    due_date: dueDate !== undefined ? dueDate : task.due_date,
+    updated_at: db.nowSql()
+  });
 
   recordAudit(req.user, "TASK_UPDATED", "task", task.id, title);
   broadcastEvent("task_updated", { taskId: task.id });
@@ -865,10 +787,10 @@ router.put("/tasks/:id", (req, res) => {
 });
 
 router.delete("/tasks/:id", (req, res) => {
-  const task = db.prepare(`SELECT * FROM tasks WHERE id = ?`).get(Number(req.params.id));
+  const task = db.getById("tasks", Number(req.params.id));
   if (!task) return res.status(404).json({ error: "Task not found." });
 
-  db.prepare(`DELETE FROM tasks WHERE id = ?`).run(task.id);
+  db.removeById("tasks", task.id);
   recordAudit(req.user, "TASK_DELETED", "task", task.id, task.title);
   broadcastEvent("task_updated", { taskId: task.id });
   res.json({ ok: true });
@@ -876,15 +798,17 @@ router.delete("/tasks/:id", (req, res) => {
 
 // Attendance Monitoring & Geofence Config
 router.get("/attendance", (req, res) => {
+  const empMap = new Map(db.all("employees").map((e) => [e.id, e]));
   const records = db
-    .prepare(
-      `SELECT a.*, e.full_name, e.emp_id, e.designation
-       FROM attendance a
-       JOIN employees e ON a.employee_id = e.id
-       ORDER BY a.id DESC LIMIT 100`
-    )
-    .all();
-  const bufferRules = db.prepare(`SELECT * FROM buffer_rules ORDER BY id DESC`).all();
+    .all("attendance")
+    .sort((a, b) => b.id - a.id)
+    .slice(0, 100)
+    .map((a) => {
+      const e = empMap.get(a.employee_id);
+      return e ? { ...a, full_name: e.full_name, emp_id: e.emp_id, designation: e.designation } : null;
+    })
+    .filter(Boolean);
+  const bufferRules = db.all("buffer_rules").sort((a, b) => b.id - a.id);
   res.json({ records, officeGeofence: getOfficeSettings(), bufferSettings: getBufferSettings(), bufferRules });
 });
 
@@ -895,19 +819,14 @@ router.post("/buffer-rules", (req, res) => {
     return res.status(400).json({ error: "Rule name is required." });
   }
   const dType = deductionType === "PERCENT" ? "PERCENT" : "FIXED";
-  const result = db
-    .prepare(
-      `INSERT INTO buffer_rules (rule_name, buffer_type, buffer_minutes, deduction_type, deduction_amount, is_active)
-       VALUES (?, ?, ?, ?, ?, ?)`
-    )
-    .run(
-      String(ruleName).trim(),
-      String(bufferType || "Punch-In Late").trim(),
-      Math.max(0, Number(bufferMinutes || 0)),
-      dType,
-      Math.max(0, Number(deductionAmount || 0)),
-      isActive === false ? 0 : 1
-    );
+  const result = db.insert("buffer_rules", {
+    rule_name: String(ruleName).trim(),
+    buffer_type: String(bufferType || "Punch-In Late").trim(),
+    buffer_minutes: Math.max(0, Number(bufferMinutes || 0)),
+    deduction_type: dType,
+    deduction_amount: Math.max(0, Number(deductionAmount || 0)),
+    is_active: isActive === false ? 0 : 1
+  });
 
   recordAudit(req.user, "BUFFER_RULE_CREATED", "buffer_rule", result.lastInsertRowid, ruleName.trim());
   broadcastEvent("attendance_updated", { summary: `Buffer rule added: ${ruleName.trim()}` });
@@ -915,7 +834,7 @@ router.post("/buffer-rules", (req, res) => {
 });
 
 router.put("/buffer-rules/:id", (req, res) => {
-  const rule = db.prepare(`SELECT * FROM buffer_rules WHERE id = ?`).get(Number(req.params.id));
+  const rule = db.getById("buffer_rules", Number(req.params.id));
   if (!rule) return res.status(404).json({ error: "Buffer rule not found." });
 
   const { ruleName, bufferType, bufferMinutes, deductionType, deductionAmount, isActive } = req.body || {};
@@ -923,19 +842,14 @@ router.put("/buffer-rules/:id", (req, res) => {
     return res.status(400).json({ error: "Rule name is required." });
   }
 
-  db.prepare(
-    `UPDATE buffer_rules
-     SET rule_name = ?, buffer_type = ?, buffer_minutes = ?, deduction_type = ?, deduction_amount = ?, is_active = ?
-     WHERE id = ?`
-  ).run(
-    String(ruleName).trim(),
-    String(bufferType ?? rule.buffer_type).trim(),
-    bufferMinutes !== undefined ? Math.max(0, Number(bufferMinutes)) : rule.buffer_minutes,
-    deductionType === "PERCENT" ? "PERCENT" : deductionType === "FIXED" ? "FIXED" : rule.deduction_type,
-    deductionAmount !== undefined ? Math.max(0, Number(deductionAmount)) : rule.deduction_amount,
-    isActive !== undefined ? (isActive ? 1 : 0) : rule.is_active,
-    rule.id
-  );
+  db.updateById("buffer_rules", rule.id, {
+    rule_name: String(ruleName).trim(),
+    buffer_type: String(bufferType ?? rule.buffer_type).trim(),
+    buffer_minutes: bufferMinutes !== undefined ? Math.max(0, Number(bufferMinutes)) : rule.buffer_minutes,
+    deduction_type: deductionType === "PERCENT" ? "PERCENT" : deductionType === "FIXED" ? "FIXED" : rule.deduction_type,
+    deduction_amount: deductionAmount !== undefined ? Math.max(0, Number(deductionAmount)) : rule.deduction_amount,
+    is_active: isActive !== undefined ? (isActive ? 1 : 0) : rule.is_active
+  });
 
   recordAudit(req.user, "BUFFER_RULE_UPDATED", "buffer_rule", rule.id, ruleName.trim());
   broadcastEvent("attendance_updated", { summary: `Buffer rule updated: ${ruleName.trim()}` });
@@ -943,10 +857,10 @@ router.put("/buffer-rules/:id", (req, res) => {
 });
 
 router.delete("/buffer-rules/:id", (req, res) => {
-  const rule = db.prepare(`SELECT * FROM buffer_rules WHERE id = ?`).get(Number(req.params.id));
+  const rule = db.getById("buffer_rules", Number(req.params.id));
   if (!rule) return res.status(404).json({ error: "Buffer rule not found." });
 
-  db.prepare(`DELETE FROM buffer_rules WHERE id = ?`).run(rule.id);
+  db.removeById("buffer_rules", rule.id);
   recordAudit(req.user, "BUFFER_RULE_DELETED", "buffer_rule", rule.id, rule.rule_name);
   broadcastEvent("attendance_updated", { summary: `Buffer rule removed: ${rule.rule_name}` });
   res.json({ ok: true });
@@ -969,9 +883,7 @@ router.put("/settings/buffer", (req, res) => {
     breakBufferMinutes: Math.max(0, Math.min(240, Number(breakBufferMinutes ?? 45)))
   };
 
-  db.prepare(`INSERT OR REPLACE INTO settings (key, value) VALUES ('attendance_buffer', ?)`).run(
-    JSON.stringify(updated)
-  );
+  db.setSetting("attendance_buffer", JSON.stringify(updated));
   recordAudit(
     req.user,
     "BUFFER_TIMINGS_UPDATED",
@@ -995,9 +907,7 @@ router.put("/settings/geofence", (req, res) => {
     longitude,
     radiusMeters: Math.max(25, Math.min(5000, radiusMeters))
   };
-  db.prepare(`INSERT OR REPLACE INTO settings (key, value) VALUES ('office_geofence', ?)`).run(
-    JSON.stringify(updated)
-  );
+  db.setSetting("office_geofence", JSON.stringify(updated));
   recordAudit(req.user, "GEOFENCE_UPDATED", "settings", "office_geofence", `${latitude}, ${longitude} (${updated.radiusMeters}m)`);
   broadcastEvent("attendance_updated", { summary: "Office geofence configuration updated" });
   res.json({ ok: true, officeGeofence: updated });
@@ -1005,7 +915,7 @@ router.put("/settings/geofence", (req, res) => {
 
 // Services CRUD
 router.get("/services", (req, res) => {
-  const services = db.prepare(`SELECT * FROM services ORDER BY id DESC`).all();
+  const services = db.all("services").sort((a, b) => b.id - a.id);
   res.json({ services });
 });
 
@@ -1015,17 +925,13 @@ router.post("/services", (req, res) => {
     return res.status(400).json({ error: "Service name is required." });
   }
   try {
-    const result = db
-      .prepare(
-        `INSERT INTO services (name, category, description, base_price, is_active) VALUES (?, ?, ?, ?, ?)`
-      )
-      .run(
-        String(name).trim(),
-        String(category || "General").trim(),
-        String(description || "").trim(),
-        Number(basePrice || 0),
-        isActive === false ? 0 : 1
-      );
+    const result = db.insert("services", {
+      name: String(name).trim(),
+      category: String(category || "General").trim(),
+      description: String(description || "").trim(),
+      base_price: Number(basePrice || 0),
+      is_active: isActive === false ? 0 : 1
+    });
     recordAudit(req.user, "SERVICE_CREATED", "service", result.lastInsertRowid, name.trim());
     broadcastEvent("service_updated", { serviceId: result.lastInsertRowid });
     res.status(201).json({ ok: true, id: result.lastInsertRowid });
@@ -1035,7 +941,7 @@ router.post("/services", (req, res) => {
 });
 
 router.put("/services/:id", (req, res) => {
-  const service = db.prepare(`SELECT * FROM services WHERE id = ?`).get(Number(req.params.id));
+  const service = db.getById("services", Number(req.params.id));
   if (!service) return res.status(404).json({ error: "Service not found." });
 
   const { name, category, description, basePrice, isActive } = req.body || {};
@@ -1043,16 +949,13 @@ router.put("/services/:id", (req, res) => {
     return res.status(400).json({ error: "Service name is required." });
   }
   try {
-    db.prepare(
-      `UPDATE services SET name = ?, category = ?, description = ?, base_price = ?, is_active = ? WHERE id = ?`
-    ).run(
-      String(name).trim(),
-      String(category ?? service.category).trim(),
-      String(description ?? service.description).trim(),
-      basePrice !== undefined ? Number(basePrice) : service.base_price,
-      isActive !== undefined ? (isActive ? 1 : 0) : service.is_active,
-      service.id
-    );
+    db.updateById("services", service.id, {
+      name: String(name).trim(),
+      category: String(category ?? service.category).trim(),
+      description: String(description ?? service.description).trim(),
+      base_price: basePrice !== undefined ? Number(basePrice) : service.base_price,
+      is_active: isActive !== undefined ? (isActive ? 1 : 0) : service.is_active
+    });
     recordAudit(req.user, "SERVICE_UPDATED", "service", service.id, name.trim());
     broadcastEvent("service_updated", { serviceId: service.id });
     res.json({ ok: true });
@@ -1062,10 +965,10 @@ router.put("/services/:id", (req, res) => {
 });
 
 router.delete("/services/:id", (req, res) => {
-  const service = db.prepare(`SELECT * FROM services WHERE id = ?`).get(Number(req.params.id));
+  const service = db.getById("services", Number(req.params.id));
   if (!service) return res.status(404).json({ error: "Service not found." });
 
-  db.prepare(`DELETE FROM services WHERE id = ?`).run(service.id);
+  db.removeById("services", service.id);
   recordAudit(req.user, "SERVICE_DELETED", "service", service.id, service.name);
   broadcastEvent("service_updated", { serviceId: service.id });
   res.json({ ok: true });

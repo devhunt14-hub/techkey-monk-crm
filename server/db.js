@@ -1,285 +1,264 @@
-const fs = require("node:fs");
-const path = require("node:path");
-const { DatabaseSync } = require("node:sqlite");
 const config = require("./config");
-const { hashPassword, encryptField } = require("./security");
+const { hashPassword } = require("./security");
 
-fs.mkdirSync(path.dirname(config.DB_PATH), { recursive: true });
-fs.mkdirSync(config.BACKUP_DIR, { recursive: true });
+const TABLE_NAMES = [
+  "settings",
+  "users",
+  "employees",
+  "clients",
+  "services",
+  "projects",
+  "completion_logs",
+  "tasks",
+  "task_history",
+  "attendance",
+  "attendance_incidents",
+  "buffer_rules",
+  "quotations",
+  "invoices",
+  "notifications",
+  "audit_logs"
+];
 
-const db = new DatabaseSync(config.DB_PATH);
-db.exec("PRAGMA journal_mode = WAL;");
-db.exec("PRAGMA foreign_keys = ON;");
+const UNIQUE_FIELDS = {
+  users: ["username", "email"],
+  clients: ["user_id", "client_code"],
+  employees: ["user_id", "emp_id"],
+  services: ["name"],
+  quotations: ["quotation_number"],
+  invoices: ["invoice_number"]
+};
 
-db.exec(`
-  CREATE TABLE IF NOT EXISTS users (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    username TEXT NOT NULL UNIQUE,
-    email TEXT NOT NULL UNIQUE,
-    password_hash TEXT NOT NULL,
-    role TEXT NOT NULL CHECK(role IN ('ADMIN', 'EMPLOYEE', 'CLIENT')),
-    full_name TEXT NOT NULL,
-    is_active INTEGER NOT NULL DEFAULT 1,
-    created_at TEXT NOT NULL DEFAULT (datetime('now'))
-  );
+const tables = Object.fromEntries(TABLE_NAMES.map((t) => [t, []]));
+const nextIds = Object.fromEntries(TABLE_NAMES.map((t) => [t, 1]));
 
-  CREATE TABLE IF NOT EXISTS clients (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
-    client_code TEXT NOT NULL UNIQUE,
-    client_name TEXT NOT NULL,
-    company_name TEXT NOT NULL,
-    phone TEXT NOT NULL,
-    email TEXT NOT NULL,
-    address TEXT DEFAULT '',
-    services TEXT DEFAULT '',
-    assigned_employee_id INTEGER REFERENCES employees(id) ON DELETE SET NULL,
-    created_at TEXT NOT NULL DEFAULT (datetime('now'))
-  );
-
-  CREATE TABLE IF NOT EXISTS employees (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
-    emp_id TEXT NOT NULL UNIQUE,
-    full_name TEXT NOT NULL,
-    phone TEXT NOT NULL,
-    email TEXT NOT NULL,
-    aadhaar_enc TEXT DEFAULT '',
-    pan_enc TEXT DEFAULT '',
-    salary_enc TEXT DEFAULT '',
-    blood_group TEXT DEFAULT '',
-    social_links TEXT DEFAULT '{}',
-    photo_url TEXT DEFAULT '',
-    joining_date TEXT NOT NULL,
-    designation TEXT NOT NULL,
-    department TEXT NOT NULL,
-    created_at TEXT NOT NULL DEFAULT (datetime('now'))
-  );
-
-  CREATE TABLE IF NOT EXISTS projects (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    client_id INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
-    assigned_employee_id INTEGER REFERENCES employees(id) ON DELETE SET NULL,
-    project_name TEXT NOT NULL,
-    category TEXT NOT NULL DEFAULT 'Web Development',
-    description TEXT DEFAULT '',
-    live_link TEXT DEFAULT '',
-    status TEXT NOT NULL DEFAULT 'Not Started'
-      CHECK(status IN ('Not Started', 'Assigned', 'In Progress', 'Under Review', 'Client Review', 'Completed', 'On Hold')),
-    progress_percent INTEGER NOT NULL DEFAULT 0,
-    start_date TEXT NOT NULL,
-    expected_completion_date TEXT NOT NULL,
-    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
-  );
-
-  CREATE TABLE IF NOT EXISTS completion_logs (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-    employee_id INTEGER REFERENCES employees(id) ON DELETE SET NULL,
-    work_completed TEXT NOT NULL,
-    work_description TEXT NOT NULL,
-    project_link TEXT DEFAULT '',
-    completion_date TEXT NOT NULL,
-    status TEXT NOT NULL
-      CHECK(status IN ('Not Started', 'Assigned', 'In Progress', 'Under Review', 'Client Review', 'Completed', 'On Hold')),
-    additional_notes TEXT DEFAULT '',
-    created_at TEXT NOT NULL DEFAULT (datetime('now'))
-  );
-
-  CREATE TABLE IF NOT EXISTS tasks (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-    assigned_to_employee_id INTEGER REFERENCES employees(id) ON DELETE SET NULL,
-    assigned_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
-    title TEXT NOT NULL,
-    description TEXT DEFAULT '',
-    priority TEXT NOT NULL DEFAULT 'Medium' CHECK(priority IN ('Low', 'Medium', 'High', 'Urgent')),
-    status TEXT NOT NULL DEFAULT 'Pending'
-      CHECK(status IN ('Pending', 'Accepted', 'Rejected', 'In Progress', 'Completed', 'Cancelled')),
-    progress_percent INTEGER NOT NULL DEFAULT 0,
-    submission_link TEXT DEFAULT '',
-    completion_notes TEXT DEFAULT '',
-    due_date TEXT DEFAULT '',
-    created_at TEXT NOT NULL DEFAULT (datetime('now')),
-    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
-  );
-
-  CREATE TABLE IF NOT EXISTS task_history (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
-    action TEXT NOT NULL,
-    from_employee_id INTEGER REFERENCES employees(id) ON DELETE SET NULL,
-    to_employee_id INTEGER REFERENCES employees(id) ON DELETE SET NULL,
-    performed_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
-    note TEXT DEFAULT '',
-    created_at TEXT NOT NULL DEFAULT (datetime('now'))
-  );
-
-  CREATE TABLE IF NOT EXISTS attendance (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    employee_id INTEGER NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
-    work_date TEXT NOT NULL,
-    punch_in_at TEXT NOT NULL,
-    punch_out_at TEXT DEFAULT '',
-    punch_in_lat REAL NOT NULL,
-    punch_in_lng REAL NOT NULL,
-    punch_out_lat REAL,
-    punch_out_lng REAL,
-    distance_meters REAL NOT NULL,
-    total_minutes INTEGER NOT NULL DEFAULT 0,
-    punch_in_geo_enc TEXT DEFAULT '',
-    last_heartbeat_at TEXT DEFAULT '',
-    status TEXT NOT NULL DEFAULT 'Active' CHECK(status IN ('Active', 'Completed'))
-  );
-
-  CREATE TABLE IF NOT EXISTS attendance_incidents (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    employee_id INTEGER NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
-    attendance_id INTEGER REFERENCES attendance(id) ON DELETE SET NULL,
-    incident_type TEXT NOT NULL,
-    detected_at TEXT NOT NULL,
-    resumed_at TEXT DEFAULT '',
-    employee_reason TEXT DEFAULT '',
-    inactive_minutes INTEGER NOT NULL DEFAULT 0,
-    geo_enc TEXT DEFAULT '',
-    status TEXT NOT NULL DEFAULT 'LOCKED' CHECK(status IN ('LOCKED', 'RESOLVED', 'LOGGED'))
-  );
-
-  CREATE TABLE IF NOT EXISTS quotations (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    quotation_number TEXT NOT NULL UNIQUE,
-    client_id INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
-    created_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
-    quotation_date TEXT NOT NULL,
-    validity_date TEXT NOT NULL,
-    items_json TEXT NOT NULL,
-    subtotal REAL NOT NULL,
-    tax_rate REAL NOT NULL DEFAULT 18,
-    tax_amount REAL NOT NULL,
-    discount REAL NOT NULL DEFAULT 0,
-    grand_total REAL NOT NULL,
-    terms TEXT DEFAULT '',
-    status TEXT NOT NULL DEFAULT 'Draft'
-      CHECK(status IN ('Draft', 'Sent', 'Viewed', 'Accepted', 'Rejected', 'Expired')),
-    admin_verified INTEGER NOT NULL DEFAULT 0,
-    created_at TEXT NOT NULL DEFAULT (datetime('now')),
-    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
-  );
-
-  CREATE TABLE IF NOT EXISTS invoices (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    invoice_number TEXT NOT NULL UNIQUE,
-    quotation_id INTEGER REFERENCES quotations(id) ON DELETE SET NULL,
-    client_id INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
-    invoice_type TEXT NOT NULL CHECK(invoice_type IN ('PROFORMA', 'FINAL')),
-    invoice_date TEXT NOT NULL,
-    due_date TEXT NOT NULL,
-    items_json TEXT NOT NULL,
-    subtotal REAL NOT NULL,
-    tax_rate REAL NOT NULL DEFAULT 18,
-    tax_amount REAL NOT NULL,
-    discount REAL NOT NULL DEFAULT 0,
-    grand_total REAL NOT NULL,
-    paid_amount REAL NOT NULL DEFAULT 0,
-    status TEXT NOT NULL DEFAULT 'Pending Payment'
-      CHECK(status IN ('Draft', 'Pending Payment', 'Partially Paid', 'Paid', 'Overdue', 'Cancelled')),
-    notes TEXT DEFAULT '',
-    created_at TEXT NOT NULL DEFAULT (datetime('now')),
-    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
-  );
-
-  CREATE TABLE IF NOT EXISTS notifications (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    recipient_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    title TEXT NOT NULL,
-    message TEXT NOT NULL,
-    category TEXT NOT NULL DEFAULT 'general',
-    is_read INTEGER NOT NULL DEFAULT 0,
-    created_at TEXT NOT NULL DEFAULT (datetime('now'))
-  );
-
-  CREATE TABLE IF NOT EXISTS audit_logs (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    actor_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
-    actor_name TEXT NOT NULL,
-    actor_role TEXT NOT NULL,
-    action TEXT NOT NULL,
-    entity_type TEXT NOT NULL,
-    entity_id TEXT DEFAULT '',
-    details TEXT DEFAULT '',
-    created_at TEXT NOT NULL DEFAULT (datetime('now'))
-  );
-
-  CREATE TABLE IF NOT EXISTS settings (
-    key TEXT PRIMARY KEY,
-    value TEXT NOT NULL
-  );
-
-  CREATE TABLE IF NOT EXISTS services (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    name TEXT NOT NULL UNIQUE,
-    category TEXT DEFAULT 'General',
-    description TEXT DEFAULT '',
-    base_price REAL NOT NULL DEFAULT 0,
-    is_active INTEGER NOT NULL DEFAULT 1,
-    created_at TEXT NOT NULL DEFAULT (datetime('now'))
-  );
-
-  CREATE TABLE IF NOT EXISTS buffer_rules (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    rule_name TEXT NOT NULL,
-    buffer_type TEXT NOT NULL DEFAULT 'Punch-In Late',
-    buffer_minutes INTEGER NOT NULL DEFAULT 15,
-    deduction_type TEXT NOT NULL DEFAULT 'FIXED' CHECK(deduction_type IN ('FIXED', 'PERCENT')),
-    deduction_amount REAL NOT NULL DEFAULT 0,
-    is_active INTEGER NOT NULL DEFAULT 1,
-    created_at TEXT NOT NULL DEFAULT (datetime('now'))
-  );
-`);
-
-// Safe migrations for existing databases
-const clientCols = db.prepare(`PRAGMA table_info(clients)`).all().map((c) => c.name);
-if (!clientCols.includes("services")) {
-  db.exec(`ALTER TABLE clients ADD COLUMN services TEXT DEFAULT '';`);
+function nowSql() {
+  return new Date().toISOString().replace("T", " ").slice(0, 19);
 }
-if (!clientCols.includes("assigned_employee_id")) {
-  db.exec(`ALTER TABLE clients ADD COLUMN assigned_employee_id INTEGER REFERENCES employees(id) ON DELETE SET NULL;`);
+
+function cloneRow(row) {
+  return row ? { ...row } : null;
 }
-const attCols = db.prepare(`PRAGMA table_info(attendance)`).all().map((c) => c.name);
-if (!attCols.includes("punch_in_geo_enc")) {
-  db.exec(`ALTER TABLE attendance ADD COLUMN punch_in_geo_enc TEXT DEFAULT '';`);
+
+function recomputeNextId(table) {
+  const maxId = tables[table].reduce((max, r) => (typeof r.id === "number" && r.id > max ? r.id : max), 0);
+  nextIds[table] = maxId + 1;
 }
-if (!attCols.includes("last_heartbeat_at")) {
-  db.exec(`ALTER TABLE attendance ADD COLUMN last_heartbeat_at TEXT DEFAULT '';`);
+
+function checkUnique(table, data, excludeId = null) {
+  const fields = UNIQUE_FIELDS[table];
+  if (!fields) return;
+  for (const field of fields) {
+    if (data[field] === undefined) continue;
+    const val = typeof data[field] === "string" ? data[field].toLowerCase() : data[field];
+    const conflict = tables[table].find((r) => {
+      if (excludeId !== null && r.id === excludeId) return false;
+      const rVal = typeof r[field] === "string" ? r[field].toLowerCase() : r[field];
+      return rVal === val;
+    });
+    if (conflict) {
+      throw new Error(`UNIQUE constraint failed: ${table}.${field}`);
+    }
+  }
 }
+
+const CASCADE_RULES = {
+  users: {
+    cascade: [
+      { table: "clients", field: "user_id" },
+      { table: "employees", field: "user_id" },
+      { table: "notifications", field: "recipient_user_id" }
+    ],
+    setNull: [
+      { table: "tasks", field: "assigned_by_user_id" },
+      { table: "task_history", field: "performed_by_user_id" },
+      { table: "quotations", field: "created_by_user_id" },
+      { table: "audit_logs", field: "actor_user_id" }
+    ]
+  },
+  clients: {
+    cascade: [
+      { table: "projects", field: "client_id" },
+      { table: "quotations", field: "client_id" },
+      { table: "invoices", field: "client_id" }
+    ],
+    setNull: []
+  },
+  employees: {
+    cascade: [
+      { table: "attendance", field: "employee_id" },
+      { table: "attendance_incidents", field: "employee_id" }
+    ],
+    setNull: [
+      { table: "clients", field: "assigned_employee_id" },
+      { table: "projects", field: "assigned_employee_id" },
+      { table: "completion_logs", field: "employee_id" },
+      { table: "tasks", field: "assigned_to_employee_id" },
+      { table: "task_history", field: "from_employee_id" },
+      { table: "task_history", field: "to_employee_id" }
+    ]
+  },
+  projects: {
+    cascade: [
+      { table: "completion_logs", field: "project_id" },
+      { table: "tasks", field: "project_id" }
+    ],
+    setNull: []
+  },
+  tasks: {
+    cascade: [{ table: "task_history", field: "task_id" }],
+    setNull: []
+  },
+  attendance: {
+    cascade: [],
+    setNull: [{ table: "attendance_incidents", field: "attendance_id" }]
+  },
+  quotations: {
+    cascade: [],
+    setNull: [{ table: "invoices", field: "quotation_id" }]
+  }
+};
+
+const db = {
+  nowSql,
+
+  all(table, predicate) {
+    const list = tables[table] || [];
+    const filtered = predicate ? list.filter(predicate) : list;
+    return filtered.map(cloneRow);
+  },
+
+  find(table, predicate) {
+    const row = (tables[table] || []).find(predicate);
+    return cloneRow(row);
+  },
+
+  getById(table, id) {
+    const numId = Number(id);
+    const row = (tables[table] || []).find((r) => r.id === numId);
+    return cloneRow(row);
+  },
+
+  insert(table, data) {
+    checkUnique(table, data);
+    const id = nextIds[table]++;
+    const row = {
+      id,
+      created_at: nowSql(),
+      ...data
+    };
+    tables[table].push(row);
+    return { lastInsertRowid: id, row: cloneRow(row) };
+  },
+
+  updateById(table, id, patch) {
+    const numId = Number(id);
+    const idx = tables[table].findIndex((r) => r.id === numId);
+    if (idx === -1) return { changes: 0, row: null };
+    const nextRow = { ...tables[table][idx], ...patch };
+    checkUnique(table, nextRow, numId);
+    tables[table][idx] = nextRow;
+    return { changes: 1, row: cloneRow(nextRow) };
+  },
+
+  updateWhere(table, predicate, patchOrFn) {
+    let changes = 0;
+    tables[table] = tables[table].map((row) => {
+      if (!predicate(row)) return row;
+      changes += 1;
+      const patch = typeof patchOrFn === "function" ? patchOrFn(row) : patchOrFn;
+      return { ...row, ...patch };
+    });
+    return { changes };
+  },
+
+  removeById(table, id) {
+    const numId = Number(id);
+    const idx = tables[table].findIndex((r) => r.id === numId);
+    if (idx === -1) return { changes: 0 };
+
+    tables[table].splice(idx, 1);
+
+    const rules = CASCADE_RULES[table];
+    if (rules) {
+      for (const ref of rules.setNull) {
+        for (const row of tables[ref.table]) {
+          if (row[ref.field] === numId) row[ref.field] = null;
+        }
+      }
+      for (const ref of rules.cascade) {
+        const childIds = tables[ref.table]
+          .filter((r) => r[ref.field] === numId)
+          .map((r) => r.id);
+        for (const childId of childIds) {
+          db.removeById(ref.table, childId);
+        }
+      }
+    }
+    return { changes: 1 };
+  },
+
+  getSetting(key) {
+    const row = tables.settings.find((r) => r.key === key);
+    return row ? row.value : null;
+  },
+
+  setSetting(key, value) {
+    const strVal = String(value);
+    const existing = tables.settings.find((r) => r.key === key);
+    if (existing) {
+      existing.value = strVal;
+    } else {
+      tables.settings.push({ key, value: strVal });
+    }
+  },
+
+  exportTables() {
+    const out = {};
+    for (const t of TABLE_NAMES) {
+      out[t] = tables[t].map(cloneRow);
+    }
+    return out;
+  },
+
+  replaceAllTables(backup, tableList = TABLE_NAMES) {
+    for (const t of tableList) {
+      // Firebase RTDB strips empty arrays from JSON, so missing keys mean 0 rows.
+      const rows = Array.isArray(backup[t]) ? backup[t] : [];
+      tables[t] = rows.map(cloneRow);
+      recomputeNextId(t);
+    }
+  }
+};
 
 function createNotification(recipientUserId, title, message, category = "general") {
   if (!recipientUserId) return;
-  db.prepare(
-    `INSERT INTO notifications (recipient_user_id, title, message, category) VALUES (?, ?, ?, ?)`
-  ).run(recipientUserId, title, message, category);
+  db.insert("notifications", {
+    recipient_user_id: Number(recipientUserId),
+    title,
+    message,
+    category,
+    is_read: 0
+  });
 }
 
 function recordAudit(user, action, entityType, entityId = "", details = "") {
-  db.prepare(
-    `INSERT INTO audit_logs (actor_user_id, actor_name, actor_role, action, entity_type, entity_id, details)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`
-  ).run(
-    user ? user.id : null,
-    user ? user.full_name : "System",
-    user ? user.role : "SYSTEM",
+  db.insert("audit_logs", {
+    actor_user_id: user ? user.id : null,
+    actor_name: user ? user.full_name : "System",
+    actor_role: user ? user.role : "SYSTEM",
     action,
-    entityType,
-    String(entityId),
+    entity_type: entityType,
+    entity_id: String(entityId),
     details
-  );
+  });
 }
 
 function getOfficeSettings() {
-  const row = db.prepare(`SELECT value FROM settings WHERE key = 'office_geofence'`).get();
-  if (!row) return { ...config.DEFAULT_OFFICE };
+  const val = db.getSetting("office_geofence");
+  if (!val) return { ...config.DEFAULT_OFFICE };
   try {
-    return { ...config.DEFAULT_OFFICE, ...JSON.parse(row.value) };
+    return { ...config.DEFAULT_OFFICE, ...JSON.parse(val) };
   } catch {
     return { ...config.DEFAULT_OFFICE };
   }
@@ -294,35 +273,34 @@ const DEFAULT_BUFFER = {
 };
 
 function getBufferSettings() {
-  const row = db.prepare(`SELECT value FROM settings WHERE key = 'attendance_buffer'`).get();
-  if (!row) return { ...DEFAULT_BUFFER };
+  const val = db.getSetting("attendance_buffer");
+  if (!val) return { ...DEFAULT_BUFFER };
   try {
-    return { ...DEFAULT_BUFFER, ...JSON.parse(row.value) };
+    return { ...DEFAULT_BUFFER, ...JSON.parse(val) };
   } catch {
     return { ...DEFAULT_BUFFER };
   }
 }
 
-function nextCode(prefix, table, column) {
-  const row = db.prepare(`SELECT COUNT(*) AS cnt FROM ${table}`).get();
-  const num = (row ? row.cnt : 0) + 1;
+function nextCode(prefix, table) {
+  const count = (tables[table] || []).length;
+  const num = count + 1;
   return `${prefix}-${String(num).padStart(4, "0")}`;
 }
 
 function seedIfEmpty() {
-  const userCount = db.prepare(`SELECT COUNT(*) AS cnt FROM users`).get().cnt;
-  if (userCount > 0) return;
+  if (tables.users.length > 0) return;
 
-  db.prepare(`INSERT OR IGNORE INTO settings (key, value) VALUES ('office_geofence', ?)`).run(
-    JSON.stringify(config.DEFAULT_OFFICE)
-  );
+  db.setSetting("office_geofence", JSON.stringify(config.DEFAULT_OFFICE));
 
-  // Create default Admin account only (no demo clients, employees, projects, or billing data)
-  const adminRes = db
-    .prepare(
-      `INSERT INTO users (username, email, password_hash, role, full_name) VALUES (?, ?, ?, ?, ?)`
-    )
-    .run("admin", "admin@techkeymonk.com", hashPassword("admin@123"), "ADMIN", "Admin");
+  const adminRes = db.insert("users", {
+    username: "admin",
+    email: "admin@techkeymonk.com",
+    password_hash: hashPassword("admin@123"),
+    role: "ADMIN",
+    full_name: "Admin",
+    is_active: 1
+  });
 
   recordAudit(
     { id: adminRes.lastInsertRowid, full_name: "Admin", role: "ADMIN" },

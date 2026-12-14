@@ -1,6 +1,5 @@
 /**
- * Firebase Realtime Database Persistence & Sync for Techkey Monk
- * Syncs & restores all SQLite tables to/from:
+ * Firebase Realtime Database Primary Store for Techkey Monk
  * https://techkey-monk-default-rtdb.asia-southeast1.firebasedatabase.app
  */
 
@@ -103,10 +102,7 @@ async function readFromRtdb(pathKey) {
 async function syncWorkspaceSnapshot(db) {
   try {
     const updatedAt = new Date().toISOString();
-    const fullBackup = { updatedAt };
-    for (const table of TABLES) {
-      fullBackup[table] = db.prepare(`SELECT * FROM ${table}`).all();
-    }
+    const fullBackup = { updatedAt, ...db.exportTables() };
     const ok = await writeToRtdb("full_backup", fullBackup);
     if (ok) {
       lastSyncedUpdatedAt = updatedAt;
@@ -124,40 +120,15 @@ async function restoreWorkspaceFromFirebase(db) {
     return false;
   }
 
-  db.exec("PRAGMA foreign_keys = OFF;");
-  db.exec("BEGIN IMMEDIATE;");
-  try {
-    for (const table of TABLES) {
-      // Firebase RTDB strips empty arrays ([]) from JSON, so a missing table
-      // key in a valid backup means 0 rows and must still clear local seed data.
-      const rows = Array.isArray(backup[table]) ? backup[table] : [];
-      db.exec(`DELETE FROM ${table};`);
-      if (rows.length === 0) continue;
-
-      const cols = Object.keys(rows[0]);
-      const placeholders = cols.map(() => "?").join(", ");
-      const stmt = db.prepare(
-        `INSERT OR REPLACE INTO ${table} (${cols.join(", ")}) VALUES (${placeholders})`
-      );
-      for (const row of rows) {
-        stmt.run(...cols.map((c) => row[c] === undefined ? null : row[c]));
-      }
-    }
-    db.exec("COMMIT;");
-    lastSyncedUpdatedAt = typeof backup.updatedAt === "string" ? backup.updatedAt : new Date().toISOString();
-    lastSyncStatus = {
-      connected: true,
-      lastAttemptAt: new Date().toISOString(),
-      lastStatus: 200,
-      error: null
-    };
-    return true;
-  } catch (err) {
-    db.exec("ROLLBACK;");
-    throw err;
-  } finally {
-    db.exec("PRAGMA foreign_keys = ON;");
-  }
+  db.replaceAllTables(backup, TABLES);
+  lastSyncedUpdatedAt = typeof backup.updatedAt === "string" ? backup.updatedAt : new Date().toISOString();
+  lastSyncStatus = {
+    connected: true,
+    lastAttemptAt: new Date().toISOString(),
+    lastStatus: 200,
+    error: null
+  };
+  return true;
 }
 
 async function ensureFreshFromFirebase(db) {
@@ -171,7 +142,6 @@ async function ensureFreshFromFirebase(db) {
       if (!lastSyncedUpdatedAt && remoteUpdatedAt === null && lastSyncStatus.connected) {
         const restored = await restoreWorkspaceFromFirebase(db);
         if (!restored) {
-          // Firebase RTDB is reachable and empty: seed initial workspace to Firebase once
           await syncWorkspaceSnapshot(db);
         }
         return restored;
@@ -195,6 +165,7 @@ function getFirebaseStatus() {
 }
 
 module.exports = {
+  TABLES,
   firebaseConfig,
   writeToRtdb,
   syncWorkspaceSnapshot,
