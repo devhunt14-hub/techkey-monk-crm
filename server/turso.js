@@ -29,6 +29,8 @@ let schemaInitialized = false;
 let initPromise = null;
 let refreshPromise = null;
 let localRevision = null;
+let lastCheckedAt = 0;
+let lastSyncedAuditId = 0;
 
 let lastTursoStatus = {
   connected: false,
@@ -303,8 +305,10 @@ async function hydrateFromTurso(db) {
     db.replaceAllTables(snapshot, TABLES);
     const revRow = snapshot.settings.find((s) => s.key === "workspace_rev");
     localRevision = revRow ? revRow.value : "init";
+    lastSyncedAuditId = snapshot.audit_logs.reduce((m, r) => (r.id > m ? r.id : m), 0);
   }
 
+  lastCheckedAt = Date.now();
   lastTursoStatus = {
     connected: true,
     lastAttemptAt: new Date().toISOString(),
@@ -326,8 +330,21 @@ async function syncTablesToTurso(db, tableNames) {
   const stmts = ["PRAGMA foreign_keys = OFF"];
 
   for (const table of dirty) {
-    stmts.push(`DELETE FROM ${table}`);
     const rows = exported[table] || [];
+    if (table === "audit_logs") {
+      // Append only new audit_logs rows instead of rewriting all history
+      const newLogs = rows.filter((r) => Number(r.id) > lastSyncedAuditId);
+      for (const row of newLogs) {
+        const cols = Object.keys(row);
+        const placeholders = cols.map(() => "?").join(", ");
+        stmts.push({
+          sql: `INSERT OR REPLACE INTO audit_logs (${cols.join(", ")}) VALUES (${placeholders})`,
+          args: cols.map((col) => (row[col] === undefined ? null : row[col]))
+        });
+      }
+      continue;
+    }
+    stmts.push(`DELETE FROM ${table}`);
     for (const row of rows) {
       const cols = Object.keys(row);
       const placeholders = cols.map(() => "?").join(", ");
@@ -341,7 +358,12 @@ async function syncTablesToTurso(db, tableNames) {
   stmts.push("PRAGMA foreign_keys = ON");
   await c.batch(stmts, "write");
 
+  if (dirty.has("audit_logs")) {
+    const logs = exported.audit_logs || [];
+    lastSyncedAuditId = logs.reduce((m, r) => (r.id > m ? r.id : m), lastSyncedAuditId);
+  }
   localRevision = nextRev;
+  lastCheckedAt = Date.now();
   db.clearDirtyTables();
   lastTursoStatus = {
     connected: true,
@@ -357,8 +379,11 @@ async function syncDirtyToTurso(db) {
   return syncTablesToTurso(db, dirty);
 }
 
-async function ensureFreshFromTurso(db) {
+async function ensureFreshFromTurso(db, forceCheck = false) {
   if (refreshPromise) return refreshPromise;
+  if (!forceCheck && localRevision && Date.now() - lastCheckedAt < 1000) {
+    return false;
+  }
   refreshPromise = (async () => {
     try {
       await ensureSchema();
@@ -370,6 +395,7 @@ async function ensureFreshFromTurso(db) {
         sql: "SELECT value FROM settings WHERE key = ?",
         args: ["workspace_rev"]
       });
+      lastCheckedAt = Date.now();
       const remoteRev = res.rows[0] ? String(res.rows[0].value) : null;
       if (!remoteRev || remoteRev !== localRevision) {
         return await hydrateFromTurso(db);

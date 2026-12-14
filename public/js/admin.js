@@ -369,23 +369,46 @@
         const selectedServices = Array.from(document.querySelectorAll("#nc-services input:checked")).map((el) => el.value);
         const empVal = document.getElementById("nc-emp").value;
         try {
+          const clientPayload = {
+            clientName: document.getElementById("nc-name").value,
+            companyName: document.getElementById("nc-company").value,
+            phone: document.getElementById("nc-phone").value,
+            email: document.getElementById("nc-email").value,
+            address: document.getElementById("nc-addr").value,
+            services: selectedServices,
+            assignedEmployeeId: empVal ? Number(empVal) : null,
+            username: document.getElementById("nc-user").value,
+            password: document.getElementById("nc-pass").value
+          };
           const res = await TKM.request("/api/admin/clients", {
             method: "POST",
-            body: JSON.stringify({
-              clientName: document.getElementById("nc-name").value,
-              companyName: document.getElementById("nc-company").value,
-              phone: document.getElementById("nc-phone").value,
-              email: document.getElementById("nc-email").value,
-              address: document.getElementById("nc-addr").value,
-              services: selectedServices,
-              assignedEmployeeId: empVal ? Number(empVal) : null,
-              username: document.getElementById("nc-user").value,
-              password: document.getElementById("nc-pass").value
-            })
+            body: JSON.stringify(clientPayload)
           });
           TKM.closeModal();
+          const assignedEmp = clientPayload.assignedEmployeeId
+            ? (cache.employees || []).find((emp) => emp.id === clientPayload.assignedEmployeeId)
+            : null;
+          cache.clients = [
+            {
+              id: res.id,
+              client_code: res.clientCode,
+              client_name: clientPayload.clientName,
+              company_name: clientPayload.companyName,
+              phone: clientPayload.phone,
+              email: clientPayload.email,
+              address: clientPayload.address,
+              services: selectedServices.join(", "),
+              assigned_employee_id: clientPayload.assignedEmployeeId,
+              assigned_employee_name: assignedEmp ? assignedEmp.full_name : null,
+              assigned_emp_id: assignedEmp ? assignedEmp.emp_id : null,
+              username: clientPayload.username,
+              project_count: 0
+            },
+            ...(cache.clients || [])
+          ];
+          renderClients();
           TKM.toast(`Client onboarded (${res.clientCode})`);
-          await loadAll();
+          loadAll().catch(() => {});
         } catch (err) {
           TKM.toast(err.message);
         }
@@ -438,15 +461,21 @@
       document.getElementById("new-srv-form").addEventListener("submit", async (e) => {
         e.preventDefault();
         try {
-          await TKM.request("/api/admin/services", {
+          const srvName = document.getElementById("ns-name").value.trim();
+          const res = await TKM.request("/api/admin/services", {
             method: "POST",
             body: JSON.stringify({
-              name: document.getElementById("ns-name").value
+              name: srvName
             })
           });
           TKM.closeModal();
+          cache.services = [
+            { id: res.id, name: srvName, category: "General", description: "", base_price: 0, is_active: 1 },
+            ...(cache.services || [])
+          ];
+          renderServices();
           TKM.toast("Service added.");
-          await loadAll();
+          loadAll().catch(() => {});
         } catch (err) {
           TKM.toast(err.message);
         }
@@ -700,35 +729,60 @@
           return;
         }
         try {
+          const empPayload = {
+            empId: document.getElementById("ne-empid").value.trim(),
+            fullName: document.getElementById("ne-name").value,
+            phone: document.getElementById("ne-phone").value,
+            email: document.getElementById("ne-email").value,
+            designation: document.getElementById("ne-desig").value,
+            department: selectedDepts.join(", "),
+            joiningDate: document.getElementById("ne-join").value,
+            aadhaar: document.getElementById("ne-aadhaar").value,
+            pan: document.getElementById("ne-pan").value,
+            salary: document.getElementById("ne-salary").value,
+            bloodGroup: document.getElementById("ne-blood").value,
+            emergencyContact: document.getElementById("ne-emergency").value.trim(),
+            photoUrl: document.getElementById("ne-photo").value.trim(),
+            socialLinks: {
+              linkedin: document.getElementById("ne-linkedin").value.trim(),
+              instagram: document.getElementById("ne-instagram").value.trim(),
+              facebook: document.getElementById("ne-facebook").value.trim(),
+              threads: document.getElementById("ne-threads").value.trim()
+            },
+            username: document.getElementById("ne-user").value,
+            password: document.getElementById("ne-pass").value
+          };
           const res = await TKM.request("/api/admin/employees", {
             method: "POST",
-            body: JSON.stringify({
-              empId: document.getElementById("ne-empid").value.trim(),
-              fullName: document.getElementById("ne-name").value,
-              phone: document.getElementById("ne-phone").value,
-              email: document.getElementById("ne-email").value,
-              designation: document.getElementById("ne-desig").value,
-              department: selectedDepts.join(", "),
-              joiningDate: document.getElementById("ne-join").value,
-              aadhaar: document.getElementById("ne-aadhaar").value,
-              pan: document.getElementById("ne-pan").value,
-              salary: document.getElementById("ne-salary").value,
-              bloodGroup: document.getElementById("ne-blood").value,
-              emergencyContact: document.getElementById("ne-emergency").value.trim(),
-              photoUrl: document.getElementById("ne-photo").value.trim(),
-              socialLinks: {
-                linkedin: document.getElementById("ne-linkedin").value.trim(),
-                instagram: document.getElementById("ne-instagram").value.trim(),
-                facebook: document.getElementById("ne-facebook").value.trim(),
-                threads: document.getElementById("ne-threads").value.trim()
-              },
-              username: document.getElementById("ne-user").value,
-              password: document.getElementById("ne-pass").value
-            })
+            body: JSON.stringify(empPayload)
           });
           TKM.closeModal();
+          cache.employees = [
+            {
+              id: res.id,
+              emp_id: res.empId,
+              full_name: empPayload.fullName,
+              phone: empPayload.phone,
+              email: empPayload.email,
+              designation: empPayload.designation,
+              department: empPayload.department,
+              joining_date: empPayload.joiningDate,
+              aadhaar: empPayload.aadhaar,
+              pan: empPayload.pan,
+              salary: empPayload.salary,
+              blood_group: empPayload.bloodGroup,
+              emergency_contact: empPayload.emergencyContact,
+              photo_url: empPayload.photoUrl,
+              social_links: empPayload.socialLinks,
+              completed_tasks: 0,
+              active_tasks: 0,
+              total_minutes: 0
+            },
+            ...(cache.employees || [])
+          ];
+          renderEmployees();
           TKM.toast(`Employee created (${res.empId})`);
-          await loadAll();
+          loadAll().catch(() => {});
         } catch (err) {
           TKM.toast(err.message);
         }
@@ -1369,18 +1423,21 @@
     document.getElementById("geofence-form").addEventListener("submit", (e) => {
       e.preventDefault();
       TKM.safeRun(async () => {
-        await TKM.request("/api/admin/settings/geofence", {
+        const gfPayload = {
+          name: document.getElementById("gf-name").value,
+          address: g.address || "",
+          radiusMeters: Number(document.getElementById("gf-rad").value),
+          latitude: Number(document.getElementById("gf-lat").value),
+          longitude: Number(document.getElementById("gf-lng").value)
+        };
+        const res = await TKM.request("/api/admin/settings/geofence", {
           method: "PUT",
-          body: JSON.stringify({
-            name: document.getElementById("gf-name").value,
-            address: g.address || "",
-            radiusMeters: Number(document.getElementById("gf-rad").value),
-            latitude: Number(document.getElementById("gf-lat").value),
-            longitude: Number(document.getElementById("gf-lng").value)
-          })
+          body: JSON.stringify(gfPayload)
         });
+        cache.officeGeofence = res.officeGeofence || gfPayload;
+        renderAttendance();
         TKM.toast("Office geofence updated.");
-        await loadAll();
+        loadAll().catch(() => {});
       });
     });
 

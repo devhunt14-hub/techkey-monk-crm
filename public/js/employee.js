@@ -11,6 +11,7 @@
 
   let activeTab = "overview";
   let cache = null;
+  let loadSeq = 0;
   let timerInterval = null;
   let heartbeatInterval = null;
   let sleepWatcherInterval = null;
@@ -21,7 +22,10 @@
   }
 
   async function loadData() {
-    cache = await TKM.request("/api/employee/dashboard");
+    const seq = ++loadSeq;
+    const next = await TKM.request("/api/employee/dashboard");
+    if (seq !== loadSeq) return;
+    cache = next;
     const avatarEl = TKM.els.userAvatar;
     if (avatarEl && cache.profile && cache.profile.photo_url) {
       avatarEl.innerHTML = `<img src="${TKM.esc(cache.profile.photo_url)}" alt="${TKM.esc(cache.profile.full_name)}" style="width:100%;height:100%;object-fit:cover;border-radius:50%;">`;

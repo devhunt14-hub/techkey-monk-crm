@@ -65,22 +65,32 @@
     }
   }
 
+  let mutatingCount = 0;
+
   async function request(url, options = {}) {
     const token = getStoredToken();
-    const res = await fetch(url, {
-      credentials: "same-origin",
-      headers: {
-        "Content-Type": "application/json",
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        ...(options.headers || {})
-      },
-      ...options
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      throw new Error(data.error || `Request failed (${res.status})`);
+    const method = String(options.method || "GET").toUpperCase();
+    const isMutation = ["POST", "PUT", "PATCH", "DELETE"].includes(method);
+    if (isMutation) mutatingCount += 1;
+    try {
+      const res = await fetch(url, {
+        credentials: "same-origin",
+        cache: "no-store",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...(options.headers || {})
+        },
+        ...options
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || `Request failed (${res.status})`);
+      }
+      return data;
+    } finally {
+      if (isMutation) mutatingCount = Math.max(0, mutatingCount - 1);
     }
-    return data;
   }
 
   function esc(val) {
@@ -213,7 +223,7 @@
 
   function triggerLiveRefresh() {
     if (typeof state.onLiveRefresh !== "function") return;
-    if (isEditingInContentForm()) {
+    if (mutatingCount > 0 || isEditingInContentForm()) {
       pendingLiveRefresh = true;
       return;
     }
@@ -226,21 +236,22 @@
     const statusEl = document.getElementById("live-status-text");
     if (statusEl) statusEl.textContent = "Live Sync";
     pollTimer = setInterval(() => {
+      if (document.visibilityState === "hidden") return;
       loadNotifications();
       triggerLiveRefresh();
-    }, 10000);
+    }, 8000);
   }
 
   function connectSSE() {
     if (state.sse) state.sse.close();
-    if (pollTimer) {
-      clearInterval(pollTimer);
-      pollTimer = null;
-    }
     sseErrorCount = 0;
     const token = getStoredToken();
     const sseUrl = token ? `/api/events?token=${encodeURIComponent(token)}` : "/api/events";
     const sse = new EventSource(sseUrl);
+
+    // Keep periodic polling active even when SSE is connected so serverless/mobile
+    // clients always pick up updates made on other instances or while backgrounded.
+    startPollingFallback();
 
     sse.addEventListener("connected", () => {
       sseErrorCount = 0;
@@ -285,6 +296,18 @@
 
     state.sse = sse;
   }
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") {
+      loadNotifications();
+      triggerLiveRefresh();
+    }
+  });
+
+  window.addEventListener("online", () => {
+    loadNotifications();
+    triggerLiveRefresh();
+  });
 
   document.addEventListener("focusout", () => {
     if (pendingLiveRefresh) {

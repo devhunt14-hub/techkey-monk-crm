@@ -9,9 +9,13 @@
 
   let activeTab = "projects";
   let cache = null;
+  let loadSeq = 0;
 
   async function loadData() {
-    cache = await TKM.request("/api/client/dashboard");
+    const seq = ++loadSeq;
+    const next = await TKM.request("/api/client/dashboard");
+    if (seq !== loadSeq) return;
+    cache = next;
     renderCurrent();
   }
 

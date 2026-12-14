@@ -27,13 +27,15 @@ app.use(async (req, res, next) => {
     req.path !== "/api/health" &&
     req.path !== "/api/turso/status"
   ) {
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
+    const isMutation = ["POST", "PUT", "PATCH", "DELETE"].includes(req.method);
     try {
-      await ensureFreshFromTurso(db);
+      await ensureFreshFromTurso(db, isMutation);
     } catch (err) {
       return res.status(503).json({ error: `Turso database connection failed: ${err.message}` });
     }
 
-    if (["POST", "PUT", "PATCH", "DELETE"].includes(req.method)) {
+    if (isMutation) {
       const origJson = res.json.bind(res);
       res.json = (body) => {
         if (res.statusCode >= 200 && res.statusCode < 400) {
