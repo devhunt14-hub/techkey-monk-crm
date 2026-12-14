@@ -333,30 +333,7 @@ function seedIfEmpty() {
   );
 }
 
-function seedProvidedServicesIfEmpty() {
-  const alreadySeeded = db.prepare(`SELECT value FROM settings WHERE key = 'services_seeded'`).get();
-  if (alreadySeeded) return;
-
-  const srvCount = db.prepare(`SELECT COUNT(*) AS cnt FROM services`).get().cnt;
-  if (srvCount === 0) {
-    const defaults = [
-      ["Web Development", "Engineering", "Custom websites, web apps, and e-commerce platforms", 45000],
-      ["Branding", "Design", "Logo identity, brand guidelines, and visual systems", 25000],
-      ["SEO", "Marketing", "Technical SEO, local search, and organic ranking growth", 18000],
-      ["Performance Ads", "Marketing", "Meta, Google, and lead-generation ad campaigns", 20000],
-      ["AI Automation", "AI & Workflows", "AI chatbots, CRM automation, and custom agent workflows", 30000],
-      ["Video Production", "Media", "Brand reels, product promos, and motion graphics", 22000]
-    ];
-    const stmt = db.prepare(
-      `INSERT OR IGNORE INTO services (name, category, description, base_price, is_active) VALUES (?, ?, ?, ?, 1)`
-    );
-    defaults.forEach(([name, category, desc, price]) => stmt.run(name, category, desc, price));
-  }
-  db.prepare(`INSERT OR IGNORE INTO settings (key, value) VALUES ('services_seeded', '1')`).run();
-}
-
 seedIfEmpty();
-seedProvidedServicesIfEmpty();
 
 module.exports = {
   db,

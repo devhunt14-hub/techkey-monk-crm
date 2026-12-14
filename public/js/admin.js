@@ -20,8 +20,10 @@
   let clientServiceFilter = "All";
   let serviceCategoryFilter = "All";
   let cache = {};
+  let loadSeq = 0;
 
   async function loadAll() {
+    const seq = ++loadSeq;
     const [dash, clients, services, employees, projects, tasks, attendance, quotations, invoices] =
       await Promise.all([
         TKM.request("/api/admin/dashboard"),
@@ -34,6 +36,7 @@
         TKM.request("/api/billing/quotations"),
         TKM.request("/api/billing/invoices")
       ]);
+    if (seq !== loadSeq) return;
     cache = {
       dash,
       clients: clients.clients,
@@ -456,11 +459,23 @@
         TKM.safeRun(async () => {
           const id = Number(btn.dataset.delSrv);
           if (!confirm("Remove this service?")) return;
-          await TKM.request(`/api/admin/services/${id}`, { method: "DELETE" });
-          cache.services = (cache.services || []).filter((s) => s.id !== id);
-          TKM.toast("Service removed.");
-          renderServices();
-          await loadAll();
+          btn.disabled = true;
+          try {
+            await TKM.request(`/api/admin/services/${id}`, { method: "DELETE" });
+            cache.services = (cache.services || []).filter((s) => s.id !== id);
+            TKM.toast("Service removed.");
+            renderServices();
+            await loadAll();
+          } catch (err) {
+            if (err && /not found/i.test(err.message)) {
+              cache.services = (cache.services || []).filter((s) => s.id !== id);
+              renderServices();
+              await loadAll();
+            }
+            throw err;
+          } finally {
+            btn.disabled = false;
+          }
         });
       })
     );
@@ -1302,35 +1317,40 @@
       </div>
     `;
 
-    document.getElementById("geofence-form").addEventListener("submit", async (e) => {
+    document.getElementById("geofence-form").addEventListener("submit", (e) => {
       e.preventDefault();
-      await TKM.request("/api/admin/settings/geofence", {
-        method: "PUT",
-        body: JSON.stringify({
-          name: document.getElementById("gf-name").value,
-          radiusMeters: Number(document.getElementById("gf-rad").value),
-          latitude: Number(document.getElementById("gf-lat").value),
-          longitude: Number(document.getElementById("gf-lng").value)
-        })
+      TKM.safeRun(async () => {
+        await TKM.request("/api/admin/settings/geofence", {
+          method: "PUT",
+          body: JSON.stringify({
+            name: document.getElementById("gf-name").value,
+            address: g.address || "",
+            radiusMeters: Number(document.getElementById("gf-rad").value),
+            latitude: Number(document.getElementById("gf-lat").value),
+            longitude: Number(document.getElementById("gf-lng").value)
+          })
+        });
+        TKM.toast("Office geofence updated.");
+        await loadAll();
       });
-      TKM.toast("Office geofence updated.");
-      await loadAll();
     });
 
-    document.getElementById("buffer-form").addEventListener("submit", async (e) => {
+    document.getElementById("buffer-form").addEventListener("submit", (e) => {
       e.preventDefault();
-      await TKM.request("/api/admin/settings/buffer", {
-        method: "PUT",
-        body: JSON.stringify({
-          shiftStartTime: document.getElementById("bf-start").value,
-          shiftEndTime: document.getElementById("bf-end").value,
-          punchInBufferMinutes: Number(document.getElementById("bf-in").value),
-          punchOutBufferMinutes: Number(document.getElementById("bf-out").value),
-          breakBufferMinutes: Number(document.getElementById("bf-break").value)
-        })
+      TKM.safeRun(async () => {
+        await TKM.request("/api/admin/settings/buffer", {
+          method: "PUT",
+          body: JSON.stringify({
+            shiftStartTime: document.getElementById("bf-start").value,
+            shiftEndTime: document.getElementById("bf-end").value,
+            punchInBufferMinutes: Number(document.getElementById("bf-in").value),
+            punchOutBufferMinutes: Number(document.getElementById("bf-out").value),
+            breakBufferMinutes: Number(document.getElementById("bf-break").value)
+          })
+        });
+        TKM.toast("Buffer timings saved.");
+        await loadAll();
       });
-      TKM.toast("Buffer timings saved.");
-      await loadAll();
     });
 
     document.getElementById("add-buffer-rule-btn").addEventListener("click", () => {

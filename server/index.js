@@ -5,7 +5,7 @@ const config = require("./config");
 const { db } = require("./db"); // Initialize & seed SQLite DB
 const { verifyToken } = require("./security");
 const { addSubscriber } = require("./events");
-const { syncWorkspaceSnapshot, restoreWorkspaceFromFirebase, getFirebaseStatus } = require("./firebase");
+const { syncWorkspaceSnapshot, ensureFreshFromFirebase, getFirebaseStatus } = require("./firebase");
 
 const authRoutes = require("./routes/auth");
 const adminRoutes = require("./routes/admin");
@@ -19,28 +19,29 @@ const app = express();
 app.use(express.json({ limit: "2mb" }));
 app.use(cookieParser());
 
-// Ensure Vercel cold starts hydrate from Firebase RTDB before handling requests
-let hydrated = !process.env.VERCEL;
-let hydratePromise = null;
+// Firebase RTDB is the primary database across all environments (local and Vercel).
+// Hydrate the ephemeral SQLite cache before handling API requests and persist mutations back to RTDB.
 app.use(async (req, res, next) => {
-  if (!hydrated) {
-    if (!hydratePromise) {
-      hydratePromise = restoreWorkspaceFromFirebase(db)
-        .catch(() => false)
-        .finally(() => {
-          hydrated = true;
-        });
+  if (
+    req.path.startsWith("/api/") &&
+    req.path !== "/api/health" &&
+    req.path !== "/api/firebase/status"
+  ) {
+    await ensureFreshFromFirebase(db).catch(() => false);
+
+    if (["POST", "PUT", "PATCH", "DELETE"].includes(req.method)) {
+      const origJson = res.json.bind(res);
+      res.json = (body) => {
+        if (res.statusCode >= 200 && res.statusCode < 400) {
+          syncWorkspaceSnapshot(db)
+            .catch(() => false)
+            .finally(() => origJson(body));
+        } else {
+          origJson(body);
+        }
+        return res;
+      };
     }
-    await hydratePromise;
-  }
-  if (process.env.VERCEL && ["POST", "PUT", "PATCH", "DELETE"].includes(req.method)) {
-    const origJson = res.json.bind(res);
-    res.json = (body) => {
-      syncWorkspaceSnapshot(db)
-        .catch(() => false)
-        .finally(() => origJson(body));
-      return res;
-    };
   }
   next();
 });
@@ -92,11 +93,12 @@ app.use((err, req, res, next) => {
 if (require.main === module) {
   app.listen(config.PORT, () => {
     console.log(`Techkey Monk Workspace running on http://localhost:${config.PORT}`);
-    syncWorkspaceSnapshot(db).then((ok) => {
-      if (ok) {
-        console.log("Firebase RTDB sync connected:", getFirebaseStatus().databaseURL);
+    ensureFreshFromFirebase(db).then(() => {
+      const status = getFirebaseStatus();
+      if (status.connected) {
+        console.log("Firebase RTDB primary connected:", status.databaseURL);
       } else {
-        console.log("Firebase RTDB sync status:", getFirebaseStatus().lastStatus, getFirebaseStatus().error || "");
+        console.log("Firebase RTDB status:", status.lastStatus, status.error || "");
       }
     });
   });

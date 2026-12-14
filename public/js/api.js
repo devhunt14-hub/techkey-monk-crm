@@ -183,10 +183,13 @@
   let pollTimer = null;
 
   function isEditingInContentForm() {
+    const modal = document.getElementById("app-modal");
+    if (modal && !modal.hidden) return true;
     const active = document.activeElement;
     const content = document.getElementById("content-area");
     if (!active || !content || !content.contains(active)) return false;
-    return ["INPUT", "TEXTAREA", "SELECT"].includes(active.tagName);
+    if (["INPUT", "TEXTAREA", "SELECT"].includes(active.tagName)) return true;
+    return active.tagName === "BUTTON" && Boolean(active.closest("form"));
   }
 
   function triggerLiveRefresh() {

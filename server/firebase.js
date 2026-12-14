@@ -41,6 +41,9 @@ let lastSyncStatus = {
   error: null
 };
 
+let lastSyncedUpdatedAt = null;
+let refreshPromise = null;
+
 function buildUrl(pathKey) {
   const clean = String(pathKey || "").replace(/^\/+/, "");
   const authToken = process.env.FIREBASE_DATABASE_SECRET || process.env.FIREBASE_AUTH_TOKEN || "";
@@ -77,20 +80,38 @@ async function writeToRtdb(pathKey, data) {
 async function readFromRtdb(pathKey) {
   try {
     const res = await fetch(buildUrl(pathKey));
+    const text = await res.text();
+    lastSyncStatus = {
+      connected: res.ok,
+      lastAttemptAt: new Date().toISOString(),
+      lastStatus: res.status,
+      error: res.ok ? null : text
+    };
     if (!res.ok) return null;
-    return await res.json();
-  } catch {
+    return text ? JSON.parse(text) : null;
+  } catch (err) {
+    lastSyncStatus = {
+      connected: false,
+      lastAttemptAt: new Date().toISOString(),
+      lastStatus: 0,
+      error: err.message
+    };
     return null;
   }
 }
 
 async function syncWorkspaceSnapshot(db) {
   try {
-    const fullBackup = { updatedAt: new Date().toISOString() };
+    const updatedAt = new Date().toISOString();
+    const fullBackup = { updatedAt };
     for (const table of TABLES) {
       fullBackup[table] = db.prepare(`SELECT * FROM ${table}`).all();
     }
-    return await writeToRtdb("full_backup", fullBackup);
+    const ok = await writeToRtdb("full_backup", fullBackup);
+    if (ok) {
+      lastSyncedUpdatedAt = updatedAt;
+    }
+    return ok;
   } catch (err) {
     lastSyncStatus.error = err.message;
     return false;
@@ -104,10 +125,12 @@ async function restoreWorkspaceFromFirebase(db) {
   }
 
   db.exec("PRAGMA foreign_keys = OFF;");
+  db.exec("BEGIN IMMEDIATE;");
   try {
     for (const table of TABLES) {
-      const rows = backup[table];
-      if (!Array.isArray(rows)) continue;
+      // Firebase RTDB strips empty arrays ([]) from JSON, so a missing table
+      // key in a valid backup means 0 rows and must still clear local seed data.
+      const rows = Array.isArray(backup[table]) ? backup[table] : [];
       db.exec(`DELETE FROM ${table};`);
       if (rows.length === 0) continue;
 
@@ -120,6 +143,8 @@ async function restoreWorkspaceFromFirebase(db) {
         stmt.run(...cols.map((c) => row[c] === undefined ? null : row[c]));
       }
     }
+    db.exec("COMMIT;");
+    lastSyncedUpdatedAt = typeof backup.updatedAt === "string" ? backup.updatedAt : new Date().toISOString();
     lastSyncStatus = {
       connected: true,
       lastAttemptAt: new Date().toISOString(),
@@ -127,9 +152,38 @@ async function restoreWorkspaceFromFirebase(db) {
       error: null
     };
     return true;
+  } catch (err) {
+    db.exec("ROLLBACK;");
+    throw err;
   } finally {
     db.exec("PRAGMA foreign_keys = ON;");
   }
+}
+
+async function ensureFreshFromFirebase(db) {
+  if (refreshPromise) return refreshPromise;
+  refreshPromise = (async () => {
+    try {
+      const remoteUpdatedAt = await readFromRtdb("full_backup/updatedAt");
+      if (typeof remoteUpdatedAt === "string" && remoteUpdatedAt !== lastSyncedUpdatedAt) {
+        return await restoreWorkspaceFromFirebase(db);
+      }
+      if (!lastSyncedUpdatedAt && remoteUpdatedAt === null && lastSyncStatus.connected) {
+        const restored = await restoreWorkspaceFromFirebase(db);
+        if (!restored) {
+          // Firebase RTDB is reachable and empty: seed initial workspace to Firebase once
+          await syncWorkspaceSnapshot(db);
+        }
+        return restored;
+      }
+      return false;
+    } catch {
+      return false;
+    } finally {
+      refreshPromise = null;
+    }
+  })();
+  return refreshPromise;
 }
 
 function getFirebaseStatus() {
@@ -145,5 +199,6 @@ module.exports = {
   writeToRtdb,
   syncWorkspaceSnapshot,
   restoreWorkspaceFromFirebase,
+  ensureFreshFromFirebase,
   getFirebaseStatus
 };
