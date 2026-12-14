@@ -31,6 +31,11 @@ const UNIQUE_FIELDS = {
 
 const tables = Object.fromEntries(TABLE_NAMES.map((t) => [t, []]));
 const nextIds = Object.fromEntries(TABLE_NAMES.map((t) => [t, 1]));
+const dirtyTables = new Set();
+
+function markDirty(table) {
+  if (table) dirtyTables.add(table);
+}
 
 function nowSql() {
   return new Date().toISOString().replace("T", " ").slice(0, 19);
@@ -148,6 +153,7 @@ const db = {
       ...data
     };
     tables[table].push(row);
+    markDirty(table);
     return { lastInsertRowid: id, row: cloneRow(row) };
   },
 
@@ -158,6 +164,7 @@ const db = {
     const nextRow = { ...tables[table][idx], ...patch };
     checkUnique(table, nextRow, numId);
     tables[table][idx] = nextRow;
+    markDirty(table);
     return { changes: 1, row: cloneRow(nextRow) };
   },
 
@@ -169,6 +176,7 @@ const db = {
       const patch = typeof patchOrFn === "function" ? patchOrFn(row) : patchOrFn;
       return { ...row, ...patch };
     });
+    if (changes > 0) markDirty(table);
     return { changes };
   },
 
@@ -178,12 +186,16 @@ const db = {
     if (idx === -1) return { changes: 0 };
 
     tables[table].splice(idx, 1);
+    markDirty(table);
 
     const rules = CASCADE_RULES[table];
     if (rules) {
       for (const ref of rules.setNull) {
         for (const row of tables[ref.table]) {
-          if (row[ref.field] === numId) row[ref.field] = null;
+          if (row[ref.field] === numId) {
+            row[ref.field] = null;
+            markDirty(ref.table);
+          }
         }
       }
       for (const ref of rules.cascade) {
@@ -211,6 +223,21 @@ const db = {
     } else {
       tables.settings.push({ key, value: strVal });
     }
+    markDirty("settings");
+  },
+
+  consumeDirtyTables() {
+    const list = Array.from(dirtyTables);
+    dirtyTables.clear();
+    return list;
+  },
+
+  clearDirtyTables() {
+    dirtyTables.clear();
+  },
+
+  seedIfEmpty() {
+    seedIfEmpty();
   },
 
   exportTables() {
@@ -223,11 +250,11 @@ const db = {
 
   replaceAllTables(backup, tableList = TABLE_NAMES) {
     for (const t of tableList) {
-      // Firebase RTDB strips empty arrays from JSON, so missing keys mean 0 rows.
       const rows = Array.isArray(backup[t]) ? backup[t] : [];
       tables[t] = rows.map(cloneRow);
       recomputeNextId(t);
     }
+    dirtyTables.clear();
   }
 };
 

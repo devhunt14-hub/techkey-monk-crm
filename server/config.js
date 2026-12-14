@@ -27,6 +27,9 @@ module.exports = {
   IS_VERCEL,
   PUBLIC_DIR: path.join(ROOT_DIR, "public"),
 
+  TURSO_DATABASE_URL: process.env.TURSO_DATABASE_URL || "",
+  TURSO_AUTH_TOKEN: process.env.TURSO_AUTH_TOKEN || "",
+
   // Secrets (derive deterministic dev fallback only when env vars are unset)
   SESSION_SECRET:
     process.env.TKM_SESSION_SECRET ||

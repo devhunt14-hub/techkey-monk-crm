@@ -250,6 +250,7 @@ router.get("/employees", (req, res) => {
         aadhaar: decryptField(e.aadhaar_enc),
         pan: decryptField(e.pan_enc),
         salary: decryptField(e.salary_enc),
+        emergency_contact: e.emergency_contact || "",
         social_links: JSON.parse(e.social_links || "{}")
       };
     })
@@ -260,6 +261,7 @@ router.get("/employees", (req, res) => {
 
 router.post("/employees", (req, res) => {
   const {
+    empId: rawEmpId,
     fullName,
     phone,
     email,
@@ -269,14 +271,16 @@ router.post("/employees", (req, res) => {
     pan,
     salary,
     bloodGroup,
+    emergencyContact,
     socialLinks,
     joiningDate,
     designation,
     department
   } = req.body || {};
 
-  if (!fullName || !phone || !email || !username || !password || !designation || !department) {
-    return res.status(400).json({ error: "Required employee fields are missing." });
+  const empId = String(rawEmpId || "").trim();
+  if (!empId || !fullName || !phone || !email || !username || !password || !designation || !department) {
+    return res.status(400).json({ error: "Employee ID and all required employee fields must be filled." });
   }
 
   let createdUserId = null;
@@ -291,7 +295,6 @@ router.post("/employees", (req, res) => {
     });
     createdUserId = userRes.lastInsertRowid;
 
-    const empId = nextCode("TKM-EMP", "employees");
     const eRes = db.insert("employees", {
       user_id: createdUserId,
       emp_id: empId,
@@ -302,6 +305,7 @@ router.post("/employees", (req, res) => {
       pan_enc: encryptField(pan || ""),
       salary_enc: encryptField(salary || "0"),
       blood_group: (bloodGroup || "").trim(),
+      emergency_contact: String(emergencyContact || "").trim(),
       social_links: JSON.stringify(socialLinks || {}),
       photo_url: "",
       joining_date: joiningDate || new Date().toISOString().slice(0, 10),
@@ -314,7 +318,9 @@ router.post("/employees", (req, res) => {
     res.status(201).json({ ok: true, id: eRes.lastInsertRowid, empId });
   } catch (err) {
     if (createdUserId) db.removeById("users", createdUserId);
-    res.status(400).json({ error: err.message.includes("UNIQUE") ? "Username or email already exists." : err.message });
+    res.status(400).json({
+      error: err.message.includes("UNIQUE") ? "Employee ID, username, or email already exists." : err.message
+    });
   }
 });
 
@@ -323,6 +329,7 @@ router.put("/employees/:id", (req, res) => {
   if (!emp) return res.status(404).json({ error: "Employee not found." });
 
   const {
+    empId: rawEmpId,
     fullName,
     phone,
     email,
@@ -330,22 +337,21 @@ router.put("/employees/:id", (req, res) => {
     pan,
     salary,
     bloodGroup,
+    emergencyContact,
     socialLinks,
     joiningDate,
     designation,
     department
   } = req.body || {};
 
-  if (!fullName || !phone || !email || !designation || !department) {
-    return res.status(400).json({ error: "Required employee fields are missing." });
+  const nextEmpId = rawEmpId !== undefined ? String(rawEmpId).trim() : emp.emp_id;
+  if (!nextEmpId || !fullName || !phone || !email || !designation || !department) {
+    return res.status(400).json({ error: "Employee ID and all required employee fields must be filled." });
   }
 
   try {
-    db.updateById("users", emp.user_id, {
-      full_name: fullName.trim(),
-      email: email.trim().toLowerCase()
-    });
     db.updateById("employees", emp.id, {
+      emp_id: nextEmpId,
       full_name: fullName.trim(),
       phone: phone.trim(),
       email: email.trim().toLowerCase(),
@@ -353,17 +359,25 @@ router.put("/employees/:id", (req, res) => {
       pan_enc: pan !== undefined ? encryptField(pan) : emp.pan_enc,
       salary_enc: salary !== undefined ? encryptField(salary) : emp.salary_enc,
       blood_group: (bloodGroup ?? emp.blood_group).trim(),
+      emergency_contact:
+        emergencyContact !== undefined ? String(emergencyContact).trim() : (emp.emergency_contact || ""),
       social_links: JSON.stringify(socialLinks || JSON.parse(emp.social_links || "{}")),
       joining_date: joiningDate || emp.joining_date,
       designation: designation.trim(),
       department: department.trim()
     });
+    db.updateById("users", emp.user_id, {
+      full_name: fullName.trim(),
+      email: email.trim().toLowerCase()
+    });
 
-    recordAudit(req.user, "EMPLOYEE_UPDATED", "employee", emp.id, `${fullName} (${emp.emp_id})`);
+    recordAudit(req.user, "EMPLOYEE_UPDATED", "employee", emp.id, `${fullName} (${nextEmpId})`);
     broadcastEvent("employee_updated", { employeeId: emp.id });
     res.json({ ok: true });
   } catch (err) {
-    res.status(400).json({ error: err.message });
+    res.status(400).json({
+      error: err.message.includes("UNIQUE") ? "Employee ID or email already exists." : err.message
+    });
   }
 });
 

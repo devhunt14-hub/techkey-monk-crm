@@ -77,6 +77,7 @@ router.get("/dashboard", (req, res) => {
     pan_masked: maskValue(decryptField(emp.pan_enc), 4),
     salary: decryptField(emp.salary_enc),
     blood_group: emp.blood_group,
+    emergency_contact: emp.emergency_contact || "",
     social_links: JSON.parse(emp.social_links || "{}"),
     photo_url: emp.photo_url,
     joining_date: emp.joining_date,

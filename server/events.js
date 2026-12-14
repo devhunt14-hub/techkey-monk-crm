@@ -1,5 +1,4 @@
-// Real-time Server-Sent Events (SSE) hub + Firebase RTDB mirror for live updates across Admin, Employee, and Client portals
-const { syncWorkspaceSnapshot } = require("./firebase");
+// Real-time Server-Sent Events (SSE) hub for live updates across Admin, Employee, and Client portals
 const subscribers = new Set();
 
 function addSubscriber(res, user) {
@@ -37,14 +36,6 @@ function broadcastEvent(eventType, payload = {}, targetFilter = null) {
     } catch {
       subscribers.delete(sub);
     }
-  }
-
-  // Mirror latest workspace snapshot to Firebase Realtime Database asynchronously
-  try {
-    const { db } = require("./db");
-    syncWorkspaceSnapshot(db).catch(() => {});
-  } catch {
-    // Ignore if db is still initializing
   }
 }
 

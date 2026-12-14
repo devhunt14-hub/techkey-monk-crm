@@ -503,7 +503,7 @@
                   <tr>
                     <td><span class="badge badge-dark">${TKM.esc(e.emp_id)}</span></td>
                     <td><strong>${TKM.esc(e.full_name)}</strong><div style="font-size:0.78rem;color:var(--color-text-muted);">${TKM.esc(e.designation)} &bull; ${TKM.esc(e.department)}</div></td>
-                    <td>${TKM.esc(e.phone)}<div style="font-size:0.78rem;">${TKM.esc(e.email)}</div></td>
+                    <td>${TKM.esc(e.phone)}<div style="font-size:0.78rem;">${TKM.esc(e.email)}</div><div style="font-size:0.74rem;color:var(--color-text-muted);">Emergency: ${TKM.esc(e.emergency_contact || "—")}</div></td>
                     <td>${TKM.renderSocialIcons(e.social_links)}</td>
                     <td style="font-size:0.76rem;">Aadhaar: ${TKM.esc(e.aadhaar || "—")}<br>PAN: ${TKM.esc(e.pan || "—")} | Blood: ${TKM.esc(e.blood_group || "—")}</td>
                     <td><strong>${TKM.formatINR(e.salary)}</strong></td>
@@ -538,6 +538,7 @@
           `Edit Employee — ${e.emp_id}`,
           `
           <form id="edit-emp-form" class="form-grid">
+            <div class="form-group"><label>Employee ID</label><input id="ee-empid" value="${TKM.esc(e.emp_id)}" required></div>
             <div class="form-group"><label>Full Name</label><input id="ee-name" value="${TKM.esc(e.full_name)}" required></div>
             <div class="form-group"><label>Phone</label><input id="ee-phone" value="${TKM.esc(e.phone)}" required></div>
             <div class="form-group"><label>Email</label><input type="email" id="ee-email" value="${TKM.esc(e.email)}" required></div>
@@ -555,6 +556,7 @@
             <div class="form-group"><label>PAN Number (Encrypted)</label><input id="ee-pan" value="${TKM.esc(e.pan || "")}"></div>
             <div class="form-group"><label>Monthly Salary (INR)</label><input type="number" id="ee-salary" value="${TKM.esc(e.salary || 0)}"></div>
             <div class="form-group"><label>Blood Group</label><input id="ee-blood" value="${TKM.esc(e.blood_group || "")}"></div>
+            <div class="form-group"><label>Emergency Contact</label><input id="ee-emergency" value="${TKM.esc(e.emergency_contact || "")}" placeholder="e.g. Name - Phone"></div>
             <div class="form-group"><label>LinkedIn URL</label><input type="url" id="ee-linkedin" value="${TKM.esc(sl.linkedin || "")}"></div>
             <div class="form-group"><label>Instagram URL</label><input type="url" id="ee-instagram" value="${TKM.esc(sl.instagram || "")}"></div>
             <div class="form-group"><label>Facebook URL</label><input type="url" id="ee-facebook" value="${TKM.esc(sl.facebook || "")}"></div>
@@ -577,6 +579,7 @@
             await TKM.request(`/api/admin/employees/${empId}`, {
               method: "PUT",
               body: JSON.stringify({
+                empId: document.getElementById("ee-empid").value.trim(),
                 fullName: document.getElementById("ee-name").value,
                 phone: document.getElementById("ee-phone").value,
                 email: document.getElementById("ee-email").value,
@@ -587,6 +590,7 @@
                 pan: document.getElementById("ee-pan").value,
                 salary: document.getElementById("ee-salary").value,
                 bloodGroup: document.getElementById("ee-blood").value,
+                emergencyContact: document.getElementById("ee-emergency").value.trim(),
                 socialLinks: {
                   linkedin: document.getElementById("ee-linkedin").value.trim(),
                   instagram: document.getElementById("ee-instagram").value.trim(),
@@ -621,6 +625,7 @@
         "Create Employee Account",
         `
         <form id="new-emp-form" class="form-grid">
+          <div class="form-group"><label>Employee ID</label><input id="ne-empid" placeholder="e.g. TKM-EMP-0001" required></div>
           <div class="form-group"><label>Full Name</label><input id="ne-name" required></div>
           <div class="form-group"><label>Phone</label><input id="ne-phone" required></div>
           <div class="form-group"><label>Email</label><input type="email" id="ne-email" required></div>
@@ -634,6 +639,7 @@
           <div class="form-group"><label>PAN Number (Encrypted)</label><input id="ne-pan"></div>
           <div class="form-group"><label>Monthly Salary (INR)</label><input type="number" id="ne-salary" min="0" required></div>
           <div class="form-group"><label>Blood Group</label><input id="ne-blood"></div>
+          <div class="form-group"><label>Emergency Contact</label><input id="ne-emergency" placeholder="e.g. Name - Phone"></div>
           <div class="form-group"><label>LinkedIn URL</label><input type="url" id="ne-linkedin" placeholder="https://linkedin.com/in/..."></div>
           <div class="form-group"><label>Instagram URL</label><input type="url" id="ne-instagram" placeholder="https://instagram.com/..."></div>
           <div class="form-group"><label>Facebook URL</label><input type="url" id="ne-facebook" placeholder="https://facebook.com/..."></div>
@@ -657,6 +663,7 @@
           const res = await TKM.request("/api/admin/employees", {
             method: "POST",
             body: JSON.stringify({
+              empId: document.getElementById("ne-empid").value.trim(),
               fullName: document.getElementById("ne-name").value,
               phone: document.getElementById("ne-phone").value,
               email: document.getElementById("ne-email").value,
@@ -667,6 +674,7 @@
               pan: document.getElementById("ne-pan").value,
               salary: document.getElementById("ne-salary").value,
               bloodGroup: document.getElementById("ne-blood").value,
+              emergencyContact: document.getElementById("ne-emergency").value.trim(),
               socialLinks: {
                 linkedin: document.getElementById("ne-linkedin").value.trim(),
                 instagram: document.getElementById("ne-instagram").value.trim(),

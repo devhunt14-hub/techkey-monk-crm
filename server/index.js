@@ -2,10 +2,10 @@ const path = require("node:path");
 const express = require("express");
 const cookieParser = require("cookie-parser");
 const config = require("./config");
-const { db } = require("./db"); // Initialize & seed SQLite DB
+const { db } = require("./db");
 const { verifyToken } = require("./security");
 const { addSubscriber } = require("./events");
-const { syncWorkspaceSnapshot, ensureFreshFromFirebase, getFirebaseStatus } = require("./firebase");
+const { ensureFreshFromTurso, syncDirtyToTurso, getTursoStatus } = require("./turso");
 
 const authRoutes = require("./routes/auth");
 const adminRoutes = require("./routes/admin");
@@ -19,24 +19,32 @@ const app = express();
 app.use(express.json({ limit: "2mb" }));
 app.use(cookieParser());
 
-// Firebase RTDB is the primary database across all environments (local and Vercel).
-// Hydrate the ephemeral SQLite cache before handling API requests and persist mutations back to RTDB.
+// Turso (libSQL) is the primary database across all environments (local and Vercel).
+// Hydrate before API requests and atomically persist dirty tables after mutations.
 app.use(async (req, res, next) => {
   if (
     req.path.startsWith("/api/") &&
     req.path !== "/api/health" &&
-    req.path !== "/api/firebase/status"
+    req.path !== "/api/turso/status"
   ) {
-    await ensureFreshFromFirebase(db).catch(() => false);
+    try {
+      await ensureFreshFromTurso(db);
+    } catch (err) {
+      return res.status(503).json({ error: `Turso database connection failed: ${err.message}` });
+    }
 
     if (["POST", "PUT", "PATCH", "DELETE"].includes(req.method)) {
       const origJson = res.json.bind(res);
       res.json = (body) => {
         if (res.statusCode >= 200 && res.statusCode < 400) {
-          syncWorkspaceSnapshot(db)
-            .catch(() => false)
-            .finally(() => origJson(body));
+          syncDirtyToTurso(db)
+            .then(() => origJson(body))
+            .catch((err) => {
+              res.status(503);
+              return origJson({ error: `Turso database save failed: ${err.message}` });
+            });
         } else {
+          db.clearDirtyTables();
           origJson(body);
         }
         return res;
@@ -46,13 +54,13 @@ app.use(async (req, res, next) => {
   next();
 });
 
-// Health & Firebase RTDB sync status
+// Health & Turso status
 app.get("/api/health", (req, res) => {
-  res.json({ status: "ok", service: "Techkey Monk Workspace", firebase: getFirebaseStatus() });
+  res.json({ status: "ok", service: "Techkey Monk Workspace", database: getTursoStatus() });
 });
 
-app.get("/api/firebase/status", (req, res) => {
-  res.json(getFirebaseStatus());
+app.get("/api/turso/status", (req, res) => {
+  res.json(getTursoStatus());
 });
 
 // Real-time SSE stream
@@ -93,14 +101,14 @@ app.use((err, req, res, next) => {
 if (require.main === module) {
   app.listen(config.PORT, () => {
     console.log(`Techkey Monk Workspace running on http://localhost:${config.PORT}`);
-    ensureFreshFromFirebase(db).then(() => {
-      const status = getFirebaseStatus();
-      if (status.connected) {
-        console.log("Firebase RTDB primary connected:", status.databaseURL);
-      } else {
-        console.log("Firebase RTDB status:", status.lastStatus, status.error || "");
-      }
-    });
+    ensureFreshFromTurso(db)
+      .then(() => {
+        const status = getTursoStatus();
+        console.log("Turso libSQL primary connected:", status.databaseUrl);
+      })
+      .catch((err) => {
+        console.error("Turso connection error:", err.message);
+      });
   });
 }
 

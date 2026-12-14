@@ -1,0 +1,411 @@
+/**
+ * Turso (libSQL) Primary Database Layer for Techkey Monk
+ */
+
+const { createClient } = require("@libsql/client");
+const config = require("./config");
+
+const TABLES = [
+  "settings",
+  "users",
+  "employees",
+  "clients",
+  "services",
+  "projects",
+  "completion_logs",
+  "tasks",
+  "task_history",
+  "attendance",
+  "attendance_incidents",
+  "buffer_rules",
+  "quotations",
+  "invoices",
+  "notifications",
+  "audit_logs"
+];
+
+let client = null;
+let schemaInitialized = false;
+let initPromise = null;
+let refreshPromise = null;
+let localRevision = null;
+
+let lastTursoStatus = {
+  connected: false,
+  lastAttemptAt: null,
+  error: null
+};
+
+function getClient() {
+  if (!client) {
+    if (!config.TURSO_DATABASE_URL) {
+      throw new Error("TURSO_DATABASE_URL is not configured.");
+    }
+    client = createClient({
+      url: config.TURSO_DATABASE_URL,
+      authToken: config.TURSO_AUTH_TOKEN || undefined
+    });
+  }
+  return client;
+}
+
+const SCHEMA_STATEMENTS = [
+  `CREATE TABLE IF NOT EXISTS settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT NOT NULL UNIQUE,
+    email TEXT NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
+    role TEXT NOT NULL CHECK(role IN ('ADMIN', 'EMPLOYEE', 'CLIENT')),
+    full_name TEXT NOT NULL,
+    is_active INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`,
+  `CREATE TABLE IF NOT EXISTS employees (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+    emp_id TEXT NOT NULL UNIQUE,
+    full_name TEXT NOT NULL,
+    phone TEXT NOT NULL,
+    email TEXT NOT NULL,
+    aadhaar_enc TEXT DEFAULT '',
+    pan_enc TEXT DEFAULT '',
+    salary_enc TEXT DEFAULT '',
+    blood_group TEXT DEFAULT '',
+    emergency_contact TEXT DEFAULT '',
+    social_links TEXT DEFAULT '{}',
+    photo_url TEXT DEFAULT '',
+    joining_date TEXT NOT NULL,
+    designation TEXT NOT NULL,
+    department TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`,
+  `CREATE TABLE IF NOT EXISTS clients (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+    client_code TEXT NOT NULL UNIQUE,
+    client_name TEXT NOT NULL,
+    company_name TEXT NOT NULL,
+    phone TEXT NOT NULL,
+    email TEXT NOT NULL,
+    address TEXT DEFAULT '',
+    services TEXT DEFAULT '',
+    assigned_employee_id INTEGER REFERENCES employees(id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`,
+  `CREATE TABLE IF NOT EXISTS services (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL UNIQUE,
+    category TEXT DEFAULT 'General',
+    description TEXT DEFAULT '',
+    base_price REAL NOT NULL DEFAULT 0,
+    is_active INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`,
+  `CREATE TABLE IF NOT EXISTS projects (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    client_id INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+    assigned_employee_id INTEGER REFERENCES employees(id) ON DELETE SET NULL,
+    project_name TEXT NOT NULL,
+    category TEXT NOT NULL DEFAULT 'Web Development',
+    description TEXT DEFAULT '',
+    live_link TEXT DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'Not Started'
+      CHECK(status IN ('Not Started', 'Assigned', 'In Progress', 'Under Review', 'Client Review', 'Completed', 'On Hold')),
+    progress_percent INTEGER NOT NULL DEFAULT 0,
+    start_date TEXT NOT NULL,
+    expected_completion_date TEXT NOT NULL,
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`,
+  `CREATE TABLE IF NOT EXISTS completion_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    employee_id INTEGER REFERENCES employees(id) ON DELETE SET NULL,
+    work_completed TEXT NOT NULL,
+    work_description TEXT NOT NULL,
+    project_link TEXT DEFAULT '',
+    completion_date TEXT NOT NULL,
+    status TEXT NOT NULL
+      CHECK(status IN ('Not Started', 'Assigned', 'In Progress', 'Under Review', 'Client Review', 'Completed', 'On Hold')),
+    additional_notes TEXT DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`,
+  `CREATE TABLE IF NOT EXISTS tasks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    assigned_to_employee_id INTEGER REFERENCES employees(id) ON DELETE SET NULL,
+    assigned_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    title TEXT NOT NULL,
+    description TEXT DEFAULT '',
+    priority TEXT NOT NULL DEFAULT 'Medium' CHECK(priority IN ('Low', 'Medium', 'High', 'Urgent')),
+    status TEXT NOT NULL DEFAULT 'Pending'
+      CHECK(status IN ('Pending', 'Accepted', 'Rejected', 'In Progress', 'Completed', 'Cancelled')),
+    progress_percent INTEGER NOT NULL DEFAULT 0,
+    submission_link TEXT DEFAULT '',
+    completion_notes TEXT DEFAULT '',
+    due_date TEXT DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`,
+  `CREATE TABLE IF NOT EXISTS task_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    action TEXT NOT NULL,
+    from_employee_id INTEGER REFERENCES employees(id) ON DELETE SET NULL,
+    to_employee_id INTEGER REFERENCES employees(id) ON DELETE SET NULL,
+    performed_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    note TEXT DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`,
+  `CREATE TABLE IF NOT EXISTS attendance (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    employee_id INTEGER NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+    work_date TEXT NOT NULL,
+    punch_in_at TEXT NOT NULL,
+    punch_out_at TEXT DEFAULT '',
+    punch_in_lat REAL NOT NULL,
+    punch_in_lng REAL NOT NULL,
+    punch_out_lat REAL,
+    punch_out_lng REAL,
+    distance_meters REAL NOT NULL,
+    total_minutes INTEGER NOT NULL DEFAULT 0,
+    punch_in_geo_enc TEXT DEFAULT '',
+    last_heartbeat_at TEXT DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'Active' CHECK(status IN ('Active', 'Completed'))
+  )`,
+  `CREATE TABLE IF NOT EXISTS attendance_incidents (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    employee_id INTEGER NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+    attendance_id INTEGER REFERENCES attendance(id) ON DELETE SET NULL,
+    incident_type TEXT NOT NULL,
+    detected_at TEXT NOT NULL,
+    resumed_at TEXT DEFAULT '',
+    employee_reason TEXT DEFAULT '',
+    inactive_minutes INTEGER NOT NULL DEFAULT 0,
+    geo_enc TEXT DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'LOCKED' CHECK(status IN ('LOCKED', 'RESOLVED', 'LOGGED'))
+  )`,
+  `CREATE TABLE IF NOT EXISTS buffer_rules (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    rule_name TEXT NOT NULL,
+    buffer_type TEXT NOT NULL DEFAULT 'Punch-In Late',
+    buffer_minutes INTEGER NOT NULL DEFAULT 15,
+    deduction_type TEXT NOT NULL DEFAULT 'FIXED' CHECK(deduction_type IN ('FIXED', 'PERCENT')),
+    deduction_amount REAL NOT NULL DEFAULT 0,
+    is_active INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`,
+  `CREATE TABLE IF NOT EXISTS quotations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    quotation_number TEXT NOT NULL UNIQUE,
+    client_id INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+    created_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    quotation_date TEXT NOT NULL,
+    validity_date TEXT NOT NULL,
+    items_json TEXT NOT NULL,
+    subtotal REAL NOT NULL,
+    tax_rate REAL NOT NULL DEFAULT 18,
+    tax_amount REAL NOT NULL,
+    discount REAL NOT NULL DEFAULT 0,
+    grand_total REAL NOT NULL,
+    terms TEXT DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'Draft'
+      CHECK(status IN ('Draft', 'Sent', 'Viewed', 'Accepted', 'Rejected', 'Expired')),
+    admin_verified INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`,
+  `CREATE TABLE IF NOT EXISTS invoices (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    invoice_number TEXT NOT NULL UNIQUE,
+    quotation_id INTEGER REFERENCES quotations(id) ON DELETE SET NULL,
+    client_id INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+    invoice_type TEXT NOT NULL CHECK(invoice_type IN ('PROFORMA', 'FINAL')),
+    invoice_date TEXT NOT NULL,
+    due_date TEXT NOT NULL,
+    items_json TEXT NOT NULL,
+    subtotal REAL NOT NULL,
+    tax_rate REAL NOT NULL DEFAULT 18,
+    tax_amount REAL NOT NULL,
+    discount REAL NOT NULL DEFAULT 0,
+    grand_total REAL NOT NULL,
+    paid_amount REAL NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'Pending Payment'
+      CHECK(status IN ('Draft', 'Pending Payment', 'Partially Paid', 'Paid', 'Overdue', 'Cancelled')),
+    notes TEXT DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`,
+  `CREATE TABLE IF NOT EXISTS notifications (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    recipient_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    message TEXT NOT NULL,
+    category TEXT NOT NULL DEFAULT 'general',
+    is_read INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`,
+  `CREATE TABLE IF NOT EXISTS audit_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    actor_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    actor_name TEXT NOT NULL,
+    actor_role TEXT NOT NULL,
+    action TEXT NOT NULL,
+    entity_type TEXT NOT NULL,
+    entity_id TEXT DEFAULT '',
+    details TEXT DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`
+];
+
+async function ensureSchema() {
+  if (schemaInitialized) return;
+  if (initPromise) return initPromise;
+  initPromise = (async () => {
+    const c = getClient();
+    await c.batch(SCHEMA_STATEMENTS, "write");
+    const empCols = await c.execute("PRAGMA table_info(employees)");
+    const colNames = empCols.rows.map((r) => r.name);
+    if (!colNames.includes("emergency_contact")) {
+      await c.execute("ALTER TABLE employees ADD COLUMN emergency_contact TEXT DEFAULT ''");
+    }
+    schemaInitialized = true;
+  })().finally(() => {
+    initPromise = null;
+  });
+  return initPromise;
+}
+
+function normalizeRows(rows) {
+  return rows.map((r) => ({ ...r }));
+}
+
+async function hydrateFromTurso(db) {
+  await ensureSchema();
+  const c = getClient();
+  const results = await c.batch(
+    TABLES.map((t) => `SELECT * FROM ${t}`),
+    "read"
+  );
+  const snapshot = {};
+  TABLES.forEach((t, idx) => {
+    snapshot[t] = normalizeRows(results[idx].rows);
+  });
+
+  if (snapshot.users.length === 0) {
+    // Empty Turso DB: seed initial admin user & office geofence, then persist
+    db.seedIfEmpty();
+    await syncTablesToTurso(db, TABLES);
+  } else {
+    db.replaceAllTables(snapshot, TABLES);
+    const revRow = snapshot.settings.find((s) => s.key === "workspace_rev");
+    localRevision = revRow ? revRow.value : "init";
+  }
+
+  lastTursoStatus = {
+    connected: true,
+    lastAttemptAt: new Date().toISOString(),
+    error: null
+  };
+  return true;
+}
+
+async function syncTablesToTurso(db, tableNames) {
+  await ensureSchema();
+  const c = getClient();
+  const dirty = new Set(tableNames && tableNames.length > 0 ? tableNames : TABLES);
+  dirty.add("settings");
+
+  const nextRev = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  db.setSetting("workspace_rev", nextRev);
+
+  const exported = db.exportTables();
+  const stmts = ["PRAGMA foreign_keys = OFF"];
+
+  for (const table of dirty) {
+    stmts.push(`DELETE FROM ${table}`);
+    const rows = exported[table] || [];
+    for (const row of rows) {
+      const cols = Object.keys(row);
+      const placeholders = cols.map(() => "?").join(", ");
+      stmts.push({
+        sql: `INSERT INTO ${table} (${cols.join(", ")}) VALUES (${placeholders})`,
+        args: cols.map((col) => (row[col] === undefined ? null : row[col]))
+      });
+    }
+  }
+
+  stmts.push("PRAGMA foreign_keys = ON");
+  await c.batch(stmts, "write");
+
+  localRevision = nextRev;
+  db.clearDirtyTables();
+  lastTursoStatus = {
+    connected: true,
+    lastAttemptAt: new Date().toISOString(),
+    error: null
+  };
+  return true;
+}
+
+async function syncDirtyToTurso(db) {
+  const dirty = db.consumeDirtyTables();
+  if (dirty.length === 0) return true;
+  return syncTablesToTurso(db, dirty);
+}
+
+async function ensureFreshFromTurso(db) {
+  if (refreshPromise) return refreshPromise;
+  refreshPromise = (async () => {
+    try {
+      await ensureSchema();
+      if (!localRevision) {
+        return await hydrateFromTurso(db);
+      }
+      const c = getClient();
+      const res = await c.execute({
+        sql: "SELECT value FROM settings WHERE key = ?",
+        args: ["workspace_rev"]
+      });
+      const remoteRev = res.rows[0] ? String(res.rows[0].value) : null;
+      if (!remoteRev || remoteRev !== localRevision) {
+        return await hydrateFromTurso(db);
+      }
+      lastTursoStatus = {
+        connected: true,
+        lastAttemptAt: new Date().toISOString(),
+        error: null
+      };
+      return false;
+    } catch (err) {
+      lastTursoStatus = {
+        connected: false,
+        lastAttemptAt: new Date().toISOString(),
+        error: err.message
+      };
+      throw err;
+    } finally {
+      refreshPromise = null;
+    }
+  })();
+  return refreshPromise;
+}
+
+function getTursoStatus() {
+  return {
+    provider: "Turso (libSQL)",
+    databaseUrl: config.TURSO_DATABASE_URL ? config.TURSO_DATABASE_URL.replace(/\/\/.*@/, "//***@") : "",
+    ...lastTursoStatus
+  };
+}
+
+module.exports = {
+  TABLES,
+  ensureFreshFromTurso,
+  syncDirtyToTurso,
+  hydrateFromTurso,
+  getTursoStatus
+};
