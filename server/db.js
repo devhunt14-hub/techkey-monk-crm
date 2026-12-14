@@ -309,10 +309,43 @@ function getBufferSettings() {
   }
 }
 
-function nextCode(prefix, table) {
-  const count = (tables[table] || []).length;
-  const num = count + 1;
-  return `${prefix}-${String(num).padStart(4, "0")}`;
+function nextCode(prefix, table, column) {
+  const rows = tables[table] || [];
+  const codeField =
+    column ||
+    (table === "clients"
+      ? "client_code"
+      : table === "employees"
+        ? "emp_id"
+        : table === "quotations"
+          ? "quotation_number"
+          : table === "invoices"
+            ? "invoice_number"
+            : null);
+
+  const existing = new Set();
+  let maxNum = 0;
+  const escaped = prefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const re = new RegExp(`^${escaped}-(\\d+)$`);
+
+  for (const r of rows) {
+    const val = codeField ? String(r[codeField] || "") : "";
+    if (!val) continue;
+    existing.add(val);
+    const m = val.match(re);
+    if (m) {
+      const n = Number(m[1]);
+      if (n > maxNum) maxNum = n;
+    }
+  }
+
+  let num = Math.max(maxNum, rows.length) + 1;
+  let code = `${prefix}-${String(num).padStart(4, "0")}`;
+  while (existing.has(code)) {
+    num += 1;
+    code = `${prefix}-${String(num).padStart(4, "0")}`;
+  }
+  return code;
 }
 
 function seedIfEmpty() {

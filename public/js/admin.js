@@ -502,7 +502,19 @@
                         (e) => `
                   <tr>
                     <td><span class="badge badge-dark">${TKM.esc(e.emp_id)}</span></td>
-                    <td><strong>${TKM.esc(e.full_name)}</strong><div style="font-size:0.78rem;color:var(--color-text-muted);">${TKM.esc(e.designation)} &bull; ${TKM.esc(e.department)}</div></td>
+                    <td>
+                      <div style="display:flex;align-items:center;gap:0.65rem;">
+                        ${
+                          e.photo_url
+                            ? `<img src="${TKM.esc(e.photo_url)}" alt="${TKM.esc(e.full_name)}" class="profile-avatar-lg" style="width:36px;height:36px;flex-shrink:0;">`
+                            : `<div class="profile-avatar-lg" style="width:36px;height:36px;font-size:0.78rem;flex-shrink:0;">${TKM.esc((e.full_name || "EM").slice(0, 2).toUpperCase())}</div>`
+                        }
+                        <div>
+                          <strong>${TKM.esc(e.full_name)}</strong>
+                          <div style="font-size:0.78rem;color:var(--color-text-muted);">${TKM.esc(e.designation)} &bull; ${TKM.esc(e.department)}</div>
+                        </div>
+                      </div>
+                    </td>
                     <td>${TKM.esc(e.phone)}<div style="font-size:0.78rem;">${TKM.esc(e.email)}</div><div style="font-size:0.74rem;color:var(--color-text-muted);">Emergency: ${TKM.esc(e.emergency_contact || "—")}</div></td>
                     <td>${TKM.renderSocialIcons(e.social_links)}</td>
                     <td style="font-size:0.76rem;">Aadhaar: ${TKM.esc(e.aadhaar || "—")}<br>PAN: ${TKM.esc(e.pan || "—")} | Blood: ${TKM.esc(e.blood_group || "—")}</td>
@@ -561,9 +573,23 @@
             <div class="form-group"><label>Instagram URL</label><input type="url" id="ee-instagram" value="${TKM.esc(sl.instagram || "")}"></div>
             <div class="form-group"><label>Facebook URL</label><input type="url" id="ee-facebook" value="${TKM.esc(sl.facebook || "")}"></div>
             <div class="form-group"><label>Threads URL</label><input type="url" id="ee-threads" value="${TKM.esc(sl.threads || "")}"></div>
+            <div class="form-group"><label>Profile Photo URL</label><input type="text" id="ee-photo" value="${TKM.esc(e.photo_url || "")}" placeholder="https://... or upload below"></div>
+            <div class="form-group"><label>Upload Photo</label><input type="file" id="ee-photo-file" accept="image/*" style="padding:0.45rem;"></div>
             <div class="form-group full"><button type="submit" class="btn btn-primary btn-full">Save Employee Changes</button></div>
           </form>`
         );
+
+        const eePhotoFile = document.getElementById("ee-photo-file");
+        const eePhotoInput = document.getElementById("ee-photo");
+        eePhotoFile.addEventListener("change", () => {
+          const file = eePhotoFile.files && eePhotoFile.files[0];
+          if (!file) return;
+          const reader = new FileReader();
+          reader.onload = () => {
+            eePhotoInput.value = String(reader.result || "");
+          };
+          reader.readAsDataURL(file);
+        });
 
         bindDropdownSlicer("ee-dept-slicer");
         document.getElementById("edit-emp-form").addEventListener("submit", async (ev) => {
@@ -591,6 +617,7 @@
                 salary: document.getElementById("ee-salary").value,
                 bloodGroup: document.getElementById("ee-blood").value,
                 emergencyContact: document.getElementById("ee-emergency").value.trim(),
+                photoUrl: document.getElementById("ee-photo").value.trim(),
                 socialLinks: {
                   linkedin: document.getElementById("ee-linkedin").value.trim(),
                   instagram: document.getElementById("ee-instagram").value.trim(),
@@ -644,12 +671,25 @@
           <div class="form-group"><label>Instagram URL</label><input type="url" id="ne-instagram" placeholder="https://instagram.com/..."></div>
           <div class="form-group"><label>Facebook URL</label><input type="url" id="ne-facebook" placeholder="https://facebook.com/..."></div>
           <div class="form-group"><label>Threads URL</label><input type="url" id="ne-threads" placeholder="https://threads.net/@..."></div>
+          <div class="form-group"><label>Profile Photo URL</label><input type="text" id="ne-photo" placeholder="https://... or upload below"></div>
+          <div class="form-group"><label>Upload Photo</label><input type="file" id="ne-photo-file" accept="image/*" style="padding:0.45rem;"></div>
           <div class="form-group"><label>Username</label><input id="ne-user" required></div>
           <div class="form-group"><label>Password</label><input type="password" id="ne-pass" required minlength="6"></div>
           <div class="form-group full"><button type="submit" class="btn btn-primary btn-full">Create Employee</button></div>
         </form>`
       );
       bindDropdownSlicer("ne-dept-slicer");
+      const nePhotoFile = document.getElementById("ne-photo-file");
+      const nePhotoInput = document.getElementById("ne-photo");
+      nePhotoFile.addEventListener("change", () => {
+        const file = nePhotoFile.files && nePhotoFile.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          nePhotoInput.value = String(reader.result || "");
+        };
+        reader.readAsDataURL(file);
+      });
       document.getElementById("new-emp-form").addEventListener("submit", async (e) => {
         e.preventDefault();
         const selectedDepts = Array.from(
@@ -675,6 +715,7 @@
               salary: document.getElementById("ne-salary").value,
               bloodGroup: document.getElementById("ne-blood").value,
               emergencyContact: document.getElementById("ne-emergency").value.trim(),
+              photoUrl: document.getElementById("ne-photo").value.trim(),
               socialLinks: {
                 linkedin: document.getElementById("ne-linkedin").value.trim(),
                 instagram: document.getElementById("ne-instagram").value.trim(),

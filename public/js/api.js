@@ -48,11 +48,30 @@
     }
   );
 
+  function getStoredToken() {
+    try {
+      return localStorage.getItem("tkm_token") || "";
+    } catch {
+      return "";
+    }
+  }
+
+  function setStoredToken(token) {
+    try {
+      if (token) localStorage.setItem("tkm_token", token);
+      else localStorage.removeItem("tkm_token");
+    } catch {
+      // Ignore storage errors in private mode
+    }
+  }
+
   async function request(url, options = {}) {
+    const token = getStoredToken();
     const res = await fetch(url, {
       credentials: "same-origin",
       headers: {
         "Content-Type": "application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
         ...(options.headers || {})
       },
       ...options
@@ -219,7 +238,9 @@
       pollTimer = null;
     }
     sseErrorCount = 0;
-    const sse = new EventSource("/api/events");
+    const token = getStoredToken();
+    const sseUrl = token ? `/api/events?token=${encodeURIComponent(token)}` : "/api/events";
+    const sse = new EventSource(sseUrl);
 
     sse.addEventListener("connected", () => {
       sseErrorCount = 0;
@@ -337,13 +358,14 @@
       e.preventDefault();
       errorBox.hidden = true;
       try {
-        const { user } = await request("/api/auth/login", {
+        const { user, token } = await request("/api/auth/login", {
           method: "POST",
           body: JSON.stringify({
             identifier: identifier.value,
             password: password.value
           })
         });
+        if (token) setStoredToken(token);
         window.location.replace(ROLE_HOME[user.role] || "/");
       } catch (err) {
         errorBox.textContent = err.message;
@@ -358,6 +380,7 @@
       const res = await request("/api/auth/me");
       user = res.user;
     } catch {
+      setStoredToken("");
       window.location.replace("/");
       return;
     }
@@ -388,6 +411,7 @@
 
     document.getElementById("logout-btn").addEventListener("click", async () => {
       await request("/api/auth/logout", { method: "POST" }).catch(() => {});
+      setStoredToken("");
       if (state.sse) state.sse.close();
       window.location.replace("/");
     });

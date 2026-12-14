@@ -139,7 +139,12 @@ router.post("/clients", (req, res) => {
     res.status(201).json({ ok: true, id: cRes.lastInsertRowid, clientCode });
   } catch (err) {
     if (createdUserId) db.removeById("users", createdUserId);
-    res.status(400).json({ error: err.message.includes("UNIQUE") ? "Username or email already exists." : err.message });
+    let msg = err.message;
+    if (msg.includes("users.username")) msg = "Username is already in use.";
+    else if (msg.includes("users.email")) msg = "Email is already used by another user account.";
+    else if (msg.includes("clients.client_code")) msg = "Client code already exists.";
+    else if (msg.includes("UNIQUE")) msg = "Client details already exist.";
+    res.status(400).json({ error: msg });
   }
 });
 
@@ -259,6 +264,19 @@ router.get("/employees", (req, res) => {
   res.json({ employees });
 });
 
+function sanitizePhotoUrl(photoUrl) {
+  if (photoUrl === undefined || photoUrl === null) return undefined;
+  const clean = String(photoUrl).trim();
+  if (!clean) return "";
+  if (!clean.startsWith("https://") && !clean.startsWith("http://") && !clean.startsWith("data:image/")) {
+    throw new Error("Photo must be an image URL or uploaded image.");
+  }
+  if (clean.length > 1500000) {
+    throw new Error("Image is too large (max ~1MB).");
+  }
+  return clean;
+}
+
 router.post("/employees", (req, res) => {
   const {
     empId: rawEmpId,
@@ -272,6 +290,7 @@ router.post("/employees", (req, res) => {
     salary,
     bloodGroup,
     emergencyContact,
+    photoUrl,
     socialLinks,
     joiningDate,
     designation,
@@ -285,6 +304,7 @@ router.post("/employees", (req, res) => {
 
   let createdUserId = null;
   try {
+    const cleanPhoto = sanitizePhotoUrl(photoUrl) ?? "";
     const userRes = db.insert("users", {
       username: username.trim().toLowerCase(),
       email: email.trim().toLowerCase(),
@@ -307,7 +327,7 @@ router.post("/employees", (req, res) => {
       blood_group: (bloodGroup || "").trim(),
       emergency_contact: String(emergencyContact || "").trim(),
       social_links: JSON.stringify(socialLinks || {}),
-      photo_url: "",
+      photo_url: cleanPhoto,
       joining_date: joiningDate || new Date().toISOString().slice(0, 10),
       designation: designation.trim(),
       department: department.trim()
@@ -318,9 +338,12 @@ router.post("/employees", (req, res) => {
     res.status(201).json({ ok: true, id: eRes.lastInsertRowid, empId });
   } catch (err) {
     if (createdUserId) db.removeById("users", createdUserId);
-    res.status(400).json({
-      error: err.message.includes("UNIQUE") ? "Employee ID, username, or email already exists." : err.message
-    });
+    let msg = err.message;
+    if (msg.includes("employees.emp_id")) msg = "Employee ID already exists.";
+    else if (msg.includes("users.username")) msg = "Username is already in use.";
+    else if (msg.includes("users.email")) msg = "Email is already used by another user account.";
+    else if (msg.includes("UNIQUE")) msg = "Employee ID, username, or email already exists.";
+    res.status(400).json({ error: msg });
   }
 });
 
@@ -338,6 +361,7 @@ router.put("/employees/:id", (req, res) => {
     salary,
     bloodGroup,
     emergencyContact,
+    photoUrl,
     socialLinks,
     joiningDate,
     designation,
@@ -350,6 +374,7 @@ router.put("/employees/:id", (req, res) => {
   }
 
   try {
+    const cleanPhoto = sanitizePhotoUrl(photoUrl);
     db.updateById("employees", emp.id, {
       emp_id: nextEmpId,
       full_name: fullName.trim(),
@@ -361,6 +386,7 @@ router.put("/employees/:id", (req, res) => {
       blood_group: (bloodGroup ?? emp.blood_group).trim(),
       emergency_contact:
         emergencyContact !== undefined ? String(emergencyContact).trim() : (emp.emergency_contact || ""),
+      photo_url: cleanPhoto !== undefined ? cleanPhoto : (emp.photo_url || ""),
       social_links: JSON.stringify(socialLinks || JSON.parse(emp.social_links || "{}")),
       joining_date: joiningDate || emp.joining_date,
       designation: designation.trim(),

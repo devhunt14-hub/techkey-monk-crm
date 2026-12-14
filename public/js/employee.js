@@ -22,6 +22,10 @@
 
   async function loadData() {
     cache = await TKM.request("/api/employee/dashboard");
+    const avatarEl = TKM.els.userAvatar;
+    if (avatarEl && cache.profile && cache.profile.photo_url) {
+      avatarEl.innerHTML = `<img src="${TKM.esc(cache.profile.photo_url)}" alt="${TKM.esc(cache.profile.full_name)}" style="width:100%;height:100%;object-fit:cover;border-radius:50%;">`;
+    }
     renderCurrent();
   }
 
@@ -639,7 +643,7 @@
           <form id="photo-update-form" style="display:flex;gap:0.6rem;flex-wrap:wrap;align-items:flex-end;flex:1;">
             <div class="form-group" style="flex:1 1 220px;">
               <label>Update Profile Photo (URL or Upload Image)</label>
-              <input type="url" id="ep-photo-url" value="${TKM.esc(p.photo_url || "")}" placeholder="https://... or choose file below">
+              <input type="text" id="ep-photo-url" value="${TKM.esc(p.photo_url || "")}" placeholder="https://... or choose file below">
             </div>
             <div class="form-group">
               <label>Upload File</label>
