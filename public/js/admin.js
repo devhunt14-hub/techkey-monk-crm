@@ -149,6 +149,41 @@
     });
   }
 
+  function openResetPasswordModal({ title, endpoint, label }) {
+    TKM.openModal(
+      title,
+      `
+      <form id="reset-pw-form" class="stack-form">
+        <div class="form-group">
+          <label>New Password (min 6 characters)</label>
+          <input type="password" id="rp-pass" minlength="6" required>
+        </div>
+        <div class="form-group">
+          <label>Confirm New Password</label>
+          <input type="password" id="rp-confirm" minlength="6" required>
+        </div>
+        <button type="submit" class="btn btn-primary btn-full">Reset Password</button>
+      </form>`
+    );
+    document.getElementById("reset-pw-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      TKM.safeRun(async () => {
+        const pw = document.getElementById("rp-pass").value;
+        const confirmPw = document.getElementById("rp-confirm").value;
+        if (pw !== confirmPw) {
+          TKM.toast("Passwords do not match.");
+          return;
+        }
+        await TKM.request(endpoint, {
+          method: "PATCH",
+          body: JSON.stringify({ newPassword: pw })
+        });
+        TKM.closeModal();
+        TKM.toast(`Password reset for ${label}.`);
+      });
+    });
+  }
+
   function renderClients() {
     const activeServiceNames = getActiveServiceNames();
     const q = clientSearchQuery.trim().toLowerCase();
@@ -222,6 +257,7 @@
                     <td style="display:flex;gap:0.35rem;flex-wrap:wrap;">
                       <button class="btn btn-outline btn-sm" data-assign-client="${c.id}">Assign</button>
                       <button class="btn btn-outline btn-sm" data-edit-client="${c.id}">Edit</button>
+                      <button class="btn btn-outline btn-sm" data-reset-client-pw="${c.id}">Reset PW</button>
                       <button class="btn btn-danger btn-sm" data-del-client="${c.id}">Delete</button>
                     </td>
                   </tr>`
@@ -250,6 +286,19 @@
       clientServiceFilter = e.target.value;
       renderClients();
     });
+
+    TKM.els.contentArea.querySelectorAll("[data-reset-client-pw]").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        const clientId = Number(btn.dataset.resetClientPw);
+        const c = cache.clients.find((item) => item.id === clientId);
+        if (!c) return;
+        openResetPasswordModal({
+          title: `Reset Client Password — ${c.company_name}`,
+          endpoint: `/api/admin/clients/${clientId}/reset-password`,
+          label: c.company_name
+        });
+      })
+    );
 
     TKM.els.contentArea.querySelectorAll("[data-assign-client]").forEach((btn) =>
       btn.addEventListener("click", () => {
@@ -603,6 +652,7 @@
                     <td style="display:flex;gap:0.35rem;flex-wrap:wrap;">
                       <button class="btn btn-dark btn-sm" data-emp-activity="${e.id}">Activity</button>
                       <button class="btn btn-outline btn-sm" data-edit-emp="${e.id}">Edit</button>
+                      <button class="btn btn-outline btn-sm" data-reset-emp-pw="${e.id}">Reset PW</button>
                       <button class="btn btn-danger btn-sm" data-del-emp="${e.id}">Delete</button>
                     </td>
                   </tr>`
@@ -626,6 +676,19 @@
         nextEl.setSelectionRange(pos, pos);
       }
     });
+
+    TKM.els.contentArea.querySelectorAll("[data-reset-emp-pw]").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        const empId = Number(btn.dataset.resetEmpPw);
+        const e = cache.employees.find((item) => item.id === empId);
+        if (!e) return;
+        openResetPasswordModal({
+          title: `Reset Employee Password — ${e.full_name}`,
+          endpoint: `/api/admin/employees/${empId}/reset-password`,
+          label: e.full_name
+        });
+      })
+    );
 
     TKM.els.contentArea.querySelectorAll("[data-emp-activity]").forEach((btn) =>
       btn.addEventListener("click", () => TKM.safeRun(() => openEmployeeActivityModal(Number(btn.dataset.empActivity))))

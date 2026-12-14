@@ -212,6 +212,26 @@ router.put("/clients/:id", (req, res) => {
   }
 });
 
+router.patch("/clients/:id/reset-password", (req, res) => {
+  const client = db.getById("clients", Number(req.params.id));
+  if (!client) return res.status(404).json({ error: "Client not found." });
+
+  const { newPassword } = req.body || {};
+  if (!newPassword || String(newPassword).length < 6) {
+    return res.status(400).json({ error: "New password must be at least 6 characters." });
+  }
+
+  db.updateById("users", client.user_id, { password_hash: hashPassword(String(newPassword)) });
+  createNotification(
+    client.user_id,
+    "Password Reset",
+    "Your portal password was reset by Admin.",
+    "security"
+  );
+  recordAudit(req.user, "CLIENT_PASSWORD_RESET", "client", client.id, `${client.company_name} (${client.client_code})`);
+  res.json({ ok: true });
+});
+
 router.delete("/clients/:id", (req, res) => {
   const client = db.getById("clients", Number(req.params.id));
   if (!client) return res.status(404).json({ error: "Client not found." });
@@ -405,6 +425,26 @@ router.put("/employees/:id", (req, res) => {
       error: err.message.includes("UNIQUE") ? "Employee ID or email already exists." : err.message
     });
   }
+});
+
+router.patch("/employees/:id/reset-password", (req, res) => {
+  const emp = db.getById("employees", Number(req.params.id));
+  if (!emp) return res.status(404).json({ error: "Employee not found." });
+
+  const { newPassword } = req.body || {};
+  if (!newPassword || String(newPassword).length < 6) {
+    return res.status(400).json({ error: "New password must be at least 6 characters." });
+  }
+
+  db.updateById("users", emp.user_id, { password_hash: hashPassword(String(newPassword)) });
+  createNotification(
+    emp.user_id,
+    "Password Reset",
+    "Your workspace password was reset by Admin.",
+    "security"
+  );
+  recordAudit(req.user, "EMPLOYEE_PASSWORD_RESET", "employee", emp.id, `${emp.full_name} (${emp.emp_id})`);
+  res.json({ ok: true });
 });
 
 router.delete("/employees/:id", (req, res) => {
