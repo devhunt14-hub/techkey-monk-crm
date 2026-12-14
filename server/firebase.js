@@ -1,7 +1,7 @@
 /**
- * Firebase Realtime Database Integration for Techkey Monk
- * Syncs live workspace state (projects, completion_logs, tasks, clients, employees, attendance, billing)
- * to https://techkey-monk-default-rtdb.asia-southeast1.firebasedatabase.app
+ * Firebase Realtime Database Persistence & Sync for Techkey Monk
+ * Syncs & restores all SQLite tables to/from:
+ * https://techkey-monk-default-rtdb.asia-southeast1.firebasedatabase.app
  */
 
 const firebaseConfig = {
@@ -14,6 +14,25 @@ const firebaseConfig = {
   appId: "1:951522641302:web:bddbde8f701778d38089b7",
   measurementId: "G-4560EWWH62"
 };
+
+const TABLES = [
+  "settings",
+  "users",
+  "employees",
+  "clients",
+  "services",
+  "projects",
+  "completion_logs",
+  "tasks",
+  "task_history",
+  "attendance",
+  "attendance_incidents",
+  "buffer_rules",
+  "quotations",
+  "invoices",
+  "notifications",
+  "audit_logs"
+];
 
 let lastSyncStatus = {
   connected: false,
@@ -55,25 +74,61 @@ async function writeToRtdb(pathKey, data) {
   }
 }
 
+async function readFromRtdb(pathKey) {
+  try {
+    const res = await fetch(buildUrl(pathKey));
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
 async function syncWorkspaceSnapshot(db) {
   try {
-    const snapshot = {
-      updatedAt: new Date().toISOString(),
-      clients: db.prepare(`SELECT id, client_code, client_name, company_name, phone, email, address, services, assigned_employee_id FROM clients`).all(),
-      employees: db.prepare(`SELECT id, emp_id, full_name, phone, email, blood_group, social_links, joining_date, designation, department FROM employees`).all(),
-      projects: db.prepare(`SELECT * FROM projects`).all(),
-      services: db.prepare(`SELECT * FROM services`).all(),
-      buffer_rules: db.prepare(`SELECT * FROM buffer_rules`).all(),
-      completion_logs: db.prepare(`SELECT * FROM completion_logs`).all(),
-      tasks: db.prepare(`SELECT * FROM tasks`).all(),
-      attendance: db.prepare(`SELECT * FROM attendance`).all(),
-      quotations: db.prepare(`SELECT * FROM quotations`).all(),
-      invoices: db.prepare(`SELECT * FROM invoices`).all()
-    };
-    return await writeToRtdb("snapshot", snapshot);
+    const fullBackup = { updatedAt: new Date().toISOString() };
+    for (const table of TABLES) {
+      fullBackup[table] = db.prepare(`SELECT * FROM ${table}`).all();
+    }
+    return await writeToRtdb("full_backup", fullBackup);
   } catch (err) {
     lastSyncStatus.error = err.message;
     return false;
+  }
+}
+
+async function restoreWorkspaceFromFirebase(db) {
+  const backup = await readFromRtdb("full_backup");
+  if (!backup || !Array.isArray(backup.users) || backup.users.length === 0) {
+    return false;
+  }
+
+  db.exec("PRAGMA foreign_keys = OFF;");
+  try {
+    for (const table of TABLES) {
+      const rows = backup[table];
+      if (!Array.isArray(rows)) continue;
+      db.exec(`DELETE FROM ${table};`);
+      if (rows.length === 0) continue;
+
+      const cols = Object.keys(rows[0]);
+      const placeholders = cols.map(() => "?").join(", ");
+      const stmt = db.prepare(
+        `INSERT OR REPLACE INTO ${table} (${cols.join(", ")}) VALUES (${placeholders})`
+      );
+      for (const row of rows) {
+        stmt.run(...cols.map((c) => row[c] === undefined ? null : row[c]));
+      }
+    }
+    lastSyncStatus = {
+      connected: true,
+      lastAttemptAt: new Date().toISOString(),
+      lastStatus: 200,
+      error: null
+    };
+    return true;
+  } finally {
+    db.exec("PRAGMA foreign_keys = ON;");
   }
 }
 
@@ -89,5 +144,6 @@ module.exports = {
   firebaseConfig,
   writeToRtdb,
   syncWorkspaceSnapshot,
+  restoreWorkspaceFromFirebase,
   getFirebaseStatus
 };

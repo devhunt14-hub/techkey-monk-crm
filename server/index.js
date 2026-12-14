@@ -5,7 +5,7 @@ const config = require("./config");
 const { db } = require("./db"); // Initialize & seed SQLite DB
 const { verifyToken } = require("./security");
 const { addSubscriber } = require("./events");
-const { syncWorkspaceSnapshot, getFirebaseStatus } = require("./firebase");
+const { syncWorkspaceSnapshot, restoreWorkspaceFromFirebase, getFirebaseStatus } = require("./firebase");
 
 const authRoutes = require("./routes/auth");
 const adminRoutes = require("./routes/admin");
@@ -18,6 +18,32 @@ const app = express();
 
 app.use(express.json({ limit: "2mb" }));
 app.use(cookieParser());
+
+// Ensure Vercel cold starts hydrate from Firebase RTDB before handling requests
+let hydrated = !process.env.VERCEL;
+let hydratePromise = null;
+app.use(async (req, res, next) => {
+  if (!hydrated) {
+    if (!hydratePromise) {
+      hydratePromise = restoreWorkspaceFromFirebase(db)
+        .catch(() => false)
+        .finally(() => {
+          hydrated = true;
+        });
+    }
+    await hydratePromise;
+  }
+  if (process.env.VERCEL && ["POST", "PUT", "PATCH", "DELETE"].includes(req.method)) {
+    const origJson = res.json.bind(res);
+    res.json = (body) => {
+      syncWorkspaceSnapshot(db)
+        .catch(() => false)
+        .finally(() => origJson(body));
+      return res;
+    };
+  }
+  next();
+});
 
 // Health & Firebase RTDB sync status
 app.get("/api/health", (req, res) => {
