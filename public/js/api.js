@@ -273,6 +273,17 @@
           });
         });
       });
+
+      const notifItems = list.querySelectorAll(".notif-item[data-notif-id]");
+      if (notifItems.length > 3) {
+        let threeHeight = 0;
+        for (let i = 0; i < 3; i += 1) {
+          threeHeight += notifItems[i].offsetHeight;
+        }
+        if (threeHeight > 0) list.style.maxHeight = `${threeHeight}px`;
+      } else {
+        list.style.maxHeight = "";
+      }
     } catch {
       // Ignore transient errors
     }
