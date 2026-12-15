@@ -1775,12 +1775,21 @@
     const deductions = cache.deductionSummary || [];
     TKM.els.contentArea.innerHTML = `
       <div class="card">
-        <div class="card-header"><h3>Office Geofence Settings</h3></div>
+        <div class="card-header">
+          <div>
+            <h3>Office Geofence Settings</h3>
+            <small style="color:var(--color-text-muted);">Click on the map, drag the pin, or enter coordinates to set the fixed office location.</small>
+          </div>
+          <button type="button" class="btn btn-outline btn-sm" id="gf-detect-btn">Use My Current Location</button>
+        </div>
         <form id="geofence-form" class="form-grid">
           <div class="form-group"><label>Office Name</label><input id="gf-name" value="${TKM.esc(g.name)}" required></div>
           <div class="form-group"><label>Permitted Radius (meters)</label><input type="number" id="gf-rad" value="${g.radiusMeters}" min="25" max="5000" required></div>
           <div class="form-group"><label>Latitude</label><input type="number" step="any" id="gf-lat" value="${g.latitude}" required></div>
           <div class="form-group"><label>Longitude</label><input type="number" step="any" id="gf-lng" value="${g.longitude}" required></div>
+          <div class="form-group full">
+            <div id="admin-geofence-map" style="height:280px;width:100%;border-radius:10px;border:1px solid var(--color-border);z-index:1;"></div>
+          </div>
           <div class="form-group full"><button type="submit" class="btn btn-dark">Save Geofence Config</button></div>
         </form>
       </div>
@@ -1946,6 +1955,89 @@
         </div>
       </div>
     `;
+
+    const latEl = document.getElementById("gf-lat");
+    const lngEl = document.getElementById("gf-lng");
+    const radEl = document.getElementById("gf-rad");
+    const mapContainer = document.getElementById("admin-geofence-map");
+
+    if (mapContainer && typeof L !== "undefined") {
+      const initLat = Number(latEl.value) || 11.0519611;
+      const initLng = Number(lngEl.value) || 77.0146456;
+      const initRad = Number(radEl.value) || 100;
+
+      const map = L.map(mapContainer).setView([initLat, initLng], 17);
+      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        attribution: "&copy; OpenStreetMap contributors",
+        maxZoom: 19
+      }).addTo(map);
+
+      const marker = L.marker([initLat, initLng], { draggable: true }).addTo(map);
+      const circle = L.circle([initLat, initLng], {
+        radius: initRad,
+        color: "#F33A3A",
+        fillColor: "#F33A3A",
+        fillOpacity: 0.15,
+        weight: 2
+      }).addTo(map);
+
+      const syncMapToInputs = (lat, lng, rad) => {
+        marker.setLatLng([lat, lng]);
+        circle.setLatLng([lat, lng]);
+        if (rad) circle.setRadius(rad);
+      };
+
+      marker.on("dragend", () => {
+        const pos = marker.getLatLng();
+        latEl.value = pos.lat.toFixed(7);
+        lngEl.value = pos.lng.toFixed(7);
+        circle.setLatLng(pos);
+      });
+
+      map.on("click", (ev) => {
+        latEl.value = ev.latlng.lat.toFixed(7);
+        lngEl.value = ev.latlng.lng.toFixed(7);
+        syncMapToInputs(ev.latlng.lat, ev.latlng.lng, Number(radEl.value));
+      });
+
+      [latEl, lngEl, radEl].forEach((inp) => {
+        inp.addEventListener("input", () => {
+          const lat = Number(latEl.value);
+          const lng = Number(lngEl.value);
+          const rad = Number(radEl.value) || 100;
+          if (Number.isFinite(lat) && Number.isFinite(lng)) {
+            syncMapToInputs(lat, lng, rad);
+            map.panTo([lat, lng]);
+          }
+        });
+      });
+
+      const detectBtn = document.getElementById("gf-detect-btn");
+      if (detectBtn) {
+        detectBtn.addEventListener("click", () => {
+          if (!navigator.geolocation) {
+            TKM.toast("Geolocation is not supported by this browser.");
+            return;
+          }
+          TKM.toast("Detecting current location...");
+          navigator.geolocation.getCurrentPosition(
+            (pos) => {
+              const lat = pos.coords.latitude;
+              const lng = pos.coords.longitude;
+              latEl.value = lat.toFixed(7);
+              lngEl.value = lng.toFixed(7);
+              syncMapToInputs(lat, lng, Number(radEl.value));
+              map.setView([lat, lng], 17);
+              TKM.toast(`Location detected (±${Math.round(pos.coords.accuracy || 0)}m). Click Save Geofence Config to apply.`);
+            },
+            (err) => TKM.toast(`Location error: ${err.message}`),
+            { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }
+          );
+        });
+      }
+
+      setTimeout(() => map.invalidateSize(), 120);
+    }
 
     document.getElementById("geofence-form").addEventListener("submit", (e) => {
       e.preventDefault();

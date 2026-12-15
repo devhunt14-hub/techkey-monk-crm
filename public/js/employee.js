@@ -358,6 +358,17 @@
         </div>`
       }
 
+      <div class="card" style="margin-bottom:1.25rem;">
+        <div class="card-header">
+          <div>
+            <h3>Office Location &amp; Map Verification</h3>
+            <small id="emp-map-status" style="color:var(--color-text-muted);">Permitted radius: ${officeGeofence.radiusMeters}m around ${TKM.esc(officeGeofence.name)}</small>
+          </div>
+          <button type="button" class="btn btn-outline btn-sm" id="emp-verify-map-btn">Verify Location on Map</button>
+        </div>
+        <div id="emp-geofence-map" style="height:220px;width:100%;border-radius:10px;border:1px solid var(--color-border);z-index:1;"></div>
+      </div>
+
       <div class="kpi-grid">
         <button type="button" class="kpi-card is-clickable" data-nav-tab="tasks"><span>Assigned Tasks</span><strong>${assigned}</strong></button>
         <button type="button" class="kpi-card is-clickable" data-nav-tab="tasks"><span>Accepted / Active</span><strong>${accepted}</strong></button>
@@ -399,6 +410,103 @@
     `;
 
     if (isPunchedIn && !lockedIncident) startSessionMonitors(todayAttendance.punch_in_at);
+
+    const empMapEl = document.getElementById("emp-geofence-map");
+    const empMapStatusEl = document.getElementById("emp-map-status");
+    let empMap = null;
+    let empMarker = null;
+    let empAccCircle = null;
+
+    const haversinePreview = (lat1, lon1, lat2, lon2) => {
+      const toRad = (deg) => (deg * Math.PI) / 180;
+      const R = 6371000;
+      const dLat = toRad(lat2 - lat1);
+      const dLon = toRad(lon2 - lon1);
+      const a =
+        Math.sin(dLat / 2) ** 2 +
+        Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    };
+
+    const showCoordsOnEmpMap = (coords) => {
+      if (!empMap || !coords) return;
+      const lat = coords.latitude;
+      const lng = coords.longitude;
+      const acc = Math.round(coords.accuracy || 0);
+      const dist = Math.round(haversinePreview(lat, lng, officeGeofence.latitude, officeGeofence.longitude));
+      const allowedRadius = isMobileClient()
+        ? officeGeofence.radiusMeters
+        : Math.max(officeGeofence.radiusMeters, officeGeofence.radiusMeters + Math.min(acc, 350));
+      const inside = dist <= allowedRadius;
+
+      if (empMarker) empMap.removeLayer(empMarker);
+      if (empAccCircle) empMap.removeLayer(empAccCircle);
+
+      empMarker = L.circleMarker([lat, lng], {
+        radius: 8,
+        color: inside ? "#067647" : "#D92D20",
+        fillColor: inside ? "#12B76A" : "#F04438",
+        fillOpacity: 0.9,
+        weight: 2
+      })
+        .addTo(empMap)
+        .bindPopup(`Your Location (${dist}m from office, ±${acc}m)`)
+        .openPopup();
+
+      if (acc > 0) {
+        empAccCircle = L.circle([lat, lng], {
+          radius: acc,
+          color: inside ? "#12B76A" : "#F04438",
+          fillOpacity: 0.08,
+          weight: 1
+        }).addTo(empMap);
+      }
+
+      const bounds = L.latLngBounds([
+        [officeGeofence.latitude, officeGeofence.longitude],
+        [lat, lng]
+      ]);
+      empMap.fitBounds(bounds.pad(0.35), { maxZoom: 18 });
+
+      if (empMapStatusEl) {
+        empMapStatusEl.innerHTML = `<strong style="color:${inside ? "#067647" : "#D92D20"};">${inside ? "Verified Inside Geofence" : "Outside Geofence"}</strong> &bull; ${dist}m from office (&plusmn;${acc}m accuracy)`;
+      }
+    };
+
+    if (empMapEl && typeof L !== "undefined") {
+      empMap = L.map(empMapEl).setView([officeGeofence.latitude, officeGeofence.longitude], 17);
+      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        attribution: "&copy; OpenStreetMap contributors",
+        maxZoom: 19
+      }).addTo(empMap);
+
+      L.marker([officeGeofence.latitude, officeGeofence.longitude])
+        .addTo(empMap)
+        .bindPopup(TKM.esc(officeGeofence.name));
+
+      L.circle([officeGeofence.latitude, officeGeofence.longitude], {
+        radius: officeGeofence.radiusMeters,
+        color: "#F33A3A",
+        fillColor: "#F33A3A",
+        fillOpacity: 0.14,
+        weight: 2
+      }).addTo(empMap);
+
+      setTimeout(() => empMap.invalidateSize(), 120);
+    }
+
+    const verifyMapBtn = document.getElementById("emp-verify-map-btn");
+    if (verifyMapBtn) {
+      verifyMapBtn.addEventListener("click", async () => {
+        try {
+          TKM.toast("Detecting location on map...");
+          const coords = await getGpsCoords();
+          showCoordsOnEmpMap(coords);
+        } catch (err) {
+          TKM.toast(err.message);
+        }
+      });
+    }
 
     TKM.els.contentArea.querySelectorAll("[data-nav-tab]").forEach((card) => {
       card.addEventListener("click", () => {
