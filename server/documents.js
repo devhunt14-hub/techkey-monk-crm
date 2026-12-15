@@ -268,8 +268,30 @@ function buildPdfBuffer(docType, record, client) {
       }
     }
 
-    // Meta Bar (for non-letterhead layout) & Table Header
-    let y = Math.max(fromY, billY, startY + 68) + 10;
+    const PAGE_BOTTOM = useQuotationBg ? 745 : 775;
+    const TOP_CONT_Y = useQuotationBg ? 156 : 52;
+
+    let y = Math.max(fromY, billY, startY + 68) + 12;
+    const ensureSpace = (needed) => {
+      if (y + needed > PAGE_BOTTOM) {
+        doc.addPage();
+        y = TOP_CONT_Y;
+        return true;
+      }
+      return false;
+    };
+
+    const drawTableHeader = () => {
+      doc.rect(48, y, 499, 24).fill("#121620");
+      doc.fillColor("#FFFFFF").fontSize(8.5).font(fontBold);
+      doc.text("S.NO", 56, y + 7, { width: 32 });
+      doc.text("SERVICES", 92, y + 7, { width: 140 });
+      doc.text("DELIVERABLES", 238, y + 7, { width: 160 });
+      doc.text("QTY", 404, y + 7, { width: 40, align: "right" });
+      doc.text("PRICE", 450, y + 7, { width: 90, align: "right" });
+      y += 28;
+    };
+
     if (!useQuotationBg) {
       doc.rect(48, y, 499, 34).fill("#F2F4F7");
       doc.fillColor("#121620").fontSize(9).font(fontBold);
@@ -280,26 +302,31 @@ function buildPdfBuffer(docType, record, client) {
       }
       y += 50;
     }
-    doc.rect(48, y, 499, 24).fill("#121620");
-    doc.fillColor("#FFFFFF").fontSize(8.5).font(fontBold);
-    doc.text("S.NO", 56, y + 7, { width: 32 });
-    doc.text("SERVICES", 92, y + 7, { width: 140 });
-    doc.text("DELIVERABLES", 238, y + 7, { width: 160 });
-    doc.text("QTY", 404, y + 7, { width: 40, align: "right" });
-    doc.text("PRICE", 450, y + 7, { width: 90, align: "right" });
 
-    y += 28;
-    doc.font(fontRegular).fontSize(9);
+    ensureSpace(56);
+    drawTableHeader();
 
     items.forEach((item, idx) => {
       const qty = Number(item.qty || 1);
       const price = Number(item.unitPrice || 0);
+      const itemName = item.name || "Service";
       const deliverables = item.deliverables || item.description || "—";
+
+      doc.font(fontBold).fontSize(9);
+      const nameH = doc.heightOfString(itemName, { width: 140 });
+      doc.font(fontRegular).fontSize(8.5);
+      const delivH = doc.heightOfString(deliverables, { width: 160 });
+      const rowH = Math.max(24, Math.ceil(Math.max(nameH, delivH)) + 12);
+
+      if (ensureSpace(rowH + 4)) {
+        drawTableHeader();
+      }
+
       if (idx % 2 === 1) {
-        doc.rect(48, y - 4, 499, 32).fill("#F8F9FB");
+        doc.rect(48, y - 2, 499, rowH).fill("#F8F9FB");
       }
       doc.fillColor("#121620").font(fontRegular).fontSize(9).text(String(idx + 1), 56, y + 4, { width: 32 });
-      doc.fillColor("#121620").font(fontBold).fontSize(9).text(item.name || "Service", 92, y + 4, { width: 140 });
+      doc.fillColor("#121620").font(fontBold).fontSize(9).text(itemName, 92, y + 4, { width: 140 });
       doc
         .fillColor("#555B68")
         .font(fontRegular)
@@ -308,15 +335,21 @@ function buildPdfBuffer(docType, record, client) {
       doc.fillColor("#121620").font(fontRegular).fontSize(9);
       doc.text(String(qty), 404, y + 4, { width: 40, align: "right" });
       doc.text(formatCurrency(price), 450, y + 4, { width: 90, align: "right" });
-      y += 34;
+      y += rowH + 2;
     });
 
     // Totals
+    const taxRows = buildTaxRows(record);
+    const hasPaid = record.paid_amount !== undefined && record.paid_amount !== null;
+    const totalRowsCount = 2 + taxRows.length + (Number(record.discount) > 0 ? 1 : 0) + (hasPaid ? 2 : 0);
+    ensureSpace(totalRowsCount * 19 + 28);
+
     y += 12;
-    doc.moveTo(320, y).lineTo(547, y).strokeColor("#D0D5DD").stroke();
+    doc.moveTo(315, y).lineTo(547, y).strokeColor("#D0D5DD").stroke();
     y += 10;
 
     const addTotalRow = (label, value, bold = false, color = "#121620") => {
+      ensureSpace(20);
       doc.fillColor(color).font(bold ? fontBold : fontRegular).fontSize(bold ? 10.5 : 9.5);
       doc.text(label, 315, y, { width: 115, align: "left" });
       doc.text(value, 430, y, { width: 112, align: "right" });
@@ -324,7 +357,7 @@ function buildPdfBuffer(docType, record, client) {
     };
 
     addTotalRow("Subtotal", formatCurrency(record.subtotal));
-    for (const tr of buildTaxRows(record)) {
+    for (const tr of taxRows) {
       addTotalRow(tr.label, formatCurrency(tr.amount));
     }
     if (Number(record.discount) > 0) {
@@ -332,7 +365,7 @@ function buildPdfBuffer(docType, record, client) {
     }
     addTotalRow("Total Price", formatCurrency(record.grand_total), true, "#F33A3A");
 
-    if (record.paid_amount !== undefined && record.paid_amount !== null) {
+    if (hasPaid) {
       const paidAmt = Number(record.paid_amount || 0);
       const remainingAmt = Math.max(0, +(Number(record.grand_total || 0) - paidAmt).toFixed(2));
       addTotalRow("Paid Amount", formatCurrency(paidAmt), false, "#067647");
@@ -342,12 +375,16 @@ function buildPdfBuffer(docType, record, client) {
     // Terms & Conditions (Numbered S.No one by one)
     const termsList = resolveTermsList(record);
     if (termsList.length > 0) {
-      y += 16;
-      doc.fillColor("#121620").font(fontBold).fontSize(9.5).text("Terms & Conditions", 48, y);
       y += 14;
+      ensureSpace(32);
+      doc.fillColor("#121620").font(fontBold).fontSize(9.5).text("Terms & Conditions", 48, y);
+      y = doc.y + 4;
       doc.fillColor("#555B68").font(fontRegular).fontSize(8.5);
       termsList.forEach((point, idx) => {
-        doc.text(`${idx + 1}. ${point}`, 48, y, { width: 499 });
+        const lineText = `${idx + 1}. ${point}`;
+        const ptH = doc.heightOfString(lineText, { width: 499 }) + 4;
+        ensureSpace(ptH);
+        doc.fillColor("#555B68").font(fontRegular).fontSize(8.5).text(lineText, 48, y, { width: 499 });
         y = doc.y + 3;
       });
     }
@@ -356,23 +393,20 @@ function buildPdfBuffer(docType, record, client) {
     const bank = resolveBankDetails(record);
     if (bank) {
       y += 12;
+      ensureSpace(78);
       doc.fillColor("#121620").font(fontBold).fontSize(9.5).text("Bank Details", 48, y);
-      y += 14;
+      y = doc.y + 4;
       doc.fillColor("#555B68").font(fontRegular).fontSize(8.5);
-      if (bank.bankName) {
-        doc.text(`Bank Name: ${bank.bankName}`, 48, y, { width: 499 });
-        y = doc.y + 2;
-      }
-      if (bank.accountNo) {
-        doc.text(`Account No: ${bank.accountNo}`, 48, y, { width: 499 });
-        y = doc.y + 2;
-      }
-      if (bank.ifsc) {
-        doc.text(`IFSC: ${bank.ifsc}`, 48, y, { width: 499 });
-        y = doc.y + 2;
-      }
-      if (bank.accountName) {
-        doc.text(`Account Name: ${bank.accountName}`, 48, y, { width: 499 });
+      const bankLines = [
+        bank.bankName && `Bank Name: ${bank.bankName}`,
+        bank.accountNo && `Account No: ${bank.accountNo}`,
+        bank.ifsc && `IFSC: ${bank.ifsc}`,
+        bank.accountName && `Account Name: ${bank.accountName}`
+      ].filter(Boolean);
+      for (const bLine of bankLines) {
+        const bH = doc.heightOfString(bLine, { width: 499 }) + 3;
+        ensureSpace(bH);
+        doc.fillColor("#555B68").font(fontRegular).fontSize(8.5).text(bLine, 48, y, { width: 499 });
         y = doc.y + 2;
       }
     }
