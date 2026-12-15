@@ -230,12 +230,12 @@
       }
 
       <div class="kpi-grid">
-        <div class="kpi-card"><span>Assigned Tasks</span><strong>${assigned}</strong></div>
-        <div class="kpi-card"><span>Accepted / Active</span><strong>${accepted}</strong></div>
-        <div class="kpi-card is-accent"><span>Pending Tasks</span><strong>${pending}</strong></div>
-        <div class="kpi-card"><span>Completed Tasks</span><strong>${completed}</strong></div>
-        <div class="kpi-card"><span>Monthly Hours</span><strong>${(monthlySummary.totalMinutes / 60).toFixed(1)}h</strong></div>
-        <div class="kpi-card"><span>Monthly Salary</span><strong>${TKM.formatINR(profile.salary)}</strong></div>
+        <button type="button" class="kpi-card is-clickable" data-nav-tab="tasks"><span>Assigned Tasks</span><strong>${assigned}</strong></button>
+        <button type="button" class="kpi-card is-clickable" data-nav-tab="tasks"><span>Accepted / Active</span><strong>${accepted}</strong></button>
+        <button type="button" class="kpi-card is-accent is-clickable" data-nav-tab="tasks"><span>Pending Tasks</span><strong>${pending}</strong></button>
+        <button type="button" class="kpi-card is-clickable" data-nav-tab="tasks"><span>Completed Tasks</span><strong>${completed}</strong></button>
+        <button type="button" class="kpi-card is-clickable" data-nav-tab="attendance"><span>Monthly Hours</span><strong>${(monthlySummary.totalMinutes / 60).toFixed(1)}h</strong></button>
+        <button type="button" class="kpi-card is-clickable" data-nav-tab="attendance"><span>Monthly Salary</span><strong>${TKM.formatINR(profile.salary)}</strong></button>
       </div>
 
       <div class="card">
@@ -270,6 +270,13 @@
     `;
 
     if (isPunchedIn && !lockedIncident) startSessionMonitors(todayAttendance.punch_in_at);
+
+    TKM.els.contentArea.querySelectorAll("[data-nav-tab]").forEach((card) => {
+      card.addEventListener("click", () => {
+        activeTab = card.dataset.navTab;
+        renderCurrent();
+      });
+    });
 
     const unlockForm = document.getElementById("unlock-repunch-form");
     if (unlockForm) {

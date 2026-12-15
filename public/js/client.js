@@ -40,10 +40,10 @@
 
     TKM.els.contentArea.innerHTML = `
       <div class="kpi-grid">
-        <div class="kpi-card"><span>Client Name</span><strong>${TKM.esc(client.client_name)}</strong></div>
-        <div class="kpi-card"><span>Client ID</span><strong>${TKM.esc(client.client_code)}</strong></div>
-        <div class="kpi-card"><span>Total Projects</span><strong>${projects.length}</strong></div>
-        <div class="kpi-card is-accent"><span>Completed</span><strong>${completed}</strong></div>
+        <button type="button" class="kpi-card is-clickable" data-client-scroll="projects"><span>Client Name</span><strong>${TKM.esc(client.client_name)}</strong></button>
+        <button type="button" class="kpi-card is-clickable" data-client-scroll="projects"><span>Client ID</span><strong>${TKM.esc(client.client_code)}</strong></button>
+        <button type="button" class="kpi-card is-clickable" data-client-scroll="projects"><span>Total Projects</span><strong>${projects.length}</strong></button>
+        <button type="button" class="kpi-card is-accent is-clickable" data-client-scroll="projects"><span>Completed</span><strong>${completed}</strong></button>
       </div>
 
       <div class="projects-grid">
@@ -118,6 +118,13 @@
         }
       </div>
     `;
+
+    TKM.els.contentArea.querySelectorAll("[data-client-scroll]").forEach((card) => {
+      card.addEventListener("click", () => {
+        const grid = TKM.els.contentArea.querySelector(".projects-grid");
+        if (grid) grid.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+    });
   }
 
   function renderQuotations() {
@@ -236,6 +243,13 @@
         </div>
       </div>
     `;
+
+    TKM.els.contentArea.querySelectorAll("[data-client-scroll]").forEach((card) => {
+      card.addEventListener("click", () => {
+        const grid = TKM.els.contentArea.querySelector(".projects-grid");
+        if (grid) grid.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+    });
   }
 
   window.TKM_CLIENT = {

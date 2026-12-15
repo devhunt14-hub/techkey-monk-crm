@@ -79,17 +79,24 @@
     const k = cache.dash.kpis;
     TKM.els.contentArea.innerHTML = `
       <div class="kpi-grid">
-        <div class="kpi-card"><span>Total Employees</span><strong>${k.totalEmployees}</strong></div>
-        <div class="kpi-card"><span>Total Clients</span><strong>${k.totalClients}</strong></div>
-        <div class="kpi-card is-accent"><span>Active Projects</span><strong>${k.activeProjects}</strong></div>
-        <div class="kpi-card"><span>Completed Projects</span><strong>${k.completedProjects}</strong></div>
-        <div class="kpi-card"><span>Pending Tasks</span><strong>${k.pendingTasks}</strong></div>
-        <div class="kpi-card"><span>Today Attendance</span><strong>${k.todayAttendanceCount}</strong></div>
-        <div class="kpi-card"><span>Total Work Hours</span><strong>${k.totalWorkingHours}h</strong></div>
-        <div class="kpi-card"><span>Pending Quotations</span><strong>${k.pendingQuotations}</strong></div>
-        <div class="kpi-card"><span>Generated Invoices</span><strong>${k.generatedInvoices}</strong></div>
+        <button type="button" class="kpi-card is-clickable" data-nav-tab="employees"><span>Total Employees</span><strong>${k.totalEmployees}</strong></button>
+        <button type="button" class="kpi-card is-clickable" data-nav-tab="clients"><span>Total Clients</span><strong>${k.totalClients}</strong></button>
+        <button type="button" class="kpi-card is-accent is-clickable" data-nav-tab="projects"><span>Active Projects</span><strong>${k.activeProjects}</strong></button>
+        <button type="button" class="kpi-card is-clickable" data-nav-tab="projects"><span>Completed Projects</span><strong>${k.completedProjects}</strong></button>
+        <button type="button" class="kpi-card is-clickable" data-nav-tab="tasks"><span>Pending Tasks</span><strong>${k.pendingTasks}</strong></button>
+        <button type="button" class="kpi-card is-clickable" data-nav-tab="attendance"><span>Today Attendance</span><strong>${k.todayAttendanceCount}</strong></button>
+        <button type="button" class="kpi-card is-clickable" data-nav-tab="attendance"><span>Total Work Hours</span><strong>${k.totalWorkingHours}h</strong></button>
+        <button type="button" class="kpi-card is-clickable" data-nav-tab="billing"><span>Pending Quotations</span><strong>${k.pendingQuotations}</strong></button>
+        <button type="button" class="kpi-card is-clickable" data-nav-tab="billing"><span>Generated Invoices</span><strong>${k.generatedInvoices}</strong></button>
       </div>
     `;
+
+    TKM.els.contentArea.querySelectorAll("[data-nav-tab]").forEach((card) => {
+      card.addEventListener("click", () => {
+        activeTab = card.dataset.navTab;
+        renderCurrent();
+      });
+    });
   }
 
   function renderDropdownSlicer(id, placeholder, options, selected = []) {
