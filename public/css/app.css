@@ -171,28 +171,6 @@ button {
   overflow: hidden;
 }
 
-.auth-left-video {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  z-index: 0;
-}
-
-.auth-left-overlay {
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(180deg, rgba(16, 20, 30, 0.55) 0%, rgba(16, 20, 30, 0.35) 50%, rgba(16, 20, 30, 0.65) 100%);
-  z-index: 1;
-  pointer-events: none;
-}
-
-.auth-left-top {
-  position: relative;
-  z-index: 2;
-}
-
 .auth-split-logo {
   height: 54px;
   width: auto;
