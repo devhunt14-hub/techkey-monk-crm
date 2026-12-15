@@ -153,8 +153,9 @@
                       <li class="timeline-item">
                         <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;">
                           <div style="font-size:0.72rem;color:var(--color-text-muted);">
-                            ${TKM.esc(TKM.formatLocalTime(fb.created_at))}
+                            Sent: ${TKM.esc(TKM.formatLocalTime(fb.created_at))}
                             <span title="${isSeen ? `Seen by team${fb.seen_at ? ` at ${TKM.formatLocalTime(fb.seen_at)}` : ""}` : "Sent (not seen yet)"}" style="margin-left:0.4rem;font-weight:700;font-size:0.82rem;letter-spacing:-0.08em;color:${isSeen ? "#0099FF" : "#98A2B3"};">${isSeen ? "&#10003;&#10003;" : "&#10003;"}</span>
+                            ${isSeen && fb.seen_at ? `<span style="margin-left:0.35rem;color:#0099FF;font-weight:600;">Seen: ${TKM.esc(TKM.formatLocalTime(fb.seen_at))}</span>` : ""}
                           </div>
                           ${
                             !isSeen

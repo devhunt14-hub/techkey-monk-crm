@@ -825,6 +825,17 @@
     const firstProjId = projects[0] ? projects[0].id : null;
     const initialShowDm = isDigitalMarketingContext(firstProjId);
 
+    if (projectFeedback.some((fb) => Number(fb.seen_by_employee || 0) === 0)) {
+      const seenNowIso = new Date().toISOString();
+      projectFeedback.forEach((fb) => {
+        if (Number(fb.seen_by_employee || 0) === 0) {
+          fb.seen_by_employee = 1;
+          fb.seen_at = fb.seen_at || seenNowIso;
+        }
+      });
+      TKM.request("/api/employee/feedback/mark-seen", { method: "POST" }).catch(() => {});
+    }
+
     TKM.els.contentArea.innerHTML = `
       <div class="card">
         <div class="card-header">
@@ -970,13 +981,6 @@
         }
       </div>
     `;
-
-    if (projectFeedback.some((fb) => Number(fb.seen_by_employee || 0) === 0)) {
-      TKM.request("/api/employee/feedback/mark-seen", { method: "POST" }).catch(() => {});
-      projectFeedback.forEach((fb) => {
-        fb.seen_by_employee = 1;
-      });
-    }
 
     TKM.els.contentArea.querySelectorAll(".emp-fb-reply-form").forEach((replyForm) => {
       replyForm.addEventListener("submit", (e) => {
