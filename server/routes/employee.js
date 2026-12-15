@@ -585,13 +585,16 @@ router.post("/completion-logs", (req, res) => {
   res.status(201).json({ ok: true, logId: logRes.lastInsertRowid, log: { ...logRes.row, project_name: project.project_name } });
 });
 
-const MAX_GPS_ACCURACY_METERS = 50;
+const MAX_MOBILE_GPS_ACCURACY_METERS = 50;
+const MAX_DESKTOP_GPS_ACCURACY_METERS = 500;
 
 function validateAttendanceGps(req, office, employeeId) {
   const { latitude, longitude, accuracy, timestamp } = req.body || {};
   const lat = Number(latitude);
   const lng = Number(longitude);
   const acc = Number(accuracy);
+  const isMobile = isMobileUserAgent(req.headers["user-agent"]);
+  const maxAccuracy = isMobile ? MAX_MOBILE_GPS_ACCURACY_METERS : MAX_DESKTOP_GPS_ACCURACY_METERS;
 
   if (
     typeof latitude !== "number" ||
@@ -615,11 +618,11 @@ function validateAttendanceGps(req, office, employeeId) {
     return { ok: false, status: 400, error: "Valid GPS accuracy reading is required." };
   }
 
-  if (acc > MAX_GPS_ACCURACY_METERS) {
+  if (acc > maxAccuracy) {
     return {
       ok: false,
       status: 400,
-      error: `Insufficient GPS accuracy (${Math.round(acc)}m; must be within ${MAX_GPS_ACCURACY_METERS}m). Enable high-accuracy GPS and try again.`
+      error: `Insufficient location accuracy (${Math.round(acc)}m; must be within ${maxAccuracy}m). Enable high-accuracy location and try again.`
     };
   }
 
@@ -679,14 +682,18 @@ function validateAttendanceGps(req, office, employeeId) {
     };
   }
 
-  if (distance > office.radiusMeters) {
+  const permittedRadius = isMobile
+    ? office.radiusMeters
+    : Math.max(office.radiusMeters, office.radiusMeters + Math.min(acc, 350));
+
+  if (distance > permittedRadius) {
     db.insert("attendance_incidents", {
       employee_id: employeeId,
       attendance_id: null,
       incident_type: "LOCATION_EXCESS",
       detected_at: nowIso,
       resumed_at: "",
-      employee_reason: `Blocked attendance ${Math.round(distance)}m outside office radius (${office.radiusMeters}m, accuracy ${Math.round(acc)}m)`,
+      employee_reason: `Blocked attendance ${Math.round(distance)}m outside office radius (${Math.round(permittedRadius)}m, accuracy ${Math.round(acc)}m)`,
       inactive_minutes: 0,
       geo_enc: geoEnc,
       status: "LOGGED"
@@ -696,9 +703,9 @@ function validateAttendanceGps(req, office, employeeId) {
     return {
       ok: false,
       status: 403,
-      error: `Outside authorized office geofence (${Math.round(distance)}m away; permitted radius is ${office.radiusMeters}m).`,
+      error: `Outside authorized office geofence (${Math.round(distance)}m away; permitted radius is ${Math.round(permittedRadius)}m).`,
       distanceMeters: Math.round(distance),
-      permittedRadius: office.radiusMeters
+      permittedRadius: Math.round(permittedRadius)
     };
   }
 

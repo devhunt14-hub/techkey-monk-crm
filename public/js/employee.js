@@ -168,8 +168,9 @@
   }
 
   async function getGpsCoords() {
-    const MAX_ATTEMPTS = 3;
-    const MAX_ACCURACY_METERS = 50;
+    const mobile = isMobileClient();
+    const MAX_ATTEMPTS = mobile ? 3 : 2;
+    const MAX_ACCURACY_METERS = mobile ? 50 : 500;
     let lastCoords = null;
 
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
@@ -179,14 +180,14 @@
         return coords;
       }
       if (attempt < MAX_ATTEMPTS) {
-        TKM.toast(`Improving GPS accuracy (${Math.round(coords.accuracy || 0)}m)... Retrying (${attempt}/${MAX_ATTEMPTS})`);
-        await new Promise((r) => setTimeout(r, 1500));
+        TKM.toast(`Improving location accuracy (${Math.round(coords.accuracy || 0)}m)... Retrying (${attempt}/${MAX_ATTEMPTS})`);
+        await new Promise((r) => setTimeout(r, 1200));
       }
     }
 
     const reportedAcc = lastCoords && typeof lastCoords.accuracy === "number" ? `${Math.round(lastCoords.accuracy)}m` : "unknown";
     throw new Error(
-      `Insufficient GPS accuracy (${reportedAcc}; must be within ${MAX_ACCURACY_METERS}m). Enable High-Accuracy GPS and try again.`
+      `Insufficient location accuracy (${reportedAcc}; must be within ${MAX_ACCURACY_METERS}m). Enable High-Accuracy Location and try again.`
     );
   }
 
