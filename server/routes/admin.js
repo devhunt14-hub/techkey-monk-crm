@@ -1,5 +1,6 @@
 const express = require("express");
-const { db, createNotification, recordAudit, getOfficeSettings, getBufferSettings, ALLOWED_UI_FONTS, nextCode } = require("../db");
+const { db, createNotification, recordAudit, getOfficeSettings, getBufferSettings, getCompanyLeaves, setCompanyLeaves, ALLOWED_UI_FONTS, nextCode } = require("../db");
+const { evaluateEmployeeDeductions } = require("../attendancePolicy");
 const { requireAuth, requireRole, hashPassword, encryptField, decryptField } = require("../security");
 const { broadcastEvent } = require("../events");
 
@@ -948,9 +949,11 @@ router.delete("/tasks/:id", (req, res) => {
 
 // Attendance Monitoring & Geofence Config
 router.get("/attendance", (req, res) => {
-  const empMap = new Map(db.all("employees").map((e) => [e.id, e]));
-  const records = db
-    .all("attendance")
+  const allEmployees = db.all("employees");
+  const empMap = new Map(allEmployees.map((e) => [e.id, e]));
+  const allAttendance = db.all("attendance");
+  const records = allAttendance
+    .slice()
     .sort((a, b) => b.id - a.id)
     .slice(0, 100)
     .map((a) => {
@@ -958,8 +961,48 @@ router.get("/attendance", (req, res) => {
       return e ? { ...a, full_name: e.full_name, emp_id: e.emp_id, designation: e.designation } : null;
     })
     .filter(Boolean);
+  const bufferSettings = getBufferSettings();
+  const companyLeaves = getCompanyLeaves();
   const bufferRules = db.all("buffer_rules").sort((a, b) => b.id - a.id);
-  res.json({ records, officeGeofence: getOfficeSettings(), bufferSettings: getBufferSettings(), bufferRules });
+
+  const monthPrefix = new Date().toISOString().slice(0, 7);
+  const deductionSummary = allEmployees.map((e) => {
+    const empWithSalary = { ...e, salary: Number(decryptField(e.salary_enc) || 0) };
+    const monthRecords = allAttendance.filter(
+      (a) => Number(a.employee_id) === Number(e.id) && String(a.work_date || "").startsWith(monthPrefix)
+    );
+    return evaluateEmployeeDeductions(empWithSalary, monthRecords, bufferSettings, companyLeaves);
+  });
+
+  res.json({
+    records,
+    officeGeofence: getOfficeSettings(),
+    bufferSettings,
+    companyLeaves,
+    deductionSummary,
+    bufferRules
+  });
+});
+
+router.post("/company-leaves", (req, res) => {
+  const { date, reason } = req.body || {};
+  if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(String(date).trim())) {
+    return res.status(400).json({ error: "Valid leave date (YYYY-MM-DD) is required." });
+  }
+  const cleanDate = String(date).trim();
+  const existing = getCompanyLeaves().filter((l) => l.date !== cleanDate);
+  const updated = setCompanyLeaves([...existing, { date: cleanDate, reason: String(reason || "Company Holiday").trim() }]);
+  recordAudit(req.user, "COMPANY_LEAVE_ADDED", "settings", "company_leaves", `${cleanDate} (${reason || "Company Holiday"})`);
+  broadcastEvent("attendance_updated", { summary: `Company leave added: ${cleanDate}` });
+  res.status(201).json({ ok: true, companyLeaves: updated });
+});
+
+router.delete("/company-leaves/:date", (req, res) => {
+  const targetDate = String(req.params.date || "").trim();
+  const updated = setCompanyLeaves(getCompanyLeaves().filter((l) => l.date !== targetDate));
+  recordAudit(req.user, "COMPANY_LEAVE_REMOVED", "settings", "company_leaves", targetDate);
+  broadcastEvent("attendance_updated", { summary: `Company leave removed: ${targetDate}` });
+  res.json({ ok: true, companyLeaves: updated });
 });
 
 // Multiple Buffer Time & Salary Deduction Rules CRUD
@@ -1022,15 +1065,27 @@ router.put("/settings/buffer", (req, res) => {
     shiftEndTime,
     punchInBufferMinutes,
     punchOutBufferMinutes,
-    breakBufferMinutes
+    morningBreakMinutes,
+    eveningBreakMinutes,
+    breakBufferMinutes,
+    workingDaysPerWeek,
+    consecutiveLatePenaltyDays,
+    blockPunchAfterShiftEnd
   } = req.body || {};
 
+  const mBreak = Math.max(0, Math.min(120, Number(morningBreakMinutes ?? 15)));
+  const eBreak = Math.max(0, Math.min(120, Number(eveningBreakMinutes ?? 15)));
   const updated = {
     shiftStartTime: String(shiftStartTime || "09:30"),
     shiftEndTime: String(shiftEndTime || "18:30"),
     punchInBufferMinutes: Math.max(0, Math.min(180, Number(punchInBufferMinutes ?? 15))),
-    punchOutBufferMinutes: Math.max(0, Math.min(180, Number(punchOutBufferMinutes ?? 15))),
-    breakBufferMinutes: Math.max(0, Math.min(240, Number(breakBufferMinutes ?? 45)))
+    punchOutBufferMinutes: Math.max(0, Math.min(180, Number(punchOutBufferMinutes ?? 0))),
+    morningBreakMinutes: mBreak,
+    eveningBreakMinutes: eBreak,
+    breakBufferMinutes: Number(breakBufferMinutes ?? mBreak + eBreak),
+    workingDaysPerWeek: Math.max(1, Math.min(7, Number(workingDaysPerWeek ?? 6))),
+    consecutiveLatePenaltyDays: Math.max(1, Math.min(31, Number(consecutiveLatePenaltyDays ?? 3))),
+    blockPunchAfterShiftEnd: blockPunchAfterShiftEnd !== false
   };
 
   db.setSetting("attendance_buffer", JSON.stringify(updated));
@@ -1039,7 +1094,7 @@ router.put("/settings/buffer", (req, res) => {
     "BUFFER_TIMINGS_UPDATED",
     "settings",
     "attendance_buffer",
-    `Shift ${updated.shiftStartTime}-${updated.shiftEndTime}, InBuffer ${updated.punchInBufferMinutes}m, OutBuffer ${updated.punchOutBufferMinutes}m, Break ${updated.breakBufferMinutes}m`
+    `Shift ${updated.shiftStartTime}-${updated.shiftEndTime}, InBuffer ${updated.punchInBufferMinutes}m, Breaks ${updated.morningBreakMinutes}m+${updated.eveningBreakMinutes}m`
   );
   broadcastEvent("attendance_updated", { summary: "Buffer timings updated" });
   res.json({ ok: true, bufferSettings: updated });

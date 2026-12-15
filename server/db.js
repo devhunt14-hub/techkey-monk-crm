@@ -291,8 +291,13 @@ const DEFAULT_BUFFER = {
   shiftStartTime: "09:30",
   shiftEndTime: "18:30",
   punchInBufferMinutes: 15,
-  punchOutBufferMinutes: 15,
-  breakBufferMinutes: 45
+  punchOutBufferMinutes: 0,
+  morningBreakMinutes: 15,
+  eveningBreakMinutes: 15,
+  breakBufferMinutes: 30,
+  workingDaysPerWeek: 6,
+  consecutiveLatePenaltyDays: 3,
+  blockPunchAfterShiftEnd: true
 };
 
 function getBufferSettings() {
@@ -303,6 +308,26 @@ function getBufferSettings() {
   } catch {
     return { ...DEFAULT_BUFFER };
   }
+}
+
+function getCompanyLeaves() {
+  const val = db.getSetting("company_leaves");
+  if (!val) return [];
+  try {
+    const arr = JSON.parse(val);
+    return Array.isArray(arr) ? arr.sort((a, b) => String(b.date).localeCompare(String(a.date))) : [];
+  } catch {
+    return [];
+  }
+}
+
+function setCompanyLeaves(leaves) {
+  const clean = (Array.isArray(leaves) ? leaves : [])
+    .filter((l) => l && /^\d{4}-\d{2}-\d{2}$/.test(String(l.date || "")))
+    .map((l) => ({ date: String(l.date), reason: String(l.reason || "Company Holiday").trim() }))
+    .sort((a, b) => b.date.localeCompare(a.date));
+  db.setSetting("company_leaves", JSON.stringify(clean));
+  return clean;
 }
 
 const ALLOWED_UI_FONTS = ["Figtree", "Poppins", "Inter"];
@@ -383,6 +408,8 @@ module.exports = {
   recordAudit,
   getOfficeSettings,
   getBufferSettings,
+  getCompanyLeaves,
+  setCompanyLeaves,
   getUiSettings,
   ALLOWED_UI_FONTS,
   nextCode

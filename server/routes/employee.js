@@ -1,5 +1,6 @@
 const express = require("express");
 const { db, createNotification, recordAudit, getOfficeSettings, getBufferSettings } = require("../db");
+const { getIstParts, parseTimeMinutes } = require("../attendancePolicy");
 const { requireAuth, requireRole, decryptField, encryptField, haversineMeters } = require("../security");
 const { broadcastEvent } = require("../events");
 
@@ -60,6 +61,50 @@ function maskValue(val, visibleTail = 4) {
   const clean = String(val).trim();
   if (clean.length <= visibleTail) return clean;
   return `${"*".repeat(Math.max(4, clean.length - visibleTail))}${clean.slice(-visibleTail)}`;
+}
+
+function getBreakSettingKey(employeeId, dateStr) {
+  return `emp_break:${employeeId}:${dateStr}`;
+}
+
+function getTodayBreakState(employeeId, bufferSettings) {
+  const { dateStr } = getIstParts();
+  const raw = db.getSetting(getBreakSettingKey(employeeId, dateStr));
+  const morningLimit = Number(bufferSettings.morningBreakMinutes ?? 15);
+  const eveningLimit = Number(bufferSettings.eveningBreakMinutes ?? 15);
+  const defaults = {
+    date: dateStr,
+    morningTaken: false,
+    morningMinutesUsed: 0,
+    eveningTaken: false,
+    eveningMinutesUsed: 0,
+    morningClaimedToEvening: false,
+    eveningAllowedMinutes: eveningLimit,
+    morningAllowedMinutes: morningLimit,
+    activeBreakType: null,
+    activeBreakStart: null
+  };
+  if (!raw) return defaults;
+  try {
+    const parsed = { ...defaults, ...JSON.parse(raw) };
+    parsed.eveningAllowedMinutes = parsed.morningClaimedToEvening ? morningLimit + eveningLimit : eveningLimit;
+    parsed.morningAllowedMinutes = parsed.morningClaimedToEvening ? 0 : morningLimit;
+    return parsed;
+  } catch {
+    return defaults;
+  }
+}
+
+function saveTodayBreakState(employeeId, state) {
+  const { dateStr } = getIstParts();
+  db.setSetting(getBreakSettingKey(employeeId, dateStr), JSON.stringify(state));
+}
+
+function isAfterShiftEnd(bufferSettings) {
+  if (bufferSettings.blockPunchAfterShiftEnd === false) return false;
+  const { totalMinutes } = getIstParts();
+  const shiftEndMins = parseTimeMinutes(bufferSettings.shiftEndTime, 18 * 60 + 30);
+  return totalMinutes > shiftEndMins;
 }
 
 router.get("/dashboard", (req, res) => {
@@ -193,7 +238,8 @@ router.get("/dashboard", (req, res) => {
     officeGeofence: office,
     bufferSettings,
     bufferRules,
-    lockedIncident
+    lockedIncident,
+    todayBreak: getTodayBreakState(emp.id, bufferSettings)
   });
 });
 
@@ -476,6 +522,13 @@ router.post("/completion-logs", (req, res) => {
 });
 
 router.post("/attendance/punch-in", (req, res) => {
+  const bufferSettings = getBufferSettings();
+  if (isAfterShiftEnd(bufferSettings)) {
+    return res.status(403).json({
+      error: `Shift ended at ${bufferSettings.shiftEndTime || "18:30"} (6:30 PM). Punch-in is closed for today.`
+    });
+  }
+
   const locked = db.find(
     "attendance_incidents",
     (i) => i.employee_id === req.user.employeeId && i.status === "LOCKED"
@@ -622,6 +675,13 @@ router.post("/attendance/incident", (req, res) => {
 });
 
 router.post("/attendance/unlock-repunch", (req, res) => {
+  const bufferSettings = getBufferSettings();
+  if (isAfterShiftEnd(bufferSettings)) {
+    return res.status(403).json({
+      error: `Shift ended at ${bufferSettings.shiftEndTime || "18:30"} (6:30 PM). Re-punch-in is closed for today.`
+    });
+  }
+
   const { reason, latitude, longitude } = req.body || {};
   if (!reason || String(reason).trim().length < 3) {
     return res.status(400).json({ error: "Please provide a clear reason before re-punching in." });
@@ -734,6 +794,70 @@ router.post("/attendance/punch-out", (req, res) => {
   broadcastEvent("attendance_updated", { employeeId: req.user.employeeId, action: "punch-out" });
 
   res.json({ ok: true, totalMinutes, punchOutAt: now.toISOString() });
+});
+
+router.post("/breaks/claim-evening", (req, res) => {
+  const bufferSettings = getBufferSettings();
+  const state = getTodayBreakState(req.user.employeeId, bufferSettings);
+  if (state.morningTaken || state.morningMinutesUsed > 0) {
+    return res.status(400).json({ error: "Morning break was already used today and cannot be claimed to evening." });
+  }
+  if (state.morningClaimedToEvening) {
+    return res.json({ ok: true, todayBreak: state });
+  }
+  state.morningClaimedToEvening = true;
+  state.morningAllowedMinutes = 0;
+  state.eveningAllowedMinutes =
+    Number(bufferSettings.morningBreakMinutes ?? 15) + Number(bufferSettings.eveningBreakMinutes ?? 15);
+  saveTodayBreakState(req.user.employeeId, state);
+  recordAudit(req.user, "BREAK_CLAIMED_TO_EVENING", "attendance", req.user.employeeId, "Claimed 15m morning break to 30m evening break");
+  res.json({ ok: true, todayBreak: state });
+});
+
+router.post("/breaks/start", (req, res) => {
+  const { type } = req.body || {};
+  if (!["morning", "evening"].includes(type)) {
+    return res.status(400).json({ error: "Break type must be morning or evening." });
+  }
+  const bufferSettings = getBufferSettings();
+  const state = getTodayBreakState(req.user.employeeId, bufferSettings);
+  if (state.activeBreakType) {
+    return res.status(400).json({ error: `A ${state.activeBreakType} break is already running.` });
+  }
+  if (type === "morning" && state.morningClaimedToEvening) {
+    return res.status(400).json({ error: "Morning break was claimed to evening today." });
+  }
+  if (type === "morning" && state.morningTaken) {
+    return res.status(400).json({ error: "Morning break already completed today." });
+  }
+  if (type === "evening" && state.eveningTaken) {
+    return res.status(400).json({ error: "Evening break already completed today." });
+  }
+
+  state.activeBreakType = type;
+  state.activeBreakStart = new Date().toISOString();
+  saveTodayBreakState(req.user.employeeId, state);
+  res.json({ ok: true, todayBreak: state });
+});
+
+router.post("/breaks/end", (req, res) => {
+  const bufferSettings = getBufferSettings();
+  const state = getTodayBreakState(req.user.employeeId, bufferSettings);
+  if (!state.activeBreakType || !state.activeBreakStart) {
+    return res.status(400).json({ error: "No active break running." });
+  }
+  const mins = Math.max(1, Math.round((Date.now() - new Date(state.activeBreakStart).getTime()) / 60000));
+  if (state.activeBreakType === "morning") {
+    state.morningTaken = true;
+    state.morningMinutesUsed += mins;
+  } else {
+    state.eveningTaken = true;
+    state.eveningMinutesUsed += mins;
+  }
+  state.activeBreakType = null;
+  state.activeBreakStart = null;
+  saveTodayBreakState(req.user.employeeId, state);
+  res.json({ ok: true, todayBreak: state });
 });
 
 module.exports = router;

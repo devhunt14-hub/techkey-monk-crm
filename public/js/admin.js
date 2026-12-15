@@ -52,6 +52,8 @@
       attendance: attendance.records,
       officeGeofence: attendance.officeGeofence,
       bufferSettings: attendance.bufferSettings || {},
+      companyLeaves: attendance.companyLeaves || [],
+      deductionSummary: attendance.deductionSummary || [],
       bufferRules: attendance.bufferRules || [],
       quotations: quotations.quotations,
       invoices: invoices.invoices
@@ -1722,9 +1724,15 @@
       shiftStartTime: "09:30",
       shiftEndTime: "18:30",
       punchInBufferMinutes: 15,
-      punchOutBufferMinutes: 15,
-      breakBufferMinutes: 45
+      punchOutBufferMinutes: 0,
+      morningBreakMinutes: 15,
+      eveningBreakMinutes: 15,
+      breakBufferMinutes: 30,
+      workingDaysPerWeek: 6,
+      consecutiveLatePenaltyDays: 3
     };
+    const leaves = cache.companyLeaves || [];
+    const deductions = cache.deductionSummary || [];
     TKM.els.contentArea.innerHTML = `
       <div class="card">
         <div class="card-header"><h3>Office Geofence Settings</h3></div>
@@ -1738,15 +1746,98 @@
       </div>
 
       <div class="card">
-        <div class="card-header"><h3>Buffer Timings Configuration</h3></div>
+        <div class="card-header">
+          <div>
+            <h3>Buffer Timings &amp; Break Configuration</h3>
+            <small style="color:var(--color-text-muted);">Shift 09:30 AM – 06:30 PM (no punch-in after 6:30 PM). Buffer 09:30–09:45 AM; late punch-in deducts from 09:30 AM. 3 consecutive late days = half-day deduction. Breaks (15m + 15m = 30m) have 0 deduction.</small>
+          </div>
+        </div>
         <form id="buffer-form" class="form-grid">
-          <div class="form-group"><label>Shift Start Time</label><input type="time" id="bf-start" value="${TKM.esc(b.shiftStartTime)}" required></div>
-          <div class="form-group"><label>Shift End Time</label><input type="time" id="bf-end" value="${TKM.esc(b.shiftEndTime)}" required></div>
-          <div class="form-group"><label>Punch-In Buffer Time (mins)</label><input type="number" id="bf-in" min="0" max="180" value="${Number(b.punchInBufferMinutes ?? 15)}" required></div>
-          <div class="form-group"><label>Punch-Out Buffer Time (mins)</label><input type="number" id="bf-out" min="0" max="180" value="${Number(b.punchOutBufferMinutes ?? 15)}" required></div>
-          <div class="form-group full"><label>Daily Break / Buffer Time (mins)</label><input type="number" id="bf-break" min="0" max="240" value="${Number(b.breakBufferMinutes ?? 45)}" required></div>
+          <div class="form-group"><label>Shift Start Time</label><input type="time" id="bf-start" value="${TKM.esc(b.shiftStartTime || "09:30")}" required></div>
+          <div class="form-group"><label>Shift End Time (Punch-In Cutoff)</label><input type="time" id="bf-end" value="${TKM.esc(b.shiftEndTime || "18:30")}" required></div>
+          <div class="form-group"><label>Punch-In Buffer (mins)</label><input type="number" id="bf-in" min="0" max="180" value="${Number(b.punchInBufferMinutes ?? 15)}" required></div>
+          <div class="form-group"><label>Consecutive Late Days (Half-Day Penalty)</label><input type="number" id="bf-streak" min="1" max="31" value="${Number(b.consecutiveLatePenaltyDays ?? 3)}" required></div>
+          <div class="form-group"><label>Morning Break (mins, 0 deduction)</label><input type="number" id="bf-mbreak" min="0" max="120" value="${Number(b.morningBreakMinutes ?? 15)}" required></div>
+          <div class="form-group"><label>Evening Break (mins, 0 deduction)</label><input type="number" id="bf-ebreak" min="0" max="120" value="${Number(b.eveningBreakMinutes ?? 15)}" required></div>
+          <div class="form-group"><label>Working Days / Week (Sunday Holiday)</label><input type="number" id="bf-wdays" min="1" max="7" value="${Number(b.workingDaysPerWeek ?? 6)}" required></div>
+          <div class="form-group"><label>Punch-Out Buffer (mins)</label><input type="number" id="bf-out" min="0" max="180" value="${Number(b.punchOutBufferMinutes ?? 0)}" required></div>
           <div class="form-group full"><button type="submit" class="btn btn-primary">Save Buffer Timings</button></div>
         </form>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3>Company Leaves &amp; Holidays (${leaves.length})</h3>
+            <small style="color:var(--color-text-muted);">Every Sunday is automatically a weekly holiday. No salary deduction on Sundays or Company Leaves.</small>
+          </div>
+        </div>
+        <form id="company-leave-form" class="form-grid" style="margin-bottom:1rem;">
+          <div class="form-group"><label>Leave Date</label><input type="date" id="cl-leave-date" required></div>
+          <div class="form-group"><label>Holiday / Leave Reason</label><input type="text" id="cl-leave-reason" placeholder="e.g. Pongal, Republic Day, Company Off" required></div>
+          <div class="form-group full"><button type="submit" class="btn btn-dark btn-sm">+ Add Company Leave</button></div>
+        </form>
+        <div class="table-wrap task-table-scroll">
+          <table class="data-table task-table-single">
+            <thead><tr><th>Date</th><th>Reason</th><th>Actions</th></tr></thead>
+            <tbody>
+              ${
+                leaves.length === 0
+                  ? `<tr><td colspan="3">No company leaves added yet. Sundays are always holidays.</td></tr>`
+                  : leaves
+                      .map(
+                        (l) => `
+                  <tr>
+                    <td><strong>${TKM.esc(l.date)}</strong></td>
+                    <td>${TKM.esc(l.reason)}</td>
+                    <td>
+                      <div class="table-actions-inline">
+                        <button type="button" class="table-icon-btn is-danger" data-del-leave="${TKM.esc(l.date)}" data-tooltip="Delete" title="Delete" aria-label="Delete">${TKM.icons.trash}</button>
+                      </div>
+                    </td>
+                  </tr>`
+                      )
+                      .join("")
+              }
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3>Monthly Salary &amp; Late Deduction Summary</h3>
+            <small style="color:var(--color-text-muted);">6-day week (26 working days/mo): Rs. 15,000 = Rs. 72.11/hr (Rs. 1.20/min). Late beyond buffer deducts from 09:30 AM; 3 consecutive late days = half-day deduction.</small>
+          </div>
+        </div>
+        <div class="table-wrap task-table-scroll">
+          <table class="data-table task-table-single">
+            <thead><tr><th>Employee</th><th>Salary</th><th>Hourly Rate</th><th>Days</th><th>Late Days</th><th>Late Mins</th><th>Half-Day Penalties</th><th>Deduction</th><th>Net Salary</th></tr></thead>
+            <tbody>
+              ${
+                deductions.length === 0
+                  ? `<tr><td colspan="9">No employees found.</td></tr>`
+                  : deductions
+                      .map(
+                        (d) => `
+                  <tr>
+                    <td><strong>${TKM.esc(d.full_name)}</strong> <small>(${TKM.esc(d.emp_id)})</small></td>
+                    <td>${TKM.formatINR(d.rates.monthlySalary)}</td>
+                    <td>${TKM.formatINR(d.rates.hourlyRate)}/hr</td>
+                    <td>${d.daysPresent}</td>
+                    <td>${d.totalLateCount}</td>
+                    <td>${d.totalLateMinutes}m</td>
+                    <td>${d.halfDayPenalties}</td>
+                    <td><strong style="color:var(--color-accent);">${TKM.formatINR(d.totalDeduction)}</strong></td>
+                    <td><strong>${TKM.formatINR(d.netSalary)}</strong></td>
+                  </tr>`
+                      )
+                      .join("")
+              }
+            </tbody>
+          </table>
+        </div>
       </div>
 
       <div class="card">
@@ -1839,6 +1930,8 @@
     document.getElementById("buffer-form").addEventListener("submit", (e) => {
       e.preventDefault();
       TKM.safeRun(async () => {
+        const mBreak = Number(document.getElementById("bf-mbreak").value);
+        const eBreak = Number(document.getElementById("bf-ebreak").value);
         await TKM.request("/api/admin/settings/buffer", {
           method: "PUT",
           body: JSON.stringify({
@@ -1846,13 +1939,42 @@
             shiftEndTime: document.getElementById("bf-end").value,
             punchInBufferMinutes: Number(document.getElementById("bf-in").value),
             punchOutBufferMinutes: Number(document.getElementById("bf-out").value),
-            breakBufferMinutes: Number(document.getElementById("bf-break").value)
+            morningBreakMinutes: mBreak,
+            eveningBreakMinutes: eBreak,
+            breakBufferMinutes: mBreak + eBreak,
+            workingDaysPerWeek: Number(document.getElementById("bf-wdays").value),
+            consecutiveLatePenaltyDays: Number(document.getElementById("bf-streak").value)
           })
         });
-        TKM.toast("Buffer timings saved.");
+        TKM.toast("Buffer timings & break configuration saved.");
         await loadAll();
       });
     });
+
+    document.getElementById("company-leave-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      TKM.safeRun(async () => {
+        await TKM.request("/api/admin/company-leaves", {
+          method: "POST",
+          body: JSON.stringify({
+            date: document.getElementById("cl-leave-date").value,
+            reason: document.getElementById("cl-leave-reason").value
+          })
+        });
+        TKM.toast("Company leave added.");
+        await loadAll();
+      });
+    });
+
+    TKM.els.contentArea.querySelectorAll("[data-del-leave]").forEach((btn) =>
+      btn.addEventListener("click", () =>
+        TKM.safeRun(async () => {
+          await TKM.request(`/api/admin/company-leaves/${btn.dataset.delLeave}`, { method: "DELETE" });
+          TKM.toast("Company leave removed.");
+          await loadAll();
+        })
+      )
+    );
 
     document.getElementById("add-buffer-rule-btn").addEventListener("click", () => {
       TKM.openModal(

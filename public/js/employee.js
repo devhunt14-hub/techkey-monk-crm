@@ -195,7 +195,7 @@
             </p>
             ${
               cache.bufferSettings
-                ? `<p style="font-size:0.78rem;color:var(--color-canvas-soft);margin-top:0.2rem;">Shift: ${TKM.esc(cache.bufferSettings.shiftStartTime)} – ${TKM.esc(cache.bufferSettings.shiftEndTime)} &bull; Punch-In Buffer: ${cache.bufferSettings.punchInBufferMinutes}m &bull; Punch-Out Buffer: ${cache.bufferSettings.punchOutBufferMinutes}m &bull; Break Buffer: ${cache.bufferSettings.breakBufferMinutes}m</p>`
+                ? `<p style="font-size:0.78rem;color:var(--color-canvas-soft);margin-top:0.2rem;">Shift: ${TKM.esc(cache.bufferSettings.shiftStartTime || "09:30")} – ${TKM.esc(cache.bufferSettings.shiftEndTime || "18:30")} (No punch-in after 6:30 PM) &bull; Buffer: ${Number(cache.bufferSettings.punchInBufferMinutes ?? 15)}m &bull; Breaks: ${Number(cache.bufferSettings.morningBreakMinutes ?? 15)}m AM + ${Number(cache.bufferSettings.eveningBreakMinutes ?? 15)}m PM (0 deduction)</p>`
                 : ""
             }
           </div>
@@ -213,6 +213,40 @@
           </div>
         </div>`
       }
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3>Daily Break Tracker (30m Total &bull; No Salary Deduction)</h3>
+            <small style="color:var(--color-text-muted);">15m Morning + 15m Evening. Skip Morning break to claim a 30m Evening break.</small>
+          </div>
+          ${
+            cache.todayBreak && !cache.todayBreak.morningTaken && !cache.todayBreak.morningClaimedToEvening && !cache.todayBreak.activeBreakType
+              ? `<button type="button" class="btn btn-outline btn-sm" id="claim-evening-break-btn">Claim Morning Break to Evening (30m)</button>`
+              : cache.todayBreak && cache.todayBreak.morningClaimedToEvening
+                ? `<span class="badge badge-green">30m Evening Break Claimed</span>`
+                : ""
+          }
+        </div>
+        <div style="display:flex;gap:0.75rem;flex-wrap:wrap;align-items:center;">
+          ${(() => {
+            const tb = cache.todayBreak || { morningAllowedMinutes: 15, eveningAllowedMinutes: 15 };
+            if (tb.activeBreakType) {
+              return `<span class="badge badge-amber">Active ${TKM.esc(tb.activeBreakType)} break running</span>
+                      <button type="button" class="btn btn-primary btn-sm" id="end-break-btn">End Break</button>`;
+            }
+            const mBtn = tb.morningClaimedToEvening
+              ? `<span class="badge badge-gray">Morning: Claimed to Evening (0m)</span>`
+              : tb.morningTaken
+                ? `<span class="badge badge-green">Morning: Used (${tb.morningMinutesUsed}m)</span>`
+                : `<button type="button" class="btn btn-dark btn-sm" data-start-break="morning">Start Morning Break (${tb.morningAllowedMinutes}m)</button>`;
+            const eBtn = tb.eveningTaken
+              ? `<span class="badge badge-green">Evening: Used (${tb.eveningMinutesUsed}m)</span>`
+              : `<button type="button" class="btn btn-dark btn-sm" data-start-break="evening">Start Evening Break (${tb.eveningAllowedMinutes}m)</button>`;
+            return `${mBtn} ${eBtn}`;
+          })()}
+        </div>
+      </div>
 
       <div class="kpi-grid">
         <button type="button" class="kpi-card is-clickable" data-nav-tab="tasks"><span>Assigned Tasks</span><strong>${assigned}</strong></button>
@@ -275,6 +309,41 @@
     if (punchInBtn) punchInBtn.addEventListener("click", () => handlePunch("punch-in"));
     const punchOutBtn = document.getElementById("punch-out-btn");
     if (punchOutBtn) punchOutBtn.addEventListener("click", () => handlePunch("punch-out"));
+
+    const claimBreakBtn = document.getElementById("claim-evening-break-btn");
+    if (claimBreakBtn) {
+      claimBreakBtn.addEventListener("click", () =>
+        TKM.safeRun(async () => {
+          await TKM.request("/api/employee/breaks/claim-evening", { method: "POST" });
+          TKM.toast("Morning 15m break claimed to Evening (30m available).");
+          await loadData();
+        })
+      );
+    }
+
+    TKM.els.contentArea.querySelectorAll("[data-start-break]").forEach((btn) =>
+      btn.addEventListener("click", () =>
+        TKM.safeRun(async () => {
+          await TKM.request("/api/employee/breaks/start", {
+            method: "POST",
+            body: JSON.stringify({ type: btn.dataset.startBreak })
+          });
+          TKM.toast("Break started (no salary deduction).");
+          await loadData();
+        })
+      )
+    );
+
+    const endBreakBtn = document.getElementById("end-break-btn");
+    if (endBreakBtn) {
+      endBreakBtn.addEventListener("click", () =>
+        TKM.safeRun(async () => {
+          await TKM.request("/api/employee/breaks/end", { method: "POST" });
+          TKM.toast("Break ended.");
+          await loadData();
+        })
+      );
+    }
   }
 
   function renderTasks() {
