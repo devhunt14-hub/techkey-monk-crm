@@ -511,7 +511,8 @@ button {
 .app-shell[hidden],
 .auth-screen[hidden],
 .modal-backdrop[hidden],
-.notif-dropdown[hidden] {
+.notif-dropdown[hidden],
+.font-dropdown[hidden] {
   display: none !important;
 }
 
@@ -691,7 +692,8 @@ button {
   background-color: #10B981;
 }
 
-.notif-wrap {
+.notif-wrap,
+.font-gear-wrap {
   position: relative;
 }
 
@@ -705,6 +707,99 @@ button {
   justify-content: center;
   position: relative;
   background-color: #fff;
+  color: var(--color-text-main);
+  transition: background-color var(--transition-fast), border-color var(--transition-fast);
+}
+
+.icon-btn:hover {
+  background-color: var(--color-surface-light);
+  border-color: rgba(18, 22, 32, 0.25);
+}
+
+.font-dropdown {
+  position: absolute;
+  right: 0;
+  top: 46px;
+  width: 245px;
+  background-color: #fff;
+  border: 1px solid var(--color-border-light);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-lg);
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.font-dropdown-head {
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--color-border-light);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.86rem;
+  color: var(--color-text-main);
+}
+
+.font-dropdown-sub {
+  font-size: 0.72rem;
+  color: var(--color-text-muted);
+  font-weight: 500;
+}
+
+.font-option-list {
+  padding: 0.4rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.font-option-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.55rem 0.7rem;
+  border-radius: var(--radius-sm);
+  text-align: left;
+  background: transparent;
+  transition: background-color var(--transition-fast);
+}
+
+.font-option-btn:hover {
+  background-color: var(--color-surface-light);
+}
+
+.font-option-btn.is-active {
+  background-color: rgba(234, 238, 203, 0.45);
+}
+
+.font-option-meta {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+}
+
+.font-option-meta strong {
+  font-size: 0.88rem;
+  color: var(--color-text-main);
+}
+
+.font-option-meta small {
+  font-size: 0.72rem;
+  color: var(--color-text-muted);
+}
+
+.font-option-check {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--color-accent);
+  opacity: 0;
+}
+
+.font-option-btn.is-active .font-option-check {
+  opacity: 1;
 }
 
 .notif-badge {
@@ -1336,7 +1431,8 @@ button {
     font-size: 0.72rem;
   }
 
-  .notif-dropdown {
+  .notif-dropdown,
+  .font-dropdown {
     width: min(310px, calc(100vw - 1.5rem));
     right: 0;
   }

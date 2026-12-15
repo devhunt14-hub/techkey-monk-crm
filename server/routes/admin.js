@@ -1,5 +1,5 @@
 const express = require("express");
-const { db, createNotification, recordAudit, getOfficeSettings, getBufferSettings, nextCode } = require("../db");
+const { db, createNotification, recordAudit, getOfficeSettings, getBufferSettings, ALLOWED_UI_FONTS, nextCode } = require("../db");
 const { requireAuth, requireRole, hashPassword, encryptField, decryptField } = require("../security");
 const { broadcastEvent } = require("../events");
 
@@ -992,6 +992,17 @@ router.put("/settings/geofence", (req, res) => {
   recordAudit(req.user, "GEOFENCE_UPDATED", "settings", "office_geofence", `${latitude}, ${longitude} (${updated.radiusMeters}m)`);
   broadcastEvent("attendance_updated", { summary: "Office geofence configuration updated" });
   res.json({ ok: true, officeGeofence: updated });
+});
+
+router.put("/settings/font", (req, res) => {
+  const { fontFamily } = req.body || {};
+  if (!ALLOWED_UI_FONTS.includes(fontFamily)) {
+    return res.status(400).json({ error: `Font must be one of: ${ALLOWED_UI_FONTS.join(", ")}` });
+  }
+  db.setSetting("ui_font", fontFamily);
+  recordAudit(req.user, "FONT_UPDATED", "settings", "ui_font", fontFamily);
+  broadcastEvent("ui_settings_updated", { fontFamily, summary: `Workspace font changed to ${fontFamily}` });
+  res.json({ ok: true, fontFamily });
 });
 
 // Services CRUD

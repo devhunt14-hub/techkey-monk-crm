@@ -2,7 +2,7 @@ const path = require("node:path");
 const express = require("express");
 const cookieParser = require("cookie-parser");
 const config = require("./config");
-const { db } = require("./db");
+const { db, getUiSettings } = require("./db");
 const { verifyToken } = require("./security");
 const { addSubscriber } = require("./events");
 const { ensureFreshFromTurso, syncDirtyToTurso, getTursoStatus } = require("./turso");
@@ -89,6 +89,9 @@ app.use("/api/employee", employeeRoutes);
 app.use("/api/client", clientRoutes);
 app.use("/api/billing", billingRoutes);
 app.use("/api/notifications", notificationRoutes);
+app.get("/api/settings/ui", (req, res) => {
+  res.json(getUiSettings());
+});
 
 // Serve Frontend (clean routes + static files)
 app.get("/admin", (req, res) => res.sendFile(path.join(config.PUBLIC_DIR, "admin.html")));

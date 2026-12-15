@@ -305,6 +305,14 @@ function getBufferSettings() {
   }
 }
 
+const ALLOWED_UI_FONTS = ["Figtree", "Poppins", "Inter"];
+
+function getUiSettings() {
+  const val = db.getSetting("ui_font");
+  const fontFamily = ALLOWED_UI_FONTS.includes(val) ? val : "Figtree";
+  return { fontFamily };
+}
+
 function nextCode(prefix, table, column) {
   const rows = tables[table] || [];
   const codeField =
@@ -375,5 +383,7 @@ module.exports = {
   recordAudit,
   getOfficeSettings,
   getBufferSettings,
+  getUiSettings,
+  ALLOWED_UI_FONTS,
   nextCode
 };

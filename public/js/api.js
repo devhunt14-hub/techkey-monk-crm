@@ -7,6 +7,46 @@
     CLIENT: "/client"
   };
 
+  const FONT_MAP = {
+    Figtree: "'Figtree', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
+    Poppins: "'Poppins', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
+    Inter: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif"
+  };
+
+  function applyFont(fontName) {
+    const resolved = FONT_MAP[fontName] ? fontName : "Figtree";
+    document.documentElement.style.setProperty("--font-family-primary", FONT_MAP[resolved]);
+    try {
+      localStorage.setItem("tkm_ui_font", resolved);
+    } catch {
+      // Ignore storage errors
+    }
+    document.querySelectorAll(".font-option-btn").forEach((btn) => {
+      btn.classList.toggle("is-active", btn.dataset.font === resolved);
+    });
+    return resolved;
+  }
+
+  try {
+    const cachedFont = localStorage.getItem("tkm_ui_font");
+    if (cachedFont && FONT_MAP[cachedFont]) {
+      applyFont(cachedFont);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+
+  async function syncUiFont() {
+    try {
+      const data = await request("/api/settings/ui");
+      if (data && data.fontFamily) {
+        applyFont(data.fontFamily);
+      }
+    } catch {
+      // Ignore transient errors
+    }
+  }
+
   const state = {
     user: null,
     activeTab: "",
@@ -294,6 +334,20 @@
       });
     });
 
+    sse.addEventListener("ui_settings_updated", (e) => {
+      try {
+        const payload = JSON.parse(e.data || "{}");
+        if (payload.fontFamily) {
+          applyFont(payload.fontFamily);
+          toast(`Live Sync: Workspace font set to ${payload.fontFamily}`);
+          return;
+        }
+      } catch {
+        // Fallback to fetching UI settings
+      }
+      syncUiFont();
+    });
+
     state.sse = sse;
   }
 
@@ -354,6 +408,7 @@
   }
 
   async function bootLoginPage() {
+    syncUiFont();
     try {
       const { user } = await request("/api/auth/me");
       if (user && ROLE_HOME[user.role]) {
@@ -448,16 +503,48 @@
 
     document.getElementById("notif-btn").addEventListener("click", () => {
       const dd = document.getElementById("notif-dropdown");
+      const fontDd = document.getElementById("font-settings-dropdown");
+      if (fontDd) fontDd.hidden = true;
       dd.hidden = !dd.hidden;
     });
     document.getElementById("mark-all-read-btn").addEventListener("click", async () => {
       await request("/api/notifications/read-all", { method: "POST" });
       loadNotifications();
     });
+
+    const fontBtn = document.getElementById("font-settings-btn");
+    const fontDd = document.getElementById("font-settings-dropdown");
+    if (fontBtn && fontDd) {
+      fontBtn.addEventListener("click", () => {
+        const notifDd = document.getElementById("notif-dropdown");
+        if (notifDd) notifDd.hidden = true;
+        fontDd.hidden = !fontDd.hidden;
+      });
+
+      fontDd.querySelectorAll(".font-option-btn").forEach((btn) => {
+        btn.addEventListener("click", () =>
+          safeRun(async () => {
+            const chosen = btn.dataset.font;
+            applyFont(chosen);
+            fontDd.hidden = true;
+            await request("/api/admin/settings/font", {
+              method: "PUT",
+              body: JSON.stringify({ fontFamily: chosen })
+            });
+            toast(`Font changed to ${chosen}`);
+          })
+        );
+      });
+    }
+
     document.addEventListener("click", (e) => {
       if (!e.target.closest(".notif-wrap")) {
         const dd = document.getElementById("notif-dropdown");
         if (dd) dd.hidden = true;
+      }
+      if (!e.target.closest(".font-gear-wrap")) {
+        const fd = document.getElementById("font-settings-dropdown");
+        if (fd) fd.hidden = true;
       }
     });
 
@@ -466,6 +553,7 @@
       if (e.target.id === "app-modal") closeModal();
     });
 
+    syncUiFont();
     connectSSE();
     loadNotifications();
     onReady();
@@ -485,6 +573,7 @@
     closeModal,
     renderNav,
     loadNotifications,
+    applyFont,
     bootLoginPage,
     bootRolePage
   };
