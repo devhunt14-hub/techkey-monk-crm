@@ -1146,19 +1146,52 @@ router.put("/settings/buffer", (req, res) => {
 });
 
 router.put("/settings/geofence", (req, res) => {
-  const { name, address, latitude, longitude, radiusMeters } = req.body || {};
-  if (typeof latitude !== "number" || typeof longitude !== "number" || typeof radiusMeters !== "number") {
-    return res.status(400).json({ error: "Latitude, longitude, and radiusMeters must be numbers." });
+  const {
+    name,
+    address,
+    latitude,
+    longitude,
+    mobileLatitude,
+    mobileLongitude,
+    desktopLatitude,
+    desktopLongitude,
+    radiusMeters
+  } = req.body || {};
+
+  const mLat = Number(mobileLatitude ?? latitude);
+  const mLng = Number(mobileLongitude ?? longitude);
+  const dLat = Number(desktopLatitude ?? latitude ?? mLat);
+  const dLng = Number(desktopLongitude ?? longitude ?? mLng);
+  const rad = Number(radiusMeters);
+
+  if (
+    !Number.isFinite(mLat) ||
+    !Number.isFinite(mLng) ||
+    !Number.isFinite(dLat) ||
+    !Number.isFinite(dLng) ||
+    !Number.isFinite(rad)
+  ) {
+    return res.status(400).json({ error: "Mobile coordinates, Desktop/Laptop coordinates, and radiusMeters must be valid numbers." });
   }
   const updated = {
     name: name || "Techkey Monk HQ",
     address: address || "",
-    latitude,
-    longitude,
-    radiusMeters: Math.max(25, Math.min(5000, radiusMeters))
+    latitude: mLat,
+    longitude: mLng,
+    mobileLatitude: mLat,
+    mobileLongitude: mLng,
+    desktopLatitude: dLat,
+    desktopLongitude: dLng,
+    radiusMeters: Math.max(25, Math.min(5000, rad))
   };
   db.setSetting("office_geofence", JSON.stringify(updated));
-  recordAudit(req.user, "GEOFENCE_UPDATED", "settings", "office_geofence", `${latitude}, ${longitude} (${updated.radiusMeters}m)`);
+  recordAudit(
+    req.user,
+    "GEOFENCE_UPDATED",
+    "settings",
+    "office_geofence",
+    `Mobile: ${mLat},${mLng} | Desktop: ${dLat},${dLng} (${updated.radiusMeters}m)`
+  );
   broadcastEvent("attendance_updated", { summary: "Office geofence configuration updated" });
   res.json({ ok: true, officeGeofence: updated });
 });

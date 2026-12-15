@@ -626,8 +626,15 @@ function validateAttendanceGps(req, office, employeeId) {
     };
   }
 
+  const targetLat = isMobile
+    ? Number(office.mobileLatitude ?? office.latitude)
+    : Number(office.desktopLatitude ?? office.latitude);
+  const targetLng = isMobile
+    ? Number(office.mobileLongitude ?? office.longitude)
+    : Number(office.desktopLongitude ?? office.longitude);
+
   const nowIso = new Date().toISOString();
-  const distance = haversineMeters(lat, lng, office.latitude, office.longitude);
+  const distance = haversineMeters(lat, lng, targetLat, targetLng);
   const geoPayload = {
     latitude: lat,
     longitude: lng,

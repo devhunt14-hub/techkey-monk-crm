@@ -9,7 +9,8 @@
     { id: "tasks", label: "Tasks" },
     { id: "projects", label: "Projects" },
     { id: "completion-logs", label: "Completion Logs" },
-    { id: "attendance", label: "Attendance & Geofence" },
+    { id: "attendance", label: "Employee Attendance" },
+    { id: "buffer", label: "Buffer & Breaks" },
     { id: "billing", label: "Quotation & Invoices" }
   ];
 
@@ -77,6 +78,7 @@
     else if (activeTab === "completion-logs") renderCompletionLogs();
     else if (activeTab === "tasks") renderTasks();
     else if (activeTab === "attendance") renderAttendance();
+    else if (activeTab === "buffer") renderBuffer();
     else renderBilling();
   }
 
@@ -1759,59 +1761,28 @@
 
   function renderAttendance() {
     const g = cache.officeGeofence;
-    const b = cache.bufferSettings || {
-      shiftStartTime: "09:30",
-      shiftEndTime: "18:30",
-      punchInBufferMinutes: 15,
-      punchOutBufferMinutes: 0,
-      morningBreakMinutes: 15,
-      lunchBreakMinutes: 45,
-      eveningBreakMinutes: 15,
-      breakBufferMinutes: 75,
-      workingDaysPerWeek: 6,
-      consecutiveLatePenaltyDays: 3
-    };
     const leaves = cache.companyLeaves || [];
-    const deductions = cache.deductionSummary || [];
+    const mLat = g.mobileLatitude ?? g.latitude;
+    const mLng = g.mobileLongitude ?? g.longitude;
+    const dLat = g.desktopLatitude ?? g.latitude;
+    const dLng = g.desktopLongitude ?? g.longitude;
+
     TKM.els.contentArea.innerHTML = `
       <div class="card">
         <div class="card-header">
           <div>
             <h3>Office Geofence Settings</h3>
-            <small style="color:var(--color-text-muted);">Click on the map, drag the pin, or enter coordinates to set the fixed office location.</small>
+            <small style="color:var(--color-text-muted);">Configure separate office coordinates for Mobile GPS and Laptop/Desktop Wi-Fi positioning.</small>
           </div>
-          <button type="button" class="btn btn-outline btn-sm" id="gf-detect-btn">Use My Current Location</button>
         </div>
         <form id="geofence-form" class="form-grid">
           <div class="form-group"><label>Office Name</label><input id="gf-name" value="${TKM.esc(g.name)}" required></div>
           <div class="form-group"><label>Permitted Radius (meters)</label><input type="number" id="gf-rad" value="${g.radiusMeters}" min="25" max="5000" required></div>
-          <div class="form-group"><label>Latitude</label><input type="number" step="any" id="gf-lat" value="${g.latitude}" required></div>
-          <div class="form-group"><label>Longitude</label><input type="number" step="any" id="gf-lng" value="${g.longitude}" required></div>
-          <div class="form-group full">
-            <div id="admin-geofence-map" style="height:280px;width:100%;border-radius:10px;border:1px solid var(--color-border);z-index:1;"></div>
-          </div>
+          <div class="form-group"><label>Mobile Latitude</label><input type="number" step="any" id="gf-mlat" value="${mLat}" required></div>
+          <div class="form-group"><label>Mobile Longitude</label><input type="number" step="any" id="gf-mlng" value="${mLng}" required></div>
+          <div class="form-group"><label>Laptop / Desktop Latitude</label><input type="number" step="any" id="gf-dlat" value="${dLat}" required></div>
+          <div class="form-group"><label>Laptop / Desktop Longitude</label><input type="number" step="any" id="gf-dlng" value="${dLng}" required></div>
           <div class="form-group full"><button type="submit" class="btn btn-dark">Save Geofence Config</button></div>
-        </form>
-      </div>
-
-      <div class="card">
-        <div class="card-header">
-          <div>
-            <h3>Buffer Timings &amp; Break Configuration</h3>
-            <small style="color:var(--color-text-muted);">Shift 09:30 AM – 06:30 PM (no punch-in after 6:30 PM). Buffer 09:30–09:45 AM; late punch-in deducts from 09:30 AM. 3 consecutive late days = half-day deduction. Breaks: 15m AM + 45m Lunch + 15m PM.</small>
-          </div>
-        </div>
-        <form id="buffer-form" class="form-grid">
-          <div class="form-group"><label>Shift Start Time</label><input type="time" id="bf-start" value="${TKM.esc(b.shiftStartTime || "09:30")}" required></div>
-          <div class="form-group"><label>Shift End Time (Punch-In Cutoff)</label><input type="time" id="bf-end" value="${TKM.esc(b.shiftEndTime || "18:30")}" required></div>
-          <div class="form-group"><label>Punch-In Buffer (mins)</label><input type="number" id="bf-in" min="0" max="180" value="${Number(b.punchInBufferMinutes ?? 15)}" required></div>
-          <div class="form-group"><label>Consecutive Late Days (Half-Day Penalty)</label><input type="number" id="bf-streak" min="1" max="31" value="${Number(b.consecutiveLatePenaltyDays ?? 3)}" required></div>
-          <div class="form-group"><label>Morning Break (mins)</label><input type="number" id="bf-mbreak" min="0" max="120" value="${Number(b.morningBreakMinutes ?? 15)}" required></div>
-          <div class="form-group"><label>Lunch Break (mins)</label><input type="number" id="bf-lbreak" min="0" max="180" value="${Number(b.lunchBreakMinutes ?? 45)}" required></div>
-          <div class="form-group"><label>Evening Break (mins)</label><input type="number" id="bf-ebreak" min="0" max="120" value="${Number(b.eveningBreakMinutes ?? 15)}" required></div>
-          <div class="form-group"><label>Working Days / Week (Sunday Holiday)</label><input type="number" id="bf-wdays" min="1" max="7" value="${Number(b.workingDaysPerWeek ?? 6)}" required></div>
-          <div class="form-group"><label>Punch-Out Buffer (mins)</label><input type="number" id="bf-out" min="0" max="180" value="${Number(b.punchOutBufferMinutes ?? 0)}" required></div>
-          <div class="form-group full"><button type="submit" class="btn btn-primary">Save Buffer Timings</button></div>
         </form>
       </div>
 
@@ -1852,6 +1823,122 @@
             </tbody>
           </table>
         </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header"><h3>Employee Attendance &amp; Working Hours</h3></div>
+        <div class="table-wrap task-table-scroll">
+          <table class="data-table task-table-single">
+            <thead><tr><th>Employee</th><th>Date</th><th>Punch In</th><th>Punch Out</th><th>Distance</th><th>Total Hours</th><th>Status</th></tr></thead>
+            <tbody>
+              ${
+                cache.attendance.length === 0
+                  ? `<tr><td colspan="7">No attendance records yet.</td></tr>`
+                  : cache.attendance
+                      .map(
+                        (a) => `
+                  <tr>
+                    <td><strong>${TKM.esc(a.full_name)}</strong> <small>(${TKM.esc(a.emp_id)})</small></td>
+                    <td>${TKM.esc(a.work_date)}</td>
+                    <td>${new Date(a.punch_in_at).toLocaleTimeString()}</td>
+                    <td>${a.punch_out_at ? new Date(a.punch_out_at).toLocaleTimeString() : "—"}</td>
+                    <td>${a.distance_meters}m</td>
+                    <td>${(a.total_minutes / 60).toFixed(2)}h</td>
+                    <td>${TKM.statusBadge(a.status)}</td>
+                  </tr>`
+                      )
+                      .join("")
+              }
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+
+    document.getElementById("geofence-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      TKM.safeRun(async () => {
+        const gfPayload = {
+          name: document.getElementById("gf-name").value,
+          address: g.address || "",
+          radiusMeters: Number(document.getElementById("gf-rad").value),
+          mobileLatitude: Number(document.getElementById("gf-mlat").value),
+          mobileLongitude: Number(document.getElementById("gf-mlng").value),
+          desktopLatitude: Number(document.getElementById("gf-dlat").value),
+          desktopLongitude: Number(document.getElementById("gf-dlng").value)
+        };
+        const res = await TKM.request("/api/admin/settings/geofence", {
+          method: "PUT",
+          body: JSON.stringify(gfPayload)
+        });
+        cache.officeGeofence = res.officeGeofence || gfPayload;
+        renderAttendance();
+        TKM.toast("Office geofence updated.");
+        loadAll().catch(() => {});
+      });
+    });
+
+    document.getElementById("company-leave-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      TKM.safeRun(async () => {
+        await TKM.request("/api/admin/company-leaves", {
+          method: "POST",
+          body: JSON.stringify({
+            date: document.getElementById("cl-leave-date").value,
+            reason: document.getElementById("cl-leave-reason").value
+          })
+        });
+        TKM.toast("Company leave added.");
+        await loadAll();
+      });
+    });
+
+    TKM.els.contentArea.querySelectorAll("[data-del-leave]").forEach((btn) =>
+      btn.addEventListener("click", () =>
+        TKM.safeRun(async () => {
+          await TKM.request(`/api/admin/company-leaves/${btn.dataset.delLeave}`, { method: "DELETE" });
+          TKM.toast("Company leave removed.");
+          await loadAll();
+        })
+      )
+    );
+  }
+
+  function renderBuffer() {
+    const b = cache.bufferSettings || {
+      shiftStartTime: "09:30",
+      shiftEndTime: "18:30",
+      punchInBufferMinutes: 15,
+      punchOutBufferMinutes: 0,
+      morningBreakMinutes: 15,
+      lunchBreakMinutes: 45,
+      eveningBreakMinutes: 15,
+      breakBufferMinutes: 75,
+      workingDaysPerWeek: 6,
+      consecutiveLatePenaltyDays: 3
+    };
+    const deductions = cache.deductionSummary || [];
+
+    TKM.els.contentArea.innerHTML = `
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3>Buffer Timings &amp; Break Configuration</h3>
+            <small style="color:var(--color-text-muted);">Shift 09:30 AM – 06:30 PM (no punch-in after 6:30 PM). Buffer 09:30–09:45 AM; late punch-in deducts from 09:30 AM. 3 consecutive late days = half-day deduction. Breaks: 15m AM + 45m Lunch + 15m PM.</small>
+          </div>
+        </div>
+        <form id="buffer-form" class="form-grid">
+          <div class="form-group"><label>Shift Start Time</label><input type="time" id="bf-start" value="${TKM.esc(b.shiftStartTime || "09:30")}" required></div>
+          <div class="form-group"><label>Shift End Time (Punch-In Cutoff)</label><input type="time" id="bf-end" value="${TKM.esc(b.shiftEndTime || "18:30")}" required></div>
+          <div class="form-group"><label>Punch-In Buffer (mins)</label><input type="number" id="bf-in" min="0" max="180" value="${Number(b.punchInBufferMinutes ?? 15)}" required></div>
+          <div class="form-group"><label>Consecutive Late Days (Half-Day Penalty)</label><input type="number" id="bf-streak" min="1" max="31" value="${Number(b.consecutiveLatePenaltyDays ?? 3)}" required></div>
+          <div class="form-group"><label>Morning Break (mins)</label><input type="number" id="bf-mbreak" min="0" max="120" value="${Number(b.morningBreakMinutes ?? 15)}" required></div>
+          <div class="form-group"><label>Lunch Break (mins)</label><input type="number" id="bf-lbreak" min="0" max="180" value="${Number(b.lunchBreakMinutes ?? 45)}" required></div>
+          <div class="form-group"><label>Evening Break (mins)</label><input type="number" id="bf-ebreak" min="0" max="120" value="${Number(b.eveningBreakMinutes ?? 15)}" required></div>
+          <div class="form-group"><label>Working Days / Week (Sunday Holiday)</label><input type="number" id="bf-wdays" min="1" max="7" value="${Number(b.workingDaysPerWeek ?? 6)}" required></div>
+          <div class="form-group"><label>Punch-Out Buffer (mins)</label><input type="number" id="bf-out" min="0" max="180" value="${Number(b.punchOutBufferMinutes ?? 0)}" required></div>
+          <div class="form-group full"><button type="submit" class="btn btn-primary">Save Buffer Timings</button></div>
+        </form>
       </div>
 
       <div class="card">
@@ -1925,140 +2012,7 @@
           </table>
         </div>
       </div>
-
-      <div class="card">
-        <div class="card-header"><h3>Employee Attendance &amp; Working Hours</h3></div>
-        <div class="table-wrap task-table-scroll">
-          <table class="data-table task-table-single">
-            <thead><tr><th>Employee</th><th>Date</th><th>Punch In</th><th>Punch Out</th><th>Distance</th><th>Total Hours</th><th>Status</th></tr></thead>
-            <tbody>
-              ${
-                cache.attendance.length === 0
-                  ? `<tr><td colspan="7">No attendance records yet.</td></tr>`
-                  : cache.attendance
-                      .map(
-                        (a) => `
-                  <tr>
-                    <td><strong>${TKM.esc(a.full_name)}</strong> <small>(${TKM.esc(a.emp_id)})</small></td>
-                    <td>${TKM.esc(a.work_date)}</td>
-                    <td>${new Date(a.punch_in_at).toLocaleTimeString()}</td>
-                    <td>${a.punch_out_at ? new Date(a.punch_out_at).toLocaleTimeString() : "—"}</td>
-                    <td>${a.distance_meters}m</td>
-                    <td>${(a.total_minutes / 60).toFixed(2)}h</td>
-                    <td>${TKM.statusBadge(a.status)}</td>
-                  </tr>`
-                      )
-                      .join("")
-              }
-            </tbody>
-          </table>
-        </div>
-      </div>
     `;
-
-    const latEl = document.getElementById("gf-lat");
-    const lngEl = document.getElementById("gf-lng");
-    const radEl = document.getElementById("gf-rad");
-    const mapContainer = document.getElementById("admin-geofence-map");
-
-    if (mapContainer && typeof L !== "undefined") {
-      const initLat = Number(latEl.value) || 11.0519611;
-      const initLng = Number(lngEl.value) || 77.0146456;
-      const initRad = Number(radEl.value) || 100;
-
-      const map = L.map(mapContainer).setView([initLat, initLng], 17);
-      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-        attribution: "&copy; OpenStreetMap contributors",
-        maxZoom: 19
-      }).addTo(map);
-
-      const marker = L.marker([initLat, initLng], { draggable: true }).addTo(map);
-      const circle = L.circle([initLat, initLng], {
-        radius: initRad,
-        color: "#F33A3A",
-        fillColor: "#F33A3A",
-        fillOpacity: 0.15,
-        weight: 2
-      }).addTo(map);
-
-      const syncMapToInputs = (lat, lng, rad) => {
-        marker.setLatLng([lat, lng]);
-        circle.setLatLng([lat, lng]);
-        if (rad) circle.setRadius(rad);
-      };
-
-      marker.on("dragend", () => {
-        const pos = marker.getLatLng();
-        latEl.value = pos.lat.toFixed(7);
-        lngEl.value = pos.lng.toFixed(7);
-        circle.setLatLng(pos);
-      });
-
-      map.on("click", (ev) => {
-        latEl.value = ev.latlng.lat.toFixed(7);
-        lngEl.value = ev.latlng.lng.toFixed(7);
-        syncMapToInputs(ev.latlng.lat, ev.latlng.lng, Number(radEl.value));
-      });
-
-      [latEl, lngEl, radEl].forEach((inp) => {
-        inp.addEventListener("input", () => {
-          const lat = Number(latEl.value);
-          const lng = Number(lngEl.value);
-          const rad = Number(radEl.value) || 100;
-          if (Number.isFinite(lat) && Number.isFinite(lng)) {
-            syncMapToInputs(lat, lng, rad);
-            map.panTo([lat, lng]);
-          }
-        });
-      });
-
-      const detectBtn = document.getElementById("gf-detect-btn");
-      if (detectBtn) {
-        detectBtn.addEventListener("click", () => {
-          if (!navigator.geolocation) {
-            TKM.toast("Geolocation is not supported by this browser.");
-            return;
-          }
-          TKM.toast("Detecting current location...");
-          navigator.geolocation.getCurrentPosition(
-            (pos) => {
-              const lat = pos.coords.latitude;
-              const lng = pos.coords.longitude;
-              latEl.value = lat.toFixed(7);
-              lngEl.value = lng.toFixed(7);
-              syncMapToInputs(lat, lng, Number(radEl.value));
-              map.setView([lat, lng], 17);
-              TKM.toast(`Location detected (±${Math.round(pos.coords.accuracy || 0)}m). Click Save Geofence Config to apply.`);
-            },
-            (err) => TKM.toast(`Location error: ${err.message}`),
-            { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }
-          );
-        });
-      }
-
-      setTimeout(() => map.invalidateSize(), 120);
-    }
-
-    document.getElementById("geofence-form").addEventListener("submit", (e) => {
-      e.preventDefault();
-      TKM.safeRun(async () => {
-        const gfPayload = {
-          name: document.getElementById("gf-name").value,
-          address: g.address || "",
-          radiusMeters: Number(document.getElementById("gf-rad").value),
-          latitude: Number(document.getElementById("gf-lat").value),
-          longitude: Number(document.getElementById("gf-lng").value)
-        };
-        const res = await TKM.request("/api/admin/settings/geofence", {
-          method: "PUT",
-          body: JSON.stringify(gfPayload)
-        });
-        cache.officeGeofence = res.officeGeofence || gfPayload;
-        renderAttendance();
-        TKM.toast("Office geofence updated.");
-        loadAll().catch(() => {});
-      });
-    });
 
     document.getElementById("buffer-form").addEventListener("submit", (e) => {
       e.preventDefault();
@@ -2085,31 +2039,6 @@
         await loadAll();
       });
     });
-
-    document.getElementById("company-leave-form").addEventListener("submit", (e) => {
-      e.preventDefault();
-      TKM.safeRun(async () => {
-        await TKM.request("/api/admin/company-leaves", {
-          method: "POST",
-          body: JSON.stringify({
-            date: document.getElementById("cl-leave-date").value,
-            reason: document.getElementById("cl-leave-reason").value
-          })
-        });
-        TKM.toast("Company leave added.");
-        await loadAll();
-      });
-    });
-
-    TKM.els.contentArea.querySelectorAll("[data-del-leave]").forEach((btn) =>
-      btn.addEventListener("click", () =>
-        TKM.safeRun(async () => {
-          await TKM.request(`/api/admin/company-leaves/${btn.dataset.delLeave}`, { method: "DELETE" });
-          TKM.toast("Company leave removed.");
-          await loadAll();
-        })
-      )
-    );
 
     document.getElementById("add-buffer-rule-btn").addEventListener("click", () => {
       TKM.openModal(
