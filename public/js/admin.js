@@ -2356,10 +2356,10 @@
           row.className = "qf-item-row form-grid";
           row.style.cssText = "padding:0.6rem;border:1px solid var(--color-border);border-radius:6px;";
           row.innerHTML = `
-            <div class="form-group"><label>Service / Product Name</label><input class="qf-item-name" value="${TKM.esc(item.name || "")}" required></div>
-            <div class="form-group"><label>Unit Price (INR)</label><input type="number" step="0.01" min="0" class="qf-item-price" value="${Number(item.unitPrice || 0)}" required></div>
+            <div class="form-group"><label>Services</label><input class="qf-item-name" value="${TKM.esc(item.name || "")}" required></div>
+            <div class="form-group"><label>Price (INR)</label><input type="number" step="0.01" min="0" class="qf-item-price" value="${Number(item.unitPrice || 0)}" required></div>
             <div class="form-group"><label>Quantity</label><input type="number" min="1" class="qf-item-qty" value="${Number(item.qty || 1)}" required></div>
-            <div class="form-group"><label>Item Description</label><input class="qf-item-desc" value="${TKM.esc(item.description || "")}"></div>
+            <div class="form-group"><label>Deliverables</label><input class="qf-item-desc" value="${TKM.esc(item.description || "")}"></div>
             ${list.length > 1 ? `<div class="form-group full" style="text-align:right;"><button type="button" class="btn btn-sm qf-remove-item" data-idx="${idx}">Remove Item</button></div>` : ""}
           `;
           itemsContainer.appendChild(row);

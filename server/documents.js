@@ -271,10 +271,11 @@ function buildPdfBuffer(docType, record, client) {
     }
     doc.rect(48, y, 499, 24).fill("#121620");
     doc.fillColor("#FFFFFF").fontSize(8.5).font(fontBold);
-    doc.text("SERVICE / PRODUCT", 56, y + 7, { width: 210 });
-    doc.text("QTY", 275, y + 7, { width: 45, align: "right" });
-    doc.text("UNIT PRICE", 330, y + 7, { width: 95, align: "right" });
-    doc.text("AMOUNT", 435, y + 7, { width: 100, align: "right" });
+    doc.text("S.NO", 56, y + 7, { width: 32 });
+    doc.text("SERVICES", 92, y + 7, { width: 140 });
+    doc.text("DELIVERABLES", 238, y + 7, { width: 160 });
+    doc.text("QTY", 404, y + 7, { width: 40, align: "right" });
+    doc.text("PRICE", 450, y + 7, { width: 90, align: "right" });
 
     y += 28;
     doc.font(fontRegular).fontSize(9);
@@ -282,20 +283,20 @@ function buildPdfBuffer(docType, record, client) {
     items.forEach((item, idx) => {
       const qty = Number(item.qty || 1);
       const price = Number(item.unitPrice || 0);
-      const lineTotal = qty * price;
+      const deliverables = item.deliverables || item.description || "—";
       if (idx % 2 === 1) {
         doc.rect(48, y - 4, 499, 32).fill("#F8F9FB");
       }
-      doc.fillColor("#121620").font(fontBold).text(item.name || "Service", 56, y, { width: 210 });
+      doc.fillColor("#121620").font(fontRegular).fontSize(9).text(String(idx + 1), 56, y + 4, { width: 32 });
+      doc.fillColor("#121620").font(fontBold).fontSize(9).text(item.name || "Service", 92, y + 4, { width: 140 });
       doc
         .fillColor("#555B68")
         .font(fontRegular)
-        .fontSize(8)
-        .text(item.description || "", 56, y + 12, { width: 210 });
+        .fontSize(8.5)
+        .text(deliverables, 238, y + 4, { width: 160 });
       doc.fillColor("#121620").font(fontRegular).fontSize(9);
-      doc.text(String(qty), 275, y + 4, { width: 45, align: "right" });
-      doc.text(formatCurrency(price), 330, y + 4, { width: 95, align: "right" });
-      doc.text(formatCurrency(lineTotal), 435, y + 4, { width: 100, align: "right" });
+      doc.text(String(qty), 404, y + 4, { width: 40, align: "right" });
+      doc.text(formatCurrency(price), 450, y + 4, { width: 90, align: "right" });
       y += 34;
     });
 
@@ -366,23 +367,23 @@ async function buildDocxBuffer(docType, record, client) {
   const rows = [
     new TableRow({
       children: [
-        makeCell("Service / Product", true),
-        makeCell("Description", true),
+        makeCell("S.No", true),
+        makeCell("Services", true),
+        makeCell("Deliverables", true),
         makeCell("Qty", true, AlignmentType.RIGHT),
-        makeCell("Unit Price", true, AlignmentType.RIGHT),
-        makeCell("Total", true, AlignmentType.RIGHT)
+        makeCell("Price", true, AlignmentType.RIGHT)
       ]
     }),
-    ...items.map((item) => {
+    ...items.map((item, idx) => {
       const qty = Number(item.qty || 1);
       const price = Number(item.unitPrice || 0);
       return new TableRow({
         children: [
+          makeCell(idx + 1),
           makeCell(item.name || "Service", true),
-          makeCell(item.description || "-"),
+          makeCell(item.deliverables || item.description || "-"),
           makeCell(qty, false, AlignmentType.RIGHT),
-          makeCell(formatCurrency(price), false, AlignmentType.RIGHT),
-          makeCell(formatCurrency(qty * price), false, AlignmentType.RIGHT)
+          makeCell(formatCurrency(price), false, AlignmentType.RIGHT)
         ]
       });
     })
