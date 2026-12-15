@@ -228,30 +228,28 @@
           : `
         <div class="timer-banner">
           <div>
-            <span class="eyebrow" style="color:var(--color-canvas-soft);">Office Geofenced Attendance (${officeGeofence.radiusMeters}m radius &bull; Desktop &amp; Mobile GPS)</span>
-            <h3 style="color:#fff;margin-bottom:0.25rem;">${
+            <div style="font-size:0.95rem;font-weight:700;color:#fff;margin-bottom:0.15rem;">${
               isPunchedIn
-                ? "Active Work Session Running"
+                ? "Active Work Session"
                 : todayAttendance
-                  ? "Punched Out — Ready to Re-Punch In at Office"
-                  : "Ready to Punch In at Office"
-            }</h3>
-            <p style="font-size:0.84rem;color:rgba(255,255,255,0.7);">
-              ${TKM.esc(officeGeofence.name)} &bull; Login: ${
+                  ? "Punched Out — Ready to Re-Punch In"
+                  : "Ready to Punch In"
+            } <span style="font-size:0.74rem;font-weight:600;color:var(--color-canvas-soft);margin-left:0.35rem;">(${officeGeofence.radiusMeters}m GPS)</span></div>
+            <p style="font-size:0.76rem;color:rgba(255,255,255,0.72);">
+              ${TKM.esc(officeGeofence.name)} &bull; In: ${
                 todayAttendance ? new Date(todayAttendance.punch_in_at).toLocaleTimeString() : "--"
-              } &bull; Logout: ${
+              } &bull; Out: ${
                 todayAttendance && todayAttendance.punch_out_at
                   ? new Date(todayAttendance.punch_out_at).toLocaleTimeString()
                   : "--"
+              }${
+                cache.bufferSettings
+                  ? ` &bull; Shift ${TKM.esc(cache.bufferSettings.shiftStartTime || "09:30")}–${TKM.esc(cache.bufferSettings.shiftEndTime || "18:30")}`
+                  : ""
               }
             </p>
-            ${
-              cache.bufferSettings
-                ? `<p style="font-size:0.78rem;color:var(--color-canvas-soft);margin-top:0.2rem;">Shift: ${TKM.esc(cache.bufferSettings.shiftStartTime || "09:30")} – ${TKM.esc(cache.bufferSettings.shiftEndTime || "18:30")} (No punch-in after 6:30 PM) &bull; Buffer: ${Number(cache.bufferSettings.punchInBufferMinutes ?? 15)}m &bull; Breaks: ${Number(cache.bufferSettings.morningBreakMinutes ?? 15)}m AM + ${Number(cache.bufferSettings.lunchBreakMinutes ?? 45)}m Lunch + ${Number(cache.bufferSettings.eveningBreakMinutes ?? 15)}m PM</p>`
-                : ""
-            }
           </div>
-          <div style="display:flex;align-items:center;gap:1.25rem;flex-wrap:wrap;">
+          <div style="display:flex;align-items:center;gap:0.85rem;flex-wrap:wrap;">
             <div class="timer-clock" id="emp-live-timer">${
               todayAttendance && todayAttendance.total_minutes
                 ? `${Math.floor(todayAttendance.total_minutes / 60)}h ${todayAttendance.total_minutes % 60}m`
@@ -259,13 +257,13 @@
             }</div>
             ${
               isPunchedIn
-                ? `<button class="btn btn-primary" id="punch-out-btn">Punch Out</button>`
-                : `<button class="btn btn-primary" id="punch-in-btn" ${cache.todayBreak && cache.todayBreak.activeBreakType ? "disabled" : ""}>${
+                ? `<button class="btn btn-primary btn-sm" id="punch-out-btn">Punch Out</button>`
+                : `<button class="btn btn-primary btn-sm" id="punch-in-btn" ${cache.todayBreak && cache.todayBreak.activeBreakType ? "disabled" : ""}>${
                     cache.todayBreak && cache.todayBreak.activeBreakType
                       ? "Break Active..."
                       : todayAttendance
-                        ? "Re-Punch In (GPS)"
-                        : "Punch In (GPS)"
+                        ? "Re-Punch In"
+                        : "Punch In"
                   }</button>`
             }
           </div>
