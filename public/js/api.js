@@ -1,6 +1,19 @@
 (() => {
   "use strict";
 
+  const TKM_CACHE_VERSION = "2026-12-15-v2";
+  try {
+    if (localStorage.getItem("tkm_cache_v") !== TKM_CACHE_VERSION) {
+      localStorage.removeItem("tkm_ui_font");
+      localStorage.setItem("tkm_cache_v", TKM_CACHE_VERSION);
+      if ("caches" in window) {
+        window.caches.keys().then((keys) => keys.forEach((k) => window.caches.delete(k))).catch(() => {});
+      }
+    }
+  } catch {
+    // Ignore storage errors
+  }
+
   const ROLE_HOME = {
     ADMIN: "/admin",
     EMPLOYEE: "/employee",

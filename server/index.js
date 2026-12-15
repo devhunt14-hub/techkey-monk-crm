@@ -93,11 +93,28 @@ app.get("/api/settings/ui", (req, res) => {
   res.json(getUiSettings());
 });
 
-// Serve Frontend (clean routes + static files)
-app.get("/admin", (req, res) => res.sendFile(path.join(config.PUBLIC_DIR, "admin.html")));
-app.get("/employee", (req, res) => res.sendFile(path.join(config.PUBLIC_DIR, "employee.html")));
-app.get("/client", (req, res) => res.sendFile(path.join(config.PUBLIC_DIR, "client.html")));
-app.use(express.static(config.PUBLIC_DIR));
+// Serve Frontend (clean routes + static files with no-cache headers)
+const sendNoCacheHtml = (file) => (req, res) => {
+  res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
+  res.setHeader("Pragma", "no-cache");
+  res.setHeader("Expires", "0");
+  res.sendFile(path.join(config.PUBLIC_DIR, file));
+};
+app.get("/admin", sendNoCacheHtml("admin.html"));
+app.get("/employee", sendNoCacheHtml("employee.html"));
+app.get("/client", sendNoCacheHtml("client.html"));
+app.use(
+  express.static(config.PUBLIC_DIR, {
+    etag: false,
+    lastModified: false,
+    maxAge: 0,
+    setHeaders: (res) => {
+      res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
+      res.setHeader("Pragma", "no-cache");
+      res.setHeader("Expires", "0");
+    }
+  })
+);
 
 app.use((err, req, res, next) => {
   console.error("Unhandled error:", err);
