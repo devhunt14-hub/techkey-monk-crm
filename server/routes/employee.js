@@ -395,12 +395,6 @@ router.post("/completion-logs", (req, res) => {
 });
 
 router.post("/attendance/punch-in", (req, res) => {
-  if (isMobileRequest(req)) {
-    return res.status(403).json({
-      error: "Mobile attendance is disabled. Please punch in from your office laptop/desktop."
-    });
-  }
-
   const locked = db.find(
     "attendance_incidents",
     (i) => i.employee_id === req.user.employeeId && i.status === "LOCKED"
@@ -547,12 +541,6 @@ router.post("/attendance/incident", (req, res) => {
 });
 
 router.post("/attendance/unlock-repunch", (req, res) => {
-  if (isMobileRequest(req)) {
-    return res.status(403).json({
-      error: "Mobile attendance is disabled. Please re-punch in from your laptop/desktop."
-    });
-  }
-
   const { reason, latitude, longitude } = req.body || {};
   if (!reason || String(reason).trim().length < 3) {
     return res.status(400).json({ error: "Please provide a clear reason before re-punching in." });
@@ -621,11 +609,6 @@ router.post("/attendance/unlock-repunch", (req, res) => {
 });
 
 router.post("/attendance/punch-out", (req, res) => {
-  if (isMobileRequest(req)) {
-    return res.status(403).json({
-      error: "Mobile attendance is disabled. Please punch out from your office laptop/desktop."
-    });
-  }
   const { latitude, longitude } = req.body || {};
   if (typeof latitude !== "number" || typeof longitude !== "number") {
     return res.status(400).json({ error: "Valid GPS latitude and longitude are required." });

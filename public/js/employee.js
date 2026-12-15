@@ -99,16 +99,12 @@
   }
 
   async function handlePunch(type) {
-    if (isMobileClient()) {
-      TKM.toast("Mobile attendance is disabled. Please use your office laptop/desktop.");
-      return;
-    }
     try {
       TKM.toast("Verifying office GPS location...");
       const coords = await getGpsCoords();
       const res = await TKM.request(`/api/employee/attendance/${type}`, {
         method: "POST",
-        body: JSON.stringify({ ...coords, isMobile: isMobileClient() })
+        body: JSON.stringify({ ...coords })
       });
       TKM.toast(
         type === "punch-in"
@@ -122,16 +118,12 @@
   }
 
   async function handleUnlockRepunch(reason) {
-    if (isMobileClient()) {
-      TKM.toast("Mobile attendance is disabled. Please use your office laptop/desktop.");
-      return;
-    }
     try {
       TKM.toast("Verifying GPS & unlocking punch-in...");
       const coords = await getGpsCoords();
       await TKM.request("/api/employee/attendance/unlock-repunch", {
         method: "POST",
-        body: JSON.stringify({ reason, ...coords, isMobile: isMobileClient() })
+        body: JSON.stringify({ reason, ...coords })
       });
       TKM.toast("Reason recorded & re-punched in!");
       await loadData();
@@ -164,7 +156,6 @@
     const pending = tasks.filter((t) => t.status === "Pending").length;
     const completed = tasks.filter((t) => t.status === "Completed").length;
     const isPunchedIn = todayAttendance && todayAttendance.status === "Active";
-    const mobileBlocked = isMobileClient();
 
     TKM.els.contentArea.innerHTML = `
       ${
@@ -181,21 +172,19 @@
           <form id="unlock-repunch-form" style="display:flex;gap:0.6rem;flex-wrap:wrap;flex:1 1 320px;align-items:center;">
             <input type="text" id="unlock-reason" placeholder="Reason for system off / sleep / signout..." required
               style="flex:1 1 200px;padding:0.62rem 0.9rem;border-radius:999px;background:#fff;color:#121620;font-size:0.86rem;">
-            <button type="submit" class="btn btn-dark" ${mobileBlocked ? "disabled" : ""}>Submit Reason &amp; Re-Punch In</button>
+            <button type="submit" class="btn btn-dark">Submit Reason &amp; Re-Punch In</button>
           </form>
         </div>`
           : `
         <div class="timer-banner">
           <div>
-            <span class="eyebrow" style="color:var(--color-canvas-soft);">Office Geofenced Attendance (${officeGeofence.radiusMeters}m radius &bull; Laptop/Desktop Only)</span>
+            <span class="eyebrow" style="color:var(--color-canvas-soft);">Office Geofenced Attendance (${officeGeofence.radiusMeters}m radius &bull; Desktop &amp; Mobile GPS)</span>
             <h3 style="color:#fff;margin-bottom:0.25rem;">${
-              mobileBlocked
-                ? "Mobile Attendance Disabled"
-                : isPunchedIn
-                  ? "Active Work Session Running"
-                  : todayAttendance
-                    ? "Punched Out — Ready to Re-Punch In at Office"
-                    : "Ready to Punch In at Office"
+              isPunchedIn
+                ? "Active Work Session Running"
+                : todayAttendance
+                  ? "Punched Out — Ready to Re-Punch In at Office"
+                  : "Ready to Punch In at Office"
             }</h3>
             <p style="font-size:0.84rem;color:rgba(255,255,255,0.7);">
               ${TKM.esc(officeGeofence.name)} &bull; Login: ${
@@ -219,11 +208,9 @@
                 : "00:00:00"
             }</div>
             ${
-              mobileBlocked
-                ? `<span class="badge badge-red">Desktop Required</span>`
-                : isPunchedIn
-                  ? `<button class="btn btn-primary" id="punch-out-btn">Punch Out</button>`
-                  : `<button class="btn btn-primary" id="punch-in-btn">${todayAttendance ? "Re-Punch In (GPS)" : "Punch In (GPS)"}</button>`
+              isPunchedIn
+                ? `<button class="btn btn-primary" id="punch-out-btn">Punch Out</button>`
+                : `<button class="btn btn-primary" id="punch-in-btn">${todayAttendance ? "Re-Punch In (GPS)" : "Punch In (GPS)"}</button>`
             }
           </div>
         </div>`
@@ -242,23 +229,25 @@
         <div class="card-header">
           <h3>My Assigned Clients (${(cache.assignedClients || []).length})</h3>
         </div>
-        <div class="table-wrap">
-          <table class="data-table">
+        <div class="table-wrap task-table-scroll">
+          <table class="data-table task-table-single">
             <thead>
-              <tr><th>Client ID</th><th>Client &amp; Company</th><th>Services</th><th>Phone &amp; Mail Address</th></tr>
+              <tr><th>Client ID</th><th>Client</th><th>Company</th><th>Services</th><th>Phone</th><th>Email</th></tr>
             </thead>
             <tbody>
               ${
                 (cache.assignedClients || []).length === 0
-                  ? `<tr><td colspan="4">No clients assigned yet.</td></tr>`
+                  ? `<tr><td colspan="6">No clients assigned yet.</td></tr>`
                   : cache.assignedClients
                       .map(
                         (c) => `
                   <tr>
                     <td><span class="badge badge-dark">${TKM.esc(c.client_code)}</span></td>
-                    <td><strong>${TKM.esc(c.client_name)}</strong><div style="font-size:0.78rem;color:var(--color-text-muted);">${TKM.esc(c.company_name)}</div></td>
-                    <td>${TKM.esc(c.services || "—")}</td>
-                    <td>${TKM.esc(c.phone)}<div style="font-size:0.78rem;">${TKM.esc(c.email)}</div></td>
+                    <td><div class="task-cell-ellipsis" title="${TKM.esc(c.client_name)}"><strong>${TKM.esc(c.client_name)}</strong></div></td>
+                    <td><div class="task-cell-ellipsis" title="${TKM.esc(c.company_name)}">${TKM.esc(c.company_name)}</div></td>
+                    <td><div class="task-cell-ellipsis" title="${TKM.esc(c.services || "—")}">${TKM.esc(c.services || "—")}</div></td>
+                    <td>${TKM.esc(c.phone)}</td>
+                    <td><div class="task-cell-ellipsis" title="${TKM.esc(c.email)}">${TKM.esc(c.email)}</div></td>
                   </tr>`
                       )
                       .join("")
@@ -297,11 +286,12 @@
     TKM.els.contentArea.innerHTML = `
       <div class="card">
         <div class="card-header"><h3>Assigned Tasks</h3></div>
-        <div class="table-wrap">
-          <table class="data-table">
+        <div class="table-wrap task-table-scroll">
+          <table class="data-table task-table-single">
             <thead>
               <tr>
-                <th>Task &amp; Project</th>
+                <th>Task</th>
+                <th>Project</th>
                 <th>Priority</th>
                 <th>Progress</th>
                 <th>Status</th>
@@ -312,32 +302,29 @@
             <tbody>
               ${
                 tasks.length === 0
-                  ? `<tr><td colspan="6">No tasks assigned.</td></tr>`
+                  ? `<tr><td colspan="7">No tasks assigned.</td></tr>`
                   : tasks
                       .map(
                         (t) => `
                 <tr>
-                  <td>
-                    <strong>${TKM.esc(t.title)}</strong>
-                    <div style="font-size:0.78rem;color:var(--color-text-muted);">${TKM.esc(t.project_name)} (${TKM.esc(t.company_name)})</div>
-                  </td>
+                  <td><div class="task-cell-ellipsis" title="${TKM.esc(t.title)}"><strong>${TKM.esc(t.title)}</strong></div></td>
+                  <td><div class="task-cell-ellipsis" title="${TKM.esc(t.project_name)} (${TKM.esc(t.company_name)})">${TKM.esc(t.project_name)}</div></td>
                   <td><span class="badge badge-gray">${TKM.esc(t.priority)}</span></td>
-                  <td style="min-width:110px;">
-                    <div class="progress-track"><div class="progress-fill" style="width:${t.progress_percent}%"></div></div>
-                    <small>${t.progress_percent}%</small>
-                  </td>
+                  <td>${t.progress_percent}%</td>
                   <td>${TKM.statusBadge(t.status)}</td>
                   <td>${TKM.esc(t.due_date || "—")}</td>
-                  <td style="display:flex;gap:0.4rem;flex-wrap:wrap;">
-                    ${
-                      t.status === "Pending"
-                        ? `<button type="button" class="btn btn-primary btn-sm" data-task-accept="${t.id}" data-tooltip="Accept" title="Accept">Accept</button>
-                           <button type="button" class="btn btn-outline btn-sm" data-task-transfer="${t.id}" data-tooltip="Ask to Transfer" title="Ask to Transfer">Ask to Transfer</button>`
-                        : t.status !== "Completed" && t.status !== "Cancelled" && t.status !== "Rejected"
-                          ? `<button type="button" class="btn btn-dark btn-sm" data-task-update="${t.id}" data-tooltip="Update / Submit" title="Update / Submit">Update / Submit</button>
-                             <button type="button" class="btn btn-outline btn-sm" data-task-transfer="${t.id}" data-tooltip="Ask to Transfer" title="Ask to Transfer">Ask to Transfer</button>`
-                          : ""
-                    }
+                  <td>
+                    <div class="table-actions-inline">
+                      ${
+                        t.status === "Pending"
+                          ? `<button type="button" class="table-icon-btn" data-task-accept="${t.id}" data-tooltip="Accept" title="Accept" aria-label="Accept">${TKM.icons.check}</button>
+                             <button type="button" class="table-icon-btn" data-task-transfer="${t.id}" data-tooltip="Ask to Transfer" title="Ask to Transfer" aria-label="Ask to Transfer">${TKM.icons.transfer}</button>`
+                          : t.status !== "Completed" && t.status !== "Cancelled" && t.status !== "Rejected"
+                            ? `<button type="button" class="table-icon-btn" data-task-update="${t.id}" data-tooltip="Update / Submit" title="Update / Submit" aria-label="Update / Submit">${TKM.icons.edit}</button>
+                               <button type="button" class="table-icon-btn" data-task-transfer="${t.id}" data-tooltip="Ask to Transfer" title="Ask to Transfer" aria-label="Ask to Transfer">${TKM.icons.transfer}</button>`
+                            : ""
+                      }
+                    </div>
                   </td>
                 </tr>`
                       )
@@ -514,8 +501,8 @@
 
       <div class="card">
         <div class="card-header"><h3>Your Submitted Logs</h3></div>
-        <div class="table-wrap">
-          <table class="data-table">
+        <div class="table-wrap task-table-scroll">
+          <table class="data-table task-table-single">
             <thead><tr><th>Project</th><th>Work Completed</th><th>Link</th><th>Status</th><th>Date</th></tr></thead>
             <tbody>
               ${
@@ -576,8 +563,8 @@
       </div>
       <div class="card">
         <div class="card-header"><h3>Buffer Time &amp; Salary Deduction Rules</h3></div>
-        <div class="table-wrap">
-          <table class="data-table">
+        <div class="table-wrap task-table-scroll">
+          <table class="data-table task-table-single">
             <thead><tr><th>Rule Name</th><th>Buffer Type</th><th>Buffer Time</th><th>Salary Deduction</th></tr></thead>
             <tbody>
               ${
@@ -602,8 +589,8 @@
 
       <div class="card">
         <div class="card-header"><h3>Daily Attendance History</h3></div>
-        <div class="table-wrap">
-          <table class="data-table">
+        <div class="table-wrap task-table-scroll">
+          <table class="data-table task-table-single">
             <thead><tr><th>Date</th><th>Punch In</th><th>Punch Out</th><th>Distance</th><th>Total Hours</th><th>Status</th></tr></thead>
             <tbody>
               ${

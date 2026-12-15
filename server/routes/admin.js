@@ -318,8 +318,24 @@ router.post("/employees", (req, res) => {
   } = req.body || {};
 
   const empId = String(rawEmpId || "").trim();
-  if (!empId || !fullName || !phone || !email || !username || !password || !designation || !department) {
-    return res.status(400).json({ error: "Employee ID and all required employee fields must be filled." });
+  if (
+    !empId ||
+    !String(fullName || "").trim() ||
+    !String(phone || "").trim() ||
+    !String(email || "").trim() ||
+    !String(username || "").trim() ||
+    !String(password || "").trim() ||
+    !String(designation || "").trim() ||
+    !String(department || "").trim() ||
+    !String(joiningDate || "").trim() ||
+    !String(aadhaar || "").trim() ||
+    !String(pan || "").trim() ||
+    salary === undefined ||
+    salary === "" ||
+    !String(bloodGroup || "").trim() ||
+    !String(emergencyContact || "").trim()
+  ) {
+    return res.status(400).json({ error: "All employee details are required (except social media links)." });
   }
 
   let createdUserId = null;
@@ -389,8 +405,22 @@ router.put("/employees/:id", (req, res) => {
   } = req.body || {};
 
   const nextEmpId = rawEmpId !== undefined ? String(rawEmpId).trim() : emp.emp_id;
-  if (!nextEmpId || !fullName || !phone || !email || !designation || !department) {
-    return res.status(400).json({ error: "Employee ID and all required employee fields must be filled." });
+  if (
+    !nextEmpId ||
+    !String(fullName || "").trim() ||
+    !String(phone || "").trim() ||
+    !String(email || "").trim() ||
+    !String(designation || "").trim() ||
+    !String(department || "").trim() ||
+    !String(joiningDate || "").trim() ||
+    !String(aadhaar || "").trim() ||
+    !String(pan || "").trim() ||
+    salary === undefined ||
+    salary === "" ||
+    !String(bloodGroup || "").trim() ||
+    !String(emergencyContact || "").trim()
+  ) {
+    return res.status(400).json({ error: "All employee details are required (except social media links)." });
   }
 
   try {

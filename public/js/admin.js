@@ -238,35 +238,32 @@
           </div>
           <button class="btn btn-primary btn-sm" id="add-client-btn">+ Onboard Client</button>
         </div>
-        <div class="table-wrap">
-          <table class="data-table">
-            <thead><tr><th>Client ID</th><th>Client &amp; Company</th><th>Services</th><th>Phone &amp; Mail Address</th><th>Assigned Employee</th><th>Projects</th><th>Actions</th></tr></thead>
+        <div class="table-wrap task-table-scroll">
+          <table class="data-table task-table-single">
+            <thead><tr><th>Client ID</th><th>Client</th><th>Company</th><th>Services</th><th>Phone</th><th>Email</th><th>Assigned To</th><th>Projects</th><th>Actions</th></tr></thead>
             <tbody>
               ${
                 filteredClients.length === 0
-                  ? `<tr><td colspan="7">${clientServiceFilter === "All" ? 'No clients onboarded yet. Click "+ Onboard Client" to add one.' : `No clients found for "${TKM.esc(clientServiceFilter)}".`}</td></tr>`
+                  ? `<tr><td colspan="9">${clientServiceFilter === "All" ? 'No clients onboarded yet. Click "+ Onboard Client" to add one.' : `No clients found for "${TKM.esc(clientServiceFilter)}".`}</td></tr>`
                   : filteredClients
                       .map(
                         (c) => `
                   <tr>
                     <td><span class="badge badge-dark">${TKM.esc(c.client_code)}</span></td>
-                    <td><strong>${TKM.esc(c.client_name)}</strong><div style="font-size:0.78rem;color:var(--color-text-muted);">${TKM.esc(c.company_name)}</div></td>
-                    <td>${
-                      c.services
-                        ? c.services
-                            .split(",")
-                            .map((s) => `<span class="badge badge-gray" style="margin:2px;">${TKM.esc(s.trim())}</span>`)
-                            .join("")
-                        : "—"
-                    }</td>
-                    <td>${TKM.esc(c.phone)}<div style="font-size:0.78rem;">${TKM.esc(c.email)}</div><div style="font-size:0.74rem;color:var(--color-text-muted);">${TKM.esc(c.address || "")}</div></td>
-                    <td>${c.assigned_employee_name ? `<strong>${TKM.esc(c.assigned_employee_name)}</strong><div style="font-size:0.74rem;color:var(--color-text-muted);">${TKM.esc(c.assigned_emp_id || "")}</div>` : `<span class="badge badge-amber">Unassigned</span>`}</td>
+                    <td><div class="task-cell-ellipsis" title="${TKM.esc(c.client_name)}"><strong>${TKM.esc(c.client_name)}</strong></div></td>
+                    <td><div class="task-cell-ellipsis" title="${TKM.esc(c.company_name)}">${TKM.esc(c.company_name)}</div></td>
+                    <td><div class="task-cell-ellipsis" title="${TKM.esc(c.services || "—")}">${TKM.esc(c.services || "—")}</div></td>
+                    <td>${TKM.esc(c.phone)}</td>
+                    <td><div class="task-cell-ellipsis" title="${TKM.esc(c.email)}">${TKM.esc(c.email)}</div></td>
+                    <td>${c.assigned_employee_name ? `<strong>${TKM.esc(c.assigned_employee_name)}</strong>` : `<span class="badge badge-amber">Unassigned</span>`}</td>
                     <td><strong>${c.project_count}</strong></td>
-                    <td style="display:flex;gap:0.35rem;flex-wrap:wrap;">
-                      <button class="btn btn-outline btn-sm" data-assign-client="${c.id}">Assign</button>
-                      <button class="btn btn-outline btn-sm" data-edit-client="${c.id}">Edit</button>
-                      <button class="btn btn-outline btn-sm" data-reset-client-pw="${c.id}">Reset PW</button>
-                      <button class="btn btn-danger btn-sm" data-del-client="${c.id}">Delete</button>
+                    <td>
+                      <div class="table-actions-inline">
+                        <button type="button" class="table-icon-btn" data-assign-client="${c.id}" data-tooltip="Assign" title="Assign" aria-label="Assign">${TKM.icons.assign}</button>
+                        <button type="button" class="table-icon-btn" data-edit-client="${c.id}" data-tooltip="Edit" title="Edit" aria-label="Edit">${TKM.icons.edit}</button>
+                        <button type="button" class="table-icon-btn" data-reset-client-pw="${c.id}" data-tooltip="Reset Password" title="Reset Password" aria-label="Reset Password">${TKM.icons.key}</button>
+                        <button type="button" class="table-icon-btn is-danger" data-del-client="${c.id}" data-tooltip="Delete" title="Delete" aria-label="Delete">${TKM.icons.trash}</button>
+                      </div>
                     </td>
                   </tr>`
                       )
@@ -667,54 +664,48 @@
           </div>
           <button class="btn btn-primary btn-sm" id="add-emp-btn">+ Add Employee</button>
         </div>
-        <div class="table-wrap">
-          <table class="data-table">
-            <thead>
-              <tr><th>EMPID</th><th>Name &amp; Role</th><th>Contact</th><th>Social Links</th><th>Encrypted PII (Admin View)</th><th>Salary</th><th>Tasks / Hours</th><th>Actions</th></tr>
-            </thead>
-            <tbody>
-              ${
-                filteredEmployees.length === 0
-                  ? `<tr><td colspan="8">${
-                      q || employeeDepartmentFilter !== "All"
-                        ? `No employees found${employeeDepartmentFilter !== "All" ? ` in "${TKM.esc(employeeDepartmentFilter)}"` : ""}${q ? ` matching "${TKM.esc(employeeSearchQuery)}"` : ""}.`
-                        : 'No employees added yet. Click "+ Add Employee" to create one.'
-                    }</td></tr>`
-                  : filteredEmployees
-                      .map(
-                        (e) => `
-                  <tr>
-                    <td><span class="badge badge-dark">${TKM.esc(e.emp_id)}</span></td>
-                    <td>
-                      <div style="display:flex;align-items:center;gap:0.65rem;">
-                        ${
-                          e.photo_url
-                            ? `<img src="${TKM.esc(e.photo_url)}" alt="${TKM.esc(e.full_name)}" class="profile-avatar-lg" style="width:36px;height:36px;flex-shrink:0;">`
-                            : `<div class="profile-avatar-lg" style="width:36px;height:36px;font-size:0.78rem;flex-shrink:0;">${TKM.esc((e.full_name || "EM").slice(0, 2).toUpperCase())}</div>`
-                        }
-                        <div>
-                          <strong>${TKM.esc(e.full_name)}</strong>
-                          <div style="font-size:0.78rem;color:var(--color-text-muted);">${TKM.esc(e.designation)} &bull; ${TKM.esc(e.department)}</div>
-                        </div>
-                      </div>
-                    </td>
-                    <td>${TKM.esc(e.phone)}<div style="font-size:0.78rem;">${TKM.esc(e.email)}</div><div style="font-size:0.74rem;color:var(--color-text-muted);">Emergency: ${TKM.esc(e.emergency_contact || "—")}</div></td>
-                    <td>${TKM.renderSocialIcons(e.social_links)}</td>
-                    <td style="font-size:0.76rem;">Aadhaar: ${TKM.esc(e.aadhaar || "—")}<br>PAN: ${TKM.esc(e.pan || "—")} | Blood: ${TKM.esc(e.blood_group || "—")}</td>
-                    <td><strong>${TKM.formatINR(e.salary)}</strong></td>
-                    <td>${e.completed_tasks} done / ${e.active_tasks} active<br><small>${(e.total_minutes / 60).toFixed(1)} hrs logged</small></td>
-                    <td style="display:flex;gap:0.35rem;flex-wrap:wrap;">
-                      <button class="btn btn-dark btn-sm" data-emp-activity="${e.id}">Activity</button>
-                      <button class="btn btn-outline btn-sm" data-edit-emp="${e.id}">Edit</button>
-                      <button class="btn btn-outline btn-sm" data-reset-emp-pw="${e.id}">Reset PW</button>
-                      <button class="btn btn-danger btn-sm" data-del-emp="${e.id}">Delete</button>
-                    </td>
-                  </tr>`
-                      )
-                      .join("")
-              }
-            </tbody>
-          </table>
+        <div class="emp-cards-grid">
+          ${
+            filteredEmployees.length === 0
+              ? `<div style="grid-column:1/-1;padding:1rem;color:var(--color-text-muted);">${
+                  q || employeeDepartmentFilter !== "All"
+                    ? `No employees found${employeeDepartmentFilter !== "All" ? ` in "${TKM.esc(employeeDepartmentFilter)}"` : ""}${q ? ` matching "${TKM.esc(employeeSearchQuery)}"` : ""}.`
+                    : 'No employees added yet. Click "+ Add Employee" to create one.'
+                }</div>`
+              : filteredEmployees
+                  .map(
+                    (e) => `
+              <div class="emp-card">
+                <div class="emp-card-head">
+                  ${
+                    e.photo_url
+                      ? `<img src="${TKM.esc(e.photo_url)}" alt="${TKM.esc(e.full_name)}" class="profile-avatar-lg" style="width:46px;height:46px;flex-shrink:0;">`
+                      : `<div class="profile-avatar-lg" style="width:46px;height:46px;font-size:0.9rem;flex-shrink:0;">${TKM.esc((e.full_name || "EM").slice(0, 2).toUpperCase())}</div>`
+                  }
+                  <div class="emp-card-meta">
+                    <strong>${TKM.esc(e.full_name)}</strong>
+                    <small title="${TKM.esc(e.designation)} • ${TKM.esc(e.department)}">${TKM.esc(e.designation)} &bull; ${TKM.esc(e.department)}</small>
+                  </div>
+                  <span class="badge badge-dark">${TKM.esc(e.emp_id)}</span>
+                </div>
+                <div style="font-size:0.8rem;color:var(--color-text-body);display:flex;justify-content:space-between;gap:0.5rem;">
+                  <span class="task-cell-ellipsis" title="${TKM.esc(e.email)}">${TKM.esc(e.email)}</span>
+                  <strong style="white-space:nowrap;">${TKM.formatINR(e.salary)}</strong>
+                </div>
+                <div class="emp-card-footer">
+                  <small style="color:var(--color-text-muted);">${e.completed_tasks} done / ${e.active_tasks} active &bull; ${(e.total_minutes / 60).toFixed(1)}h</small>
+                  <div class="table-actions-inline">
+                    <button type="button" class="table-icon-btn" data-view-emp="${e.id}" data-tooltip="View Profile" title="View Profile" aria-label="View Profile">${TKM.icons.eye}</button>
+                    <button type="button" class="table-icon-btn" data-emp-activity="${e.id}" data-tooltip="Activity" title="Activity" aria-label="Activity">${TKM.icons.activity}</button>
+                    <button type="button" class="table-icon-btn" data-edit-emp="${e.id}" data-tooltip="Edit" title="Edit" aria-label="Edit">${TKM.icons.edit}</button>
+                    <button type="button" class="table-icon-btn" data-reset-emp-pw="${e.id}" data-tooltip="Reset Password" title="Reset Password" aria-label="Reset Password">${TKM.icons.key}</button>
+                    <button type="button" class="table-icon-btn is-danger" data-del-emp="${e.id}" data-tooltip="Delete" title="Delete" aria-label="Delete">${TKM.icons.trash}</button>
+                  </div>
+                </div>
+              </div>`
+                  )
+                  .join("")
+          }
         </div>
       </div>
     `;
@@ -735,6 +726,10 @@
       employeeDepartmentFilter = e.target.value;
       renderEmployees();
     });
+
+    TKM.els.contentArea.querySelectorAll("[data-view-emp]").forEach((btn) =>
+      btn.addEventListener("click", () => openEmployeeProfileModal(Number(btn.dataset.viewEmp)))
+    );
 
     TKM.els.contentArea.querySelectorAll("[data-reset-emp-pw]").forEach((btn) =>
       btn.addEventListener("click", () => {
@@ -778,15 +773,15 @@
               })()}
             </div>
             <div class="form-group"><label>Joining Date</label><input type="date" id="ee-join" value="${TKM.esc(e.joining_date)}" required></div>
-            <div class="form-group"><label>Aadhaar Number (Encrypted)</label><input id="ee-aadhaar" value="${TKM.esc(e.aadhaar || "")}"></div>
-            <div class="form-group"><label>PAN Number (Encrypted)</label><input id="ee-pan" value="${TKM.esc(e.pan || "")}"></div>
-            <div class="form-group"><label>Monthly Salary (INR)</label><input type="number" id="ee-salary" value="${TKM.esc(e.salary || 0)}"></div>
-            <div class="form-group"><label>Blood Group</label><input id="ee-blood" value="${TKM.esc(e.blood_group || "")}"></div>
-            <div class="form-group"><label>Emergency Contact</label><input id="ee-emergency" value="${TKM.esc(e.emergency_contact || "")}" placeholder="e.g. Name - Phone"></div>
-            <div class="form-group"><label>LinkedIn URL</label><input type="url" id="ee-linkedin" value="${TKM.esc(sl.linkedin || "")}"></div>
-            <div class="form-group"><label>Instagram URL</label><input type="url" id="ee-instagram" value="${TKM.esc(sl.instagram || "")}"></div>
-            <div class="form-group"><label>Facebook URL</label><input type="url" id="ee-facebook" value="${TKM.esc(sl.facebook || "")}"></div>
-            <div class="form-group"><label>Threads URL</label><input type="url" id="ee-threads" value="${TKM.esc(sl.threads || "")}"></div>
+            <div class="form-group"><label>Aadhaar Number (Encrypted)</label><input id="ee-aadhaar" value="${TKM.esc(e.aadhaar || "")}" required></div>
+            <div class="form-group"><label>PAN Number (Encrypted)</label><input id="ee-pan" value="${TKM.esc(e.pan || "")}" required></div>
+            <div class="form-group"><label>Monthly Salary (INR)</label><input type="number" id="ee-salary" min="0" value="${TKM.esc(e.salary || 0)}" required></div>
+            <div class="form-group"><label>Blood Group</label><input id="ee-blood" value="${TKM.esc(e.blood_group || "")}" required></div>
+            <div class="form-group"><label>Emergency Contact</label><input id="ee-emergency" value="${TKM.esc(e.emergency_contact || "")}" placeholder="e.g. Name - Phone" required></div>
+            <div class="form-group"><label>LinkedIn URL (Optional)</label><input type="url" id="ee-linkedin" value="${TKM.esc(sl.linkedin || "")}"></div>
+            <div class="form-group"><label>Instagram URL (Optional)</label><input type="url" id="ee-instagram" value="${TKM.esc(sl.instagram || "")}"></div>
+            <div class="form-group"><label>Facebook URL (Optional)</label><input type="url" id="ee-facebook" value="${TKM.esc(sl.facebook || "")}"></div>
+            <div class="form-group"><label>Threads URL (Optional)</label><input type="url" id="ee-threads" value="${TKM.esc(sl.threads || "")}"></div>
             <div class="form-group"><label>Profile Photo URL</label><input type="text" id="ee-photo" value="${TKM.esc(e.photo_url || "")}" placeholder="https://... or upload below"></div>
             <div class="form-group"><label>Upload Photo</label><input type="file" id="ee-photo-file" accept="image/*" style="padding:0.45rem;"></div>
             <div class="form-group full"><button type="submit" class="btn btn-primary btn-full">Save Employee Changes</button></div>
@@ -876,15 +871,15 @@
             ${renderDropdownSlicer("ne-dept-slicer", "Select Department(s)", getActiveServiceNames())}
           </div>
           <div class="form-group"><label>Joining Date</label><input type="date" id="ne-join" value="${new Date().toISOString().slice(0, 10)}" required></div>
-          <div class="form-group"><label>Aadhaar Number (Encrypted)</label><input id="ne-aadhaar"></div>
-          <div class="form-group"><label>PAN Number (Encrypted)</label><input id="ne-pan"></div>
+          <div class="form-group"><label>Aadhaar Number (Encrypted)</label><input id="ne-aadhaar" required></div>
+          <div class="form-group"><label>PAN Number (Encrypted)</label><input id="ne-pan" required></div>
           <div class="form-group"><label>Monthly Salary (INR)</label><input type="number" id="ne-salary" min="0" required></div>
-          <div class="form-group"><label>Blood Group</label><input id="ne-blood"></div>
-          <div class="form-group"><label>Emergency Contact</label><input id="ne-emergency" placeholder="e.g. Name - Phone"></div>
-          <div class="form-group"><label>LinkedIn URL</label><input type="url" id="ne-linkedin" placeholder="https://linkedin.com/in/..."></div>
-          <div class="form-group"><label>Instagram URL</label><input type="url" id="ne-instagram" placeholder="https://instagram.com/..."></div>
-          <div class="form-group"><label>Facebook URL</label><input type="url" id="ne-facebook" placeholder="https://facebook.com/..."></div>
-          <div class="form-group"><label>Threads URL</label><input type="url" id="ne-threads" placeholder="https://threads.net/@..."></div>
+          <div class="form-group"><label>Blood Group</label><input id="ne-blood" required></div>
+          <div class="form-group"><label>Emergency Contact</label><input id="ne-emergency" placeholder="e.g. Name - Phone" required></div>
+          <div class="form-group"><label>LinkedIn URL (Optional)</label><input type="url" id="ne-linkedin" placeholder="https://linkedin.com/in/..."></div>
+          <div class="form-group"><label>Instagram URL (Optional)</label><input type="url" id="ne-instagram" placeholder="https://instagram.com/..."></div>
+          <div class="form-group"><label>Facebook URL (Optional)</label><input type="url" id="ne-facebook" placeholder="https://facebook.com/..."></div>
+          <div class="form-group"><label>Threads URL (Optional)</label><input type="url" id="ne-threads" placeholder="https://threads.net/@..."></div>
           <div class="form-group"><label>Profile Photo URL</label><input type="text" id="ne-photo" placeholder="https://... or upload below"></div>
           <div class="form-group"><label>Upload Photo</label><input type="file" id="ne-photo-file" accept="image/*" style="padding:0.45rem;"></div>
           <div class="form-group"><label>Username</label><input id="ne-user" required></div>
@@ -973,6 +968,42 @@
         }
       });
     });
+  }
+
+  function openEmployeeProfileModal(empId) {
+    const e = (cache.employees || []).find((item) => item.id === empId);
+    if (!e) return;
+
+    TKM.openModal(
+      `Employee Profile — ${e.full_name}`,
+      `
+      <div style="display:flex;align-items:center;gap:1rem;margin-bottom:1.25rem;padding-bottom:1rem;border-bottom:1px solid var(--color-border-light);">
+        ${
+          e.photo_url
+            ? `<img src="${TKM.esc(e.photo_url)}" alt="${TKM.esc(e.full_name)}" class="profile-avatar-lg" style="width:64px;height:64px;flex-shrink:0;">`
+            : `<div class="profile-avatar-lg" style="width:64px;height:64px;font-size:1.25rem;flex-shrink:0;">${TKM.esc((e.full_name || "EM").slice(0, 2).toUpperCase())}</div>`
+        }
+        <div>
+          <h4 style="margin-bottom:0.2rem;">${TKM.esc(e.full_name)}</h4>
+          <div style="font-size:0.84rem;color:var(--color-text-muted);">${TKM.esc(e.designation)} &bull; ${TKM.esc(e.department)}</div>
+          <div style="margin-top:0.35rem;"><span class="badge badge-dark">${TKM.esc(e.emp_id)}</span></div>
+        </div>
+      </div>
+
+      <div class="emp-profile-grid">
+        <div class="emp-profile-field"><span>Username</span><strong>${TKM.esc(e.username || "—")}</strong></div>
+        <div class="emp-profile-field"><span>Joining Date</span><strong>${TKM.esc(e.joining_date || "—")}</strong></div>
+        <div class="emp-profile-field"><span>Phone</span><strong>${TKM.esc(e.phone || "—")}</strong></div>
+        <div class="emp-profile-field"><span>Email</span><strong>${TKM.esc(e.email || "—")}</strong></div>
+        <div class="emp-profile-field"><span>Emergency Contact</span><strong>${TKM.esc(e.emergency_contact || "—")}</strong></div>
+        <div class="emp-profile-field"><span>Blood Group</span><strong>${TKM.esc(e.blood_group || "—")}</strong></div>
+        <div class="emp-profile-field"><span>Aadhaar Number</span><strong>${TKM.esc(e.aadhaar || "—")}</strong></div>
+        <div class="emp-profile-field"><span>PAN Number</span><strong>${TKM.esc(e.pan || "—")}</strong></div>
+        <div class="emp-profile-field"><span>Monthly Salary</span><strong>${TKM.formatINR(e.salary)}</strong></div>
+        <div class="emp-profile-field"><span>Tasks &amp; Hours</span><strong>${e.completed_tasks} done / ${e.active_tasks} active &bull; ${(Number(e.total_minutes || 0) / 60).toFixed(1)} hrs</strong></div>
+        <div class="emp-profile-field" style="grid-column:1/-1;"><span>Social Media Links</span><div>${TKM.renderSocialIcons(e.social_links)}</div></div>
+      </div>`
+    );
   }
 
   async function openEmployeeActivityModal(empId) {
@@ -1067,27 +1098,30 @@
           <h3>Projects &amp; Completion Logs (${cache.projects.length})</h3>
           <button class="btn btn-primary btn-sm" id="add-proj-btn">+ Assign New Project</button>
         </div>
-        <div class="table-wrap">
-          <table class="data-table">
-            <thead><tr><th>Project</th><th>Client</th><th>Assigned To</th><th>Progress</th><th>Status</th><th>Live Link</th><th>Actions</th></tr></thead>
+        <div class="table-wrap task-table-scroll">
+          <table class="data-table task-table-single">
+            <thead><tr><th>Project</th><th>Category</th><th>Client</th><th>Assigned To</th><th>Progress</th><th>Status</th><th>Live Link</th><th>Actions</th></tr></thead>
             <tbody>
               ${
                 cache.projects.length === 0
-                  ? `<tr><td colspan="7">No projects created yet.</td></tr>`
+                  ? `<tr><td colspan="8">No projects created yet.</td></tr>`
                   : cache.projects
                       .map(
                         (p) => `
                   <tr>
-                    <td><strong>${TKM.esc(p.project_name)}</strong><div style="font-size:0.76rem;color:var(--color-text-muted);">${TKM.esc(p.category)}</div></td>
-                    <td>${TKM.esc(p.company_name)}</td>
+                    <td><div class="task-cell-ellipsis" title="${TKM.esc(p.project_name)}"><strong>${TKM.esc(p.project_name)}</strong></div></td>
+                    <td>${TKM.esc(p.category)}</td>
+                    <td><div class="task-cell-ellipsis" title="${TKM.esc(p.company_name)}">${TKM.esc(p.company_name)}</div></td>
                     <td>${TKM.esc(p.assigned_employee_name || "Unassigned")}</td>
                     <td>${p.progress_percent}%</td>
                     <td>${TKM.statusBadge(p.status)}</td>
                     <td>${p.live_link ? `<a href="${TKM.esc(p.live_link)}" target="_blank" style="color:var(--color-accent);">Open &nearr;</a>` : "—"}</td>
-                    <td style="display:flex;gap:0.35rem;flex-wrap:wrap;">
-                      <button class="btn btn-dark btn-sm" data-proj-logs="${p.id}">Logs (${p.completion_logs.length})</button>
-                      <button class="btn btn-outline btn-sm" data-edit-proj="${p.id}">Edit</button>
-                      <button class="btn btn-danger btn-sm" data-del-proj="${p.id}">Delete</button>
+                    <td>
+                      <div class="table-actions-inline">
+                        <button type="button" class="table-icon-btn" data-proj-logs="${p.id}" data-tooltip="Logs (${p.completion_logs.length})" title="Logs (${p.completion_logs.length})" aria-label="Logs">${TKM.icons.logs}</button>
+                        <button type="button" class="table-icon-btn" data-edit-proj="${p.id}" data-tooltip="Edit" title="Edit" aria-label="Edit">${TKM.icons.edit}</button>
+                        <button type="button" class="table-icon-btn is-danger" data-del-proj="${p.id}" data-tooltip="Delete" title="Delete" aria-label="Delete">${TKM.icons.trash}</button>
+                      </div>
                     </td>
                   </tr>`
                       )
@@ -1102,26 +1136,29 @@
         <div class="card-header">
           <h3>All Completion Logs (${allLogs.length})</h3>
         </div>
-        <div class="table-wrap">
-          <table class="data-table">
-            <thead><tr><th>Project</th><th>Work Completed</th><th>Logged By</th><th>Status</th><th>Date</th><th>Link</th><th>Actions</th></tr></thead>
+        <div class="table-wrap task-table-scroll">
+          <table class="data-table task-table-single">
+            <thead><tr><th>Project</th><th>Work Completed</th><th>Description</th><th>Logged By</th><th>Status</th><th>Date</th><th>Link</th><th>Actions</th></tr></thead>
             <tbody>
               ${
                 allLogs.length === 0
-                  ? `<tr><td colspan="7">No completion logs recorded yet. Click "Logs (0)" on any project above to add one.</td></tr>`
+                  ? `<tr><td colspan="8">No completion logs recorded yet. Click Logs on any project above to add one.</td></tr>`
                   : allLogs
                       .map(
                         (l) => `
                   <tr>
-                    <td><strong>${TKM.esc(l.project_name)}</strong><div style="font-size:0.76rem;color:var(--color-text-muted);">${TKM.esc(l.company_name)}</div></td>
-                    <td><strong>${TKM.esc(l.work_completed)}</strong><div style="font-size:0.78rem;color:var(--color-text-muted);">${TKM.esc(l.work_description)}</div></td>
+                    <td><div class="task-cell-ellipsis" title="${TKM.esc(l.project_name)}"><strong>${TKM.esc(l.project_name)}</strong></div></td>
+                    <td><div class="task-cell-ellipsis" title="${TKM.esc(l.work_completed)}"><strong>${TKM.esc(l.work_completed)}</strong></div></td>
+                    <td><div class="task-cell-ellipsis" title="${TKM.esc(l.work_description)}">${TKM.esc(l.work_description)}</div></td>
                     <td>${TKM.esc(l.employee_name || "Admin")}</td>
                     <td>${TKM.statusBadge(l.status)}</td>
                     <td>${TKM.esc(l.completion_date)}</td>
                     <td>${l.project_link ? `<a href="${TKM.esc(l.project_link)}" target="_blank" style="color:var(--color-accent);">Open &nearr;</a>` : "—"}</td>
-                    <td style="display:flex;gap:0.35rem;flex-wrap:wrap;">
-                      <button class="btn btn-outline btn-sm" data-inline-edit-log="${l.id}">Edit</button>
-                      <button class="btn btn-danger btn-sm" data-inline-del-log="${l.id}">Delete</button>
+                    <td>
+                      <div class="table-actions-inline">
+                        <button type="button" class="table-icon-btn" data-inline-edit-log="${l.id}" data-tooltip="Edit" title="Edit" aria-label="Edit">${TKM.icons.edit}</button>
+                        <button type="button" class="table-icon-btn is-danger" data-inline-del-log="${l.id}" data-tooltip="Delete" title="Delete" aria-label="Delete">${TKM.icons.trash}</button>
+                      </div>
                     </td>
                   </tr>`
                       )
@@ -1625,8 +1662,8 @@
           <h3>Buffer Time &amp; Salary Deduction Rules (${cache.bufferRules.length})</h3>
           <button type="button" class="btn btn-primary btn-sm" id="add-buffer-rule-btn">+ Add Buffer Rule</button>
         </div>
-        <div class="table-wrap">
-          <table class="data-table">
+        <div class="table-wrap task-table-scroll">
+          <table class="data-table task-table-single">
             <thead><tr><th>Rule Name</th><th>Buffer Type</th><th>Buffer Time</th><th>Salary Deduction</th><th>Status</th><th>Actions</th></tr></thead>
             <tbody>
               ${
@@ -1636,14 +1673,16 @@
                       .map(
                         (r) => `
                   <tr>
-                    <td><strong>${TKM.esc(r.rule_name)}</strong></td>
+                    <td><div class="task-cell-ellipsis" title="${TKM.esc(r.rule_name)}"><strong>${TKM.esc(r.rule_name)}</strong></div></td>
                     <td><span class="badge badge-gray">${TKM.esc(r.buffer_type)}</span></td>
                     <td>${r.buffer_minutes} mins</td>
                     <td><strong>${r.deduction_type === "PERCENT" ? `${r.deduction_amount}%` : TKM.formatINR(r.deduction_amount)}</strong></td>
                     <td>${r.is_active ? `<span class="badge badge-green">Active</span>` : `<span class="badge badge-dark">Inactive</span>`}</td>
-                    <td style="display:flex;gap:0.35rem;flex-wrap:wrap;">
-                      <button type="button" class="btn btn-outline btn-sm" data-edit-brule="${r.id}">Edit</button>
-                      <button type="button" class="btn btn-danger btn-sm" data-del-brule="${r.id}">Delete</button>
+                    <td>
+                      <div class="table-actions-inline">
+                        <button type="button" class="table-icon-btn" data-edit-brule="${r.id}" data-tooltip="Edit" title="Edit" aria-label="Edit">${TKM.icons.edit}</button>
+                        <button type="button" class="table-icon-btn is-danger" data-del-brule="${r.id}" data-tooltip="Delete" title="Delete" aria-label="Delete">${TKM.icons.trash}</button>
+                      </div>
                     </td>
                   </tr>`
                       )
@@ -1656,8 +1695,8 @@
 
       <div class="card">
         <div class="card-header"><h3>Employee Attendance &amp; Working Hours</h3></div>
-        <div class="table-wrap">
-          <table class="data-table">
+        <div class="table-wrap task-table-scroll">
+          <table class="data-table task-table-single">
             <thead><tr><th>Employee</th><th>Date</th><th>Punch In</th><th>Punch Out</th><th>Distance</th><th>Total Hours</th><th>Status</th></tr></thead>
             <tbody>
               ${
@@ -1846,28 +1885,31 @@
           <h3>Quotations (${cache.quotations.length})</h3>
           <button class="btn btn-primary btn-sm" id="new-quote-btn">+ Create Quotation</button>
         </div>
-        <div class="table-wrap">
-          <table class="data-table">
-            <thead><tr><th>Quotation #</th><th>Client</th><th>Grand Total</th><th>Status</th><th>Workflow, CRUD &amp; Downloads</th></tr></thead>
+        <div class="table-wrap task-table-scroll">
+          <table class="data-table task-table-single">
+            <thead><tr><th>Quotation #</th><th>Date</th><th>Client</th><th>Grand Total</th><th>Status</th><th>Actions</th></tr></thead>
             <tbody>
               ${
                 cache.quotations.length === 0
-                  ? `<tr><td colspan="5">No quotations created yet.</td></tr>`
+                  ? `<tr><td colspan="6">No quotations created yet.</td></tr>`
                   : cache.quotations
                       .map(
                         (q) => `
                   <tr>
-                    <td><strong>${TKM.esc(q.quotation_number)}</strong><div style="font-size:0.76rem;">${TKM.esc(q.quotation_date)}</div></td>
-                    <td>${TKM.esc(q.company_name)}</td>
+                    <td><strong>${TKM.esc(q.quotation_number)}</strong></td>
+                    <td>${TKM.esc(q.quotation_date)}</td>
+                    <td><div class="task-cell-ellipsis" title="${TKM.esc(q.company_name)}">${TKM.esc(q.company_name)}</div></td>
                     <td><strong>${TKM.formatINR(q.grand_total)}</strong></td>
                     <td>${TKM.statusBadge(q.status)}</td>
-                    <td style="display:flex;gap:0.35rem;flex-wrap:wrap;">
-                      <a class="btn btn-outline btn-sm" href="/api/billing/quotations/${q.id}/download/pdf" target="_blank">PDF</a>
-                      <a class="btn btn-outline btn-sm" href="/api/billing/quotations/${q.id}/download/docx" target="_blank">DOCX</a>
-                      <button class="btn btn-outline btn-sm" data-edit-q="${q.id}">Edit</button>
-                      ${q.status === "Draft" ? `<button class="btn btn-dark btn-sm" data-send-q="${q.id}">Send</button>` : ""}
-                      ${q.status === "Accepted" && !q.admin_verified ? `<button class="btn btn-primary btn-sm" data-proforma="${q.id}">Approve &rarr; Pro Forma</button>` : ""}
-                      <button class="btn btn-danger btn-sm" data-del-q="${q.id}">Delete</button>
+                    <td>
+                      <div class="table-actions-inline">
+                        <a class="table-icon-btn" href="/api/billing/quotations/${q.id}/download/pdf" target="_blank" data-tooltip="Download PDF" title="Download PDF" aria-label="Download PDF">${TKM.icons.pdf}</a>
+                        <a class="table-icon-btn" href="/api/billing/quotations/${q.id}/download/docx" target="_blank" data-tooltip="Download DOCX" title="Download DOCX" aria-label="Download DOCX">${TKM.icons.docx}</a>
+                        <button type="button" class="table-icon-btn" data-edit-q="${q.id}" data-tooltip="Edit" title="Edit" aria-label="Edit">${TKM.icons.edit}</button>
+                        ${q.status === "Draft" ? `<button type="button" class="table-icon-btn" data-send-q="${q.id}" data-tooltip="Send" title="Send" aria-label="Send">${TKM.icons.send}</button>` : ""}
+                        ${q.status === "Accepted" && !q.admin_verified ? `<button type="button" class="table-icon-btn" data-proforma="${q.id}" data-tooltip="Approve to Pro Forma" title="Approve to Pro Forma" aria-label="Approve to Pro Forma">${TKM.icons.check}</button>` : ""}
+                        <button type="button" class="table-icon-btn is-danger" data-del-q="${q.id}" data-tooltip="Delete" title="Delete" aria-label="Delete">${TKM.icons.trash}</button>
+                      </div>
                     </td>
                   </tr>`
                       )
@@ -1883,28 +1925,31 @@
           <h3>Pro Forma &amp; Final Tax Invoices (${cache.invoices.length})</h3>
           <button class="btn btn-primary btn-sm" id="new-inv-btn">+ Create Invoice</button>
         </div>
-        <div class="table-wrap">
-          <table class="data-table">
-            <thead><tr><th>Invoice #</th><th>Type</th><th>Client</th><th>Total / Paid</th><th>Status</th><th>Actions</th></tr></thead>
+        <div class="table-wrap task-table-scroll">
+          <table class="data-table task-table-single">
+            <thead><tr><th>Invoice #</th><th>Type</th><th>Client</th><th>Total</th><th>Paid</th><th>Status</th><th>Actions</th></tr></thead>
             <tbody>
               ${
                 cache.invoices.length === 0
-                  ? `<tr><td colspan="6">No invoices generated yet.</td></tr>`
+                  ? `<tr><td colspan="7">No invoices generated yet.</td></tr>`
                   : cache.invoices
                       .map(
                         (inv) => `
                   <tr>
                     <td><strong>${TKM.esc(inv.invoice_number)}</strong></td>
                     <td><span class="badge badge-gray">${TKM.esc(inv.invoice_type)}</span></td>
-                    <td>${TKM.esc(inv.company_name)}</td>
-                    <td><strong>${TKM.formatINR(inv.grand_total)}</strong><div style="font-size:0.76rem;">Paid: ${TKM.formatINR(inv.paid_amount)}</div></td>
+                    <td><div class="task-cell-ellipsis" title="${TKM.esc(inv.company_name)}">${TKM.esc(inv.company_name)}</div></td>
+                    <td><strong>${TKM.formatINR(inv.grand_total)}</strong></td>
+                    <td>${TKM.formatINR(inv.paid_amount)}</td>
                     <td>${TKM.statusBadge(inv.status)}</td>
-                    <td style="display:flex;gap:0.35rem;flex-wrap:wrap;">
-                      <a class="btn btn-outline btn-sm" href="/api/billing/invoices/${inv.id}/download/pdf" target="_blank">PDF</a>
-                      <a class="btn btn-outline btn-sm" href="/api/billing/invoices/${inv.id}/download/docx" target="_blank">DOCX</a>
-                      <button class="btn btn-outline btn-sm" data-edit-inv="${inv.id}">Edit</button>
-                      ${inv.invoice_type === "PROFORMA" && inv.status !== "Paid" ? `<button class="btn btn-primary btn-sm" data-final="${inv.id}">Convert &rarr; Final</button>` : ""}
-                      <button class="btn btn-danger btn-sm" data-del-inv="${inv.id}">Delete</button>
+                    <td>
+                      <div class="table-actions-inline">
+                        <a class="table-icon-btn" href="/api/billing/invoices/${inv.id}/download/pdf" target="_blank" data-tooltip="Download PDF" title="Download PDF" aria-label="Download PDF">${TKM.icons.pdf}</a>
+                        <a class="table-icon-btn" href="/api/billing/invoices/${inv.id}/download/docx" target="_blank" data-tooltip="Download DOCX" title="Download DOCX" aria-label="Download DOCX">${TKM.icons.docx}</a>
+                        <button type="button" class="table-icon-btn" data-edit-inv="${inv.id}" data-tooltip="Edit" title="Edit" aria-label="Edit">${TKM.icons.edit}</button>
+                        ${inv.invoice_type === "PROFORMA" && inv.status !== "Paid" ? `<button type="button" class="table-icon-btn" data-final="${inv.id}" data-tooltip="Convert to Final" title="Convert to Final" aria-label="Convert to Final">${TKM.icons.arrowRight}</button>` : ""}
+                        <button type="button" class="table-icon-btn is-danger" data-del-inv="${inv.id}" data-tooltip="Delete" title="Delete" aria-label="Delete">${TKM.icons.trash}</button>
+                      </div>
                     </td>
                   </tr>`
                       )

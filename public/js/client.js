@@ -132,8 +132,8 @@
     TKM.els.contentArea.innerHTML = `
       <div class="card">
         <div class="card-header"><h3>Your Quotations</h3></div>
-        <div class="table-wrap">
-          <table class="data-table">
+        <div class="table-wrap task-table-scroll">
+          <table class="data-table task-table-single">
             <thead>
               <tr>
                 <th>Quotation #</th>
@@ -157,15 +157,17 @@
                   <td>${TKM.esc(q.validity_date)}</td>
                   <td><strong>${TKM.formatINR(q.grand_total)}</strong></td>
                   <td>${TKM.statusBadge(q.status)}</td>
-                  <td style="display:flex;gap:0.4rem;flex-wrap:wrap;">
-                    <a class="btn btn-outline btn-sm" href="/api/billing/quotations/${q.id}/download/pdf" target="_blank">PDF</a>
-                    <a class="btn btn-outline btn-sm" href="/api/billing/quotations/${q.id}/download/docx" target="_blank">DOCX</a>
-                    ${
-                      ["Sent", "Viewed"].includes(q.status)
-                        ? `<button class="btn btn-primary btn-sm" data-q-accept="${q.id}">Accept</button>
-                           <button class="btn btn-danger btn-sm" data-q-reject="${q.id}">Reject</button>`
-                        : ""
-                    }
+                  <td>
+                    <div class="table-actions-inline">
+                      <a class="table-icon-btn" href="/api/billing/quotations/${q.id}/download/pdf" target="_blank" data-tooltip="Download PDF" title="Download PDF" aria-label="Download PDF">${TKM.icons.pdf}</a>
+                      <a class="table-icon-btn" href="/api/billing/quotations/${q.id}/download/docx" target="_blank" data-tooltip="Download DOCX" title="Download DOCX" aria-label="Download DOCX">${TKM.icons.docx}</a>
+                      ${
+                        ["Sent", "Viewed"].includes(q.status)
+                          ? `<button type="button" class="table-icon-btn" data-q-accept="${q.id}" data-tooltip="Accept" title="Accept" aria-label="Accept">${TKM.icons.check}</button>
+                             <button type="button" class="table-icon-btn is-danger" data-q-reject="${q.id}" data-tooltip="Reject" title="Reject" aria-label="Reject">${TKM.icons.close}</button>`
+                          : ""
+                      }
+                    </div>
                   </td>
                 </tr>`
                       )
@@ -203,8 +205,8 @@
     TKM.els.contentArea.innerHTML = `
       <div class="card">
         <div class="card-header"><h3>Pro Forma &amp; Tax Invoices</h3></div>
-        <div class="table-wrap">
-          <table class="data-table">
+        <div class="table-wrap task-table-scroll">
+          <table class="data-table task-table-single">
             <thead>
               <tr>
                 <th>Invoice #</th>
@@ -213,7 +215,7 @@
                 <th>Total</th>
                 <th>Paid</th>
                 <th>Status</th>
-                <th>Downloads</th>
+                <th>Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -230,9 +232,11 @@
                   <td><strong>${TKM.formatINR(inv.grand_total)}</strong></td>
                   <td>${TKM.formatINR(inv.paid_amount)}</td>
                   <td>${TKM.statusBadge(inv.status)}</td>
-                  <td style="display:flex;gap:0.4rem;">
-                    <a class="btn btn-outline btn-sm" href="/api/billing/invoices/${inv.id}/download/pdf" target="_blank">PDF</a>
-                    <a class="btn btn-outline btn-sm" href="/api/billing/invoices/${inv.id}/download/docx" target="_blank">DOCX</a>
+                  <td>
+                    <div class="table-actions-inline">
+                      <a class="table-icon-btn" href="/api/billing/invoices/${inv.id}/download/pdf" target="_blank" data-tooltip="Download PDF" title="Download PDF" aria-label="Download PDF">${TKM.icons.pdf}</a>
+                      <a class="table-icon-btn" href="/api/billing/invoices/${inv.id}/download/docx" target="_blank" data-tooltip="Download DOCX" title="Download DOCX" aria-label="Download DOCX">${TKM.icons.docx}</a>
+                    </div>
                   </td>
                 </tr>`
                       )
