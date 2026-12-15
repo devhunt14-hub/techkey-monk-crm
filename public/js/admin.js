@@ -1749,7 +1749,7 @@
         <div class="card-header">
           <div>
             <h3>Buffer Timings &amp; Break Configuration</h3>
-            <small style="color:var(--color-text-muted);">Shift 09:30 AM – 06:30 PM (no punch-in after 6:30 PM). Buffer 09:30–09:45 AM; late punch-in deducts from 09:30 AM. 3 consecutive late days = half-day deduction. Breaks (15m + 15m = 30m) have 0 deduction.</small>
+            <small style="color:var(--color-text-muted);">Shift 09:30 AM – 06:30 PM (no punch-in after 6:30 PM). Buffer 09:30–09:45 AM; late punch-in deducts from 09:30 AM. 3 consecutive late days = half-day deduction. Breaks: 15m AM + 15m PM (30m total).</small>
           </div>
         </div>
         <form id="buffer-form" class="form-grid">
@@ -1757,8 +1757,8 @@
           <div class="form-group"><label>Shift End Time (Punch-In Cutoff)</label><input type="time" id="bf-end" value="${TKM.esc(b.shiftEndTime || "18:30")}" required></div>
           <div class="form-group"><label>Punch-In Buffer (mins)</label><input type="number" id="bf-in" min="0" max="180" value="${Number(b.punchInBufferMinutes ?? 15)}" required></div>
           <div class="form-group"><label>Consecutive Late Days (Half-Day Penalty)</label><input type="number" id="bf-streak" min="1" max="31" value="${Number(b.consecutiveLatePenaltyDays ?? 3)}" required></div>
-          <div class="form-group"><label>Morning Break (mins, 0 deduction)</label><input type="number" id="bf-mbreak" min="0" max="120" value="${Number(b.morningBreakMinutes ?? 15)}" required></div>
-          <div class="form-group"><label>Evening Break (mins, 0 deduction)</label><input type="number" id="bf-ebreak" min="0" max="120" value="${Number(b.eveningBreakMinutes ?? 15)}" required></div>
+          <div class="form-group"><label>Morning Break (mins)</label><input type="number" id="bf-mbreak" min="0" max="120" value="${Number(b.morningBreakMinutes ?? 15)}" required></div>
+          <div class="form-group"><label>Evening Break (mins)</label><input type="number" id="bf-ebreak" min="0" max="120" value="${Number(b.eveningBreakMinutes ?? 15)}" required></div>
           <div class="form-group"><label>Working Days / Week (Sunday Holiday)</label><input type="number" id="bf-wdays" min="1" max="7" value="${Number(b.workingDaysPerWeek ?? 6)}" required></div>
           <div class="form-group"><label>Punch-Out Buffer (mins)</label><input type="number" id="bf-out" min="0" max="180" value="${Number(b.punchOutBufferMinutes ?? 0)}" required></div>
           <div class="form-group full"><button type="submit" class="btn btn-primary">Save Buffer Timings</button></div>

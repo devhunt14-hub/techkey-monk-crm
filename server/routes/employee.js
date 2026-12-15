@@ -100,6 +100,36 @@ function saveTodayBreakState(employeeId, state) {
   db.setSetting(getBreakSettingKey(employeeId, dateStr), JSON.stringify(state));
 }
 
+function completeBreakIfElapsed(employeeId, bufferSettings) {
+  const state = getTodayBreakState(employeeId, bufferSettings);
+  if (!state.activeBreakType || !state.activeBreakStart) {
+    return { active: false, remainingSeconds: 0, state };
+  }
+  const allowedMins =
+    state.activeBreakType === "morning" ? Number(state.morningAllowedMinutes ?? 15) : Number(state.eveningAllowedMinutes ?? 15);
+  const elapsedMs = Math.max(0, Date.now() - new Date(state.activeBreakStart).getTime());
+  const allowedMs = allowedMins * 60000;
+  if (elapsedMs >= allowedMs) {
+    const mins = Math.max(allowedMins, Math.round(elapsedMs / 60000));
+    if (state.activeBreakType === "morning") {
+      state.morningTaken = true;
+      state.morningMinutesUsed += mins;
+    } else {
+      state.eveningTaken = true;
+      state.eveningMinutesUsed += mins;
+    }
+    state.activeBreakType = null;
+    state.activeBreakStart = null;
+    saveTodayBreakState(employeeId, state);
+    return { active: false, remainingSeconds: 0, autoEnded: true, state };
+  }
+  return {
+    active: true,
+    remainingSeconds: Math.ceil((allowedMs - elapsedMs) / 1000),
+    state
+  };
+}
+
 function isAfterShiftEnd(bufferSettings) {
   if (bufferSettings.blockPunchAfterShiftEnd === false) return false;
   const { totalMinutes } = getIstParts();
@@ -222,6 +252,8 @@ router.get("/dashboard", (req, res) => {
       .all("attendance_incidents", (i) => i.employee_id === emp.id && i.status === "LOCKED")
       .sort((a, b) => b.id - a.id)[0] || null;
 
+  const breakCheck = completeBreakIfElapsed(emp.id, bufferSettings);
+
   res.json({
     profile,
     tasks,
@@ -239,7 +271,7 @@ router.get("/dashboard", (req, res) => {
     bufferSettings,
     bufferRules,
     lockedIncident,
-    todayBreak: getTodayBreakState(emp.id, bufferSettings)
+    todayBreak: breakCheck.state
   });
 });
 
@@ -526,6 +558,14 @@ router.post("/attendance/punch-in", (req, res) => {
   if (isAfterShiftEnd(bufferSettings)) {
     return res.status(403).json({
       error: `Shift ended at ${bufferSettings.shiftEndTime || "18:30"} (6:30 PM). Punch-in is closed for today.`
+    });
+  }
+
+  const breakCheck = completeBreakIfElapsed(req.user.employeeId, bufferSettings);
+  if (breakCheck.active) {
+    const minsLeft = Math.ceil(breakCheck.remainingSeconds / 60);
+    return res.status(423).json({
+      error: `Break is active. Punch-In will activate in ${minsLeft} min(s).`
     });
   }
 
@@ -834,10 +874,34 @@ router.post("/breaks/start", (req, res) => {
     return res.status(400).json({ error: "Evening break already completed today." });
   }
 
+  // Auto punch-out active session when employee starts a break
+  const activeAtt = db
+    .all("attendance", (a) => a.employee_id === req.user.employeeId && a.status === "Active")
+    .sort((a, b) => b.id - a.id)[0];
+  const nowIso = new Date().toISOString();
+  let autoPunchedOut = false;
+  if (activeAtt) {
+    const totalMinutes = Math.max(1, Math.round((Date.now() - new Date(activeAtt.punch_in_at).getTime()) / 60000));
+    db.updateById("attendance", activeAtt.id, {
+      punch_out_at: nowIso,
+      total_minutes: totalMinutes,
+      status: "Completed"
+    });
+    recordAudit(
+      req.user,
+      "ATTENDANCE_PUNCH_OUT",
+      "attendance",
+      activeAtt.id,
+      `Auto punch-out for ${type} break (${totalMinutes} mins worked)`
+    );
+    broadcastEvent("attendance_updated", { employeeId: req.user.employeeId, action: "break-punch-out" });
+    autoPunchedOut = true;
+  }
+
   state.activeBreakType = type;
-  state.activeBreakStart = new Date().toISOString();
+  state.activeBreakStart = nowIso;
   saveTodayBreakState(req.user.employeeId, state);
-  res.json({ ok: true, todayBreak: state });
+  res.json({ ok: true, todayBreak: state, punchedOut: autoPunchedOut });
 });
 
 router.post("/breaks/end", (req, res) => {

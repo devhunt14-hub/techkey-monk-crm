@@ -12,6 +12,7 @@
   let cache = null;
   let loadSeq = 0;
   let timerInterval = null;
+  let breakTimerInterval = null;
   let heartbeatInterval = null;
   let sleepWatcherInterval = null;
   let lastTickMs = Date.now();
@@ -36,6 +37,10 @@
     if (timerInterval) {
       clearInterval(timerInterval);
       timerInterval = null;
+    }
+    if (breakTimerInterval) {
+      clearInterval(breakTimerInterval);
+      breakTimerInterval = null;
     }
     if (heartbeatInterval) {
       clearInterval(heartbeatInterval);
@@ -195,7 +200,7 @@
             </p>
             ${
               cache.bufferSettings
-                ? `<p style="font-size:0.78rem;color:var(--color-canvas-soft);margin-top:0.2rem;">Shift: ${TKM.esc(cache.bufferSettings.shiftStartTime || "09:30")} – ${TKM.esc(cache.bufferSettings.shiftEndTime || "18:30")} (No punch-in after 6:30 PM) &bull; Buffer: ${Number(cache.bufferSettings.punchInBufferMinutes ?? 15)}m &bull; Breaks: ${Number(cache.bufferSettings.morningBreakMinutes ?? 15)}m AM + ${Number(cache.bufferSettings.eveningBreakMinutes ?? 15)}m PM (0 deduction)</p>`
+                ? `<p style="font-size:0.78rem;color:var(--color-canvas-soft);margin-top:0.2rem;">Shift: ${TKM.esc(cache.bufferSettings.shiftStartTime || "09:30")} – ${TKM.esc(cache.bufferSettings.shiftEndTime || "18:30")} (No punch-in after 6:30 PM) &bull; Buffer: ${Number(cache.bufferSettings.punchInBufferMinutes ?? 15)}m &bull; Breaks: ${Number(cache.bufferSettings.morningBreakMinutes ?? 15)}m AM + ${Number(cache.bufferSettings.eveningBreakMinutes ?? 15)}m PM</p>`
                 : ""
             }
           </div>
@@ -208,7 +213,13 @@
             ${
               isPunchedIn
                 ? `<button class="btn btn-primary" id="punch-out-btn">Punch Out</button>`
-                : `<button class="btn btn-primary" id="punch-in-btn">${todayAttendance ? "Re-Punch In (GPS)" : "Punch In (GPS)"}</button>`
+                : `<button class="btn btn-primary" id="punch-in-btn" ${cache.todayBreak && cache.todayBreak.activeBreakType ? "disabled" : ""}>${
+                    cache.todayBreak && cache.todayBreak.activeBreakType
+                      ? "Break Active..."
+                      : todayAttendance
+                        ? "Re-Punch In (GPS)"
+                        : "Punch In (GPS)"
+                  }</button>`
             }
           </div>
         </div>`
@@ -217,8 +228,8 @@
       <div class="card">
         <div class="card-header">
           <div>
-            <h3>Daily Break Tracker (30m Total &bull; No Salary Deduction)</h3>
-            <small style="color:var(--color-text-muted);">15m Morning + 15m Evening. Skip Morning break to claim a 30m Evening break.</small>
+            <h3>Daily Break Tracker (30m Total)</h3>
+            <small style="color:var(--color-text-muted);">15m Morning + 15m Evening. Starting a break punches you out and activates Punch-In after the break timer. Skip Morning break to claim a 30m Evening break.</small>
           </div>
           ${
             cache.todayBreak && !cache.todayBreak.morningTaken && !cache.todayBreak.morningClaimedToEvening && !cache.todayBreak.activeBreakType
@@ -232,8 +243,8 @@
           ${(() => {
             const tb = cache.todayBreak || { morningAllowedMinutes: 15, eveningAllowedMinutes: 15 };
             if (tb.activeBreakType) {
-              return `<span class="badge badge-amber">Active ${TKM.esc(tb.activeBreakType)} break running</span>
-                      <button type="button" class="btn btn-primary btn-sm" id="end-break-btn">End Break</button>`;
+              return `<span class="badge badge-amber">Active ${TKM.esc(tb.activeBreakType)} break: <strong id="break-countdown">--:--</strong></span>
+                      <button type="button" class="btn btn-outline btn-sm" id="end-break-btn">End Break Early</button>`;
             }
             const mBtn = tb.morningClaimedToEvening
               ? `<span class="badge badge-gray">Morning: Claimed to Evening (0m)</span>`
@@ -324,11 +335,11 @@
     TKM.els.contentArea.querySelectorAll("[data-start-break]").forEach((btn) =>
       btn.addEventListener("click", () =>
         TKM.safeRun(async () => {
-          await TKM.request("/api/employee/breaks/start", {
+          const res = await TKM.request("/api/employee/breaks/start", {
             method: "POST",
             body: JSON.stringify({ type: btn.dataset.startBreak })
           });
-          TKM.toast("Break started (no salary deduction).");
+          TKM.toast(res.punchedOut ? "Punched out for break. Punch-In will activate after break." : "Break started.");
           await loadData();
         })
       )
@@ -339,10 +350,41 @@
       endBreakBtn.addEventListener("click", () =>
         TKM.safeRun(async () => {
           await TKM.request("/api/employee/breaks/end", { method: "POST" });
-          TKM.toast("Break ended.");
+          TKM.toast("Break ended. Punch-In is now active.");
           await loadData();
         })
       );
+    }
+
+    const tb = cache.todayBreak;
+    if (tb && tb.activeBreakType && tb.activeBreakStart) {
+      const allowedMins =
+        tb.activeBreakType === "morning" ? Number(tb.morningAllowedMinutes ?? 15) : Number(tb.eveningAllowedMinutes ?? 15);
+      const endMs = new Date(tb.activeBreakStart).getTime() + allowedMins * 60000;
+      const updateBreakCountdown = () => {
+        const remSec = Math.max(0, Math.ceil((endMs - Date.now()) / 1000));
+        const mm = String(Math.floor(remSec / 60)).padStart(2, "0");
+        const ss = String(remSec % 60).padStart(2, "0");
+        const cdEl = document.getElementById("break-countdown");
+        const pBtn = document.getElementById("punch-in-btn");
+        if (cdEl) cdEl.textContent = `${mm}:${ss}`;
+        if (pBtn && remSec > 0) {
+          pBtn.disabled = true;
+          pBtn.textContent = `Break (${mm}:${ss})`;
+        }
+        if (remSec <= 0) {
+          clearInterval(breakTimerInterval);
+          breakTimerInterval = null;
+          TKM.request("/api/employee/breaks/end", { method: "POST" })
+            .catch(() => {})
+            .finally(() => {
+              TKM.toast("Break finished. Punch-In is now active.");
+              loadData();
+            });
+        }
+      };
+      updateBreakCountdown();
+      breakTimerInterval = setInterval(updateBreakCountdown, 1000);
     }
   }
 
