@@ -134,10 +134,11 @@ function buildPdfBuffer(docType, record, client) {
     const secondaryDateLabel = record.validity_date ? "Valid Date" : "Due Date";
     const secondaryDate = record.validity_date || record.due_date || "-";
     const isQuotation = docType.toLowerCase() === "quotation";
+    const isProforma = docType.toLowerCase() === "pro forma invoice" || record.invoice_type === "PROFORMA";
 
     const fromInfo = resolveFromAddress(record);
     const billTo = resolveBillTo(record, client);
-    const useQuotationBg = isQuotation && fs.existsSync(QUOTATION_BG_PATH);
+    const useQuotationBg = (isQuotation || isProforma) && fs.existsSync(QUOTATION_BG_PATH);
 
     const drawQuotationBg = () => {
       if (useQuotationBg) {
@@ -150,8 +151,8 @@ function buildPdfBuffer(docType, record, client) {
       drawQuotationBg();
       doc.on("pageAdded", drawQuotationBg);
 
-      // Place QUOTATION title and Issued Date / Valid Date cleanly below letterhead logo & divider
-      doc.fillColor("#F33A3A").fontSize(16).font("Helvetica-Bold").text("QUOTATION", 48, 158, {
+      // Place QUOTATION / PRO FORMA INVOICE title and Issued Date / Valid Date / HSN Code cleanly below letterhead logo & divider
+      doc.fillColor("#F33A3A").fontSize(16).font("Helvetica-Bold").text(docType.toUpperCase(), 48, 158, {
         align: "center",
         width: 499
       });
@@ -159,7 +160,7 @@ function buildPdfBuffer(docType, record, client) {
         .fillColor("#121620")
         .fontSize(9)
         .font("Helvetica-Bold")
-        .text(`#${docNumber}`, 48, 178, { align: "center", width: 499 });
+        .text(`#${docNumber}${record.hsn_code ? `   |   HSN Code: ${record.hsn_code}` : ""}`, 48, 178, { align: "center", width: 499 });
       doc
         .fillColor("#555B68")
         .fontSize(8.5)
@@ -369,7 +370,8 @@ async function buildDocxBuffer(docType, record, client) {
   const fromParts = [fromInfo.name, fromInfo.address, fromInfo.phone && `Phone: ${fromInfo.phone}`, fromInfo.email && `E-mail: ${fromInfo.email}`, fromInfo.gst && `GST: ${fromInfo.gst}`].filter(Boolean);
   const billParts = [billTo.clientName, billTo.companyName, billTo.address, billTo.phone && `Phone: ${billTo.phone}`, billTo.email && `Email: ${billTo.email}`, billTo.gst && `GST: ${billTo.gst}`].filter(Boolean);
   const isQuotation = docType.toLowerCase() === "quotation";
-  const useQuotationBg = isQuotation && fs.existsSync(QUOTATION_BG_PATH);
+  const isProforma = docType.toLowerCase() === "pro forma invoice" || record.invoice_type === "PROFORMA";
+  const useQuotationBg = (isQuotation || isProforma) && fs.existsSync(QUOTATION_BG_PATH);
 
   const sectionConfig = {
     properties: useQuotationBg
@@ -415,7 +417,7 @@ async function buildDocxBuffer(docType, record, client) {
           }),
           new Paragraph({
             children: [
-              new TextRun({ text: `Document #: ${docNumber}   |   Issued Date: ${docDate}   |   ${secondaryLabel}: ${secondaryDate}   |   Status: ${record.status}`, size: 20, color: "555B68" })
+              new TextRun({ text: `Document #: ${docNumber}   |   Issued Date: ${docDate}   |   ${secondaryLabel}: ${secondaryDate}   |   Status: ${record.status}${record.hsn_code ? `   |   HSN Code: ${record.hsn_code}` : ""}`, size: 20, color: "555B68" })
             ]
           }),
           new Paragraph({ text: "" }),

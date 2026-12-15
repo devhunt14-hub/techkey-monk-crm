@@ -239,9 +239,18 @@ const SCHEMA_STATEMENTS = [
     invoice_type TEXT NOT NULL CHECK(invoice_type IN ('PROFORMA', 'FINAL')),
     invoice_date TEXT NOT NULL,
     due_date TEXT NOT NULL,
+    hsn_code TEXT DEFAULT '',
+    from_address_json TEXT DEFAULT '{}',
+    bill_to_json TEXT DEFAULT '{}',
     items_json TEXT NOT NULL,
     subtotal REAL NOT NULL,
     tax_rate REAL NOT NULL DEFAULT 18,
+    cgst_rate REAL NOT NULL DEFAULT 0,
+    sgst_rate REAL NOT NULL DEFAULT 0,
+    gst_rate REAL NOT NULL DEFAULT 0,
+    cgst_amount REAL NOT NULL DEFAULT 0,
+    sgst_amount REAL NOT NULL DEFAULT 0,
+    gst_amount REAL NOT NULL DEFAULT 0,
     tax_amount REAL NOT NULL,
     discount REAL NOT NULL DEFAULT 0,
     grand_total REAL NOT NULL,
@@ -249,6 +258,7 @@ const SCHEMA_STATEMENTS = [
     status TEXT NOT NULL DEFAULT 'Pending Payment'
       CHECK(status IN ('Draft', 'Pending Payment', 'Partially Paid', 'Paid', 'Overdue', 'Cancelled')),
     notes TEXT DEFAULT '',
+    terms_json TEXT DEFAULT '[]',
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     updated_at TEXT NOT NULL DEFAULT (datetime('now'))
   )`,
@@ -409,6 +419,18 @@ async function ensureSchema() {
     for (const [col, def] of quoteAdditions) {
       if (!quoteColNames.includes(col)) {
         await c.execute(`ALTER TABLE quotations ADD COLUMN ${col} ${def}`);
+      }
+    }
+
+    const invCols = await c.execute("PRAGMA table_info(invoices)");
+    const invColNames = invCols.rows.map((r) => r.name);
+    const invAdditions = [
+      ["hsn_code", "TEXT DEFAULT ''"],
+      ...quoteAdditions
+    ];
+    for (const [col, def] of invAdditions) {
+      if (!invColNames.includes(col)) {
+        await c.execute(`ALTER TABLE invoices ADD COLUMN ${col} ${def}`);
       }
     }
 

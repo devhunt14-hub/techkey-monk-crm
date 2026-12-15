@@ -2194,7 +2194,7 @@
                       .map(
                         (inv) => `
                   <tr>
-                    <td><strong>${TKM.esc(inv.invoice_number)}</strong></td>
+                    <td><strong>${TKM.esc(inv.invoice_number)}</strong>${inv.hsn_code ? `<br><small style="color:var(--color-text-muted)">HSN: ${TKM.esc(inv.hsn_code)}</small>` : ""}</td>
                     <td><span class="badge badge-gray">${TKM.esc(inv.invoice_type)}</span></td>
                     <td><div class="task-cell-ellipsis" title="${TKM.esc(inv.company_name)}">${TKM.esc(inv.company_name)}</div></td>
                     <td><strong>${TKM.formatINR(inv.grand_total)}</strong></td>
@@ -2625,15 +2625,35 @@
     );
 
     TKM.els.contentArea.querySelectorAll("[data-proforma]").forEach((btn) =>
-      btn.addEventListener("click", () =>
-        TKM.safeRun(async () => {
-          const res = await TKM.request(`/api/billing/quotations/${btn.dataset.proforma}/convert-proforma`, {
-            method: "POST"
+      btn.addEventListener("click", () => {
+        const qid = Number(btn.dataset.proforma);
+        const q = cache.quotations.find((x) => x.id === qid);
+        TKM.openModal(
+          `Convert to Pro Forma Invoice${q ? ` — ${q.quotation_number}` : ""}`,
+          `
+          <form id="proforma-hsn-form" class="stack-form">
+            <div class="form-group">
+              <label>HSN Code</label>
+              <input id="pf-hsn" placeholder="Enter HSN / SAC Code (e.g. 998314)" required>
+            </div>
+            <button type="submit" class="btn btn-primary btn-full">Generate Pro Forma Invoice</button>
+          </form>`
+        );
+        document.getElementById("pf-hsn").focus();
+        document.getElementById("proforma-hsn-form").addEventListener("submit", (e) => {
+          e.preventDefault();
+          TKM.safeRun(async () => {
+            const hsnCode = document.getElementById("pf-hsn").value.trim();
+            const res = await TKM.request(`/api/billing/quotations/${qid}/convert-proforma`, {
+              method: "POST",
+              body: JSON.stringify({ hsnCode })
+            });
+            TKM.closeModal();
+            TKM.toast(`Pro Forma ${res.invoiceNumber} generated!`);
+            await loadAll();
           });
-          TKM.toast(`Pro Forma ${res.invoiceNumber} generated!`);
-          await loadAll();
-        })
-      )
+        });
+      })
     );
 
     TKM.els.contentArea.querySelectorAll("[data-final]").forEach((btn) =>

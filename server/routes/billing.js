@@ -269,6 +269,12 @@ router.post("/quotations/:id/convert-proforma", requireRole("ADMIN"), (req, res)
     return res.status(400).json({ error: "Quotation must be accepted by the client before Pro Forma conversion." });
   }
 
+  const { hsnCode } = req.body || {};
+  const trimmedHsn = String(hsnCode || "").trim();
+  if (!trimmedHsn) {
+    return res.status(400).json({ error: "HSN Code is required to generate Pro Forma Invoice." });
+  }
+
   const existing = db.find(
     "invoices",
     (i) => i.quotation_id === quotation.id && i.invoice_type === "PROFORMA"
@@ -294,15 +300,25 @@ router.post("/quotations/:id/convert-proforma", requireRole("ADMIN"), (req, res)
     invoice_type: "PROFORMA",
     invoice_date: today,
     due_date: due,
+    hsn_code: trimmedHsn,
+    from_address_json: quotation.from_address_json || "{}",
+    bill_to_json: quotation.bill_to_json || "{}",
     items_json: quotation.items_json,
     subtotal: quotation.subtotal,
     tax_rate: quotation.tax_rate,
+    cgst_rate: quotation.cgst_rate || 0,
+    sgst_rate: quotation.sgst_rate || 0,
+    gst_rate: quotation.gst_rate || 0,
+    cgst_amount: quotation.cgst_amount || 0,
+    sgst_amount: quotation.sgst_amount || 0,
+    gst_amount: quotation.gst_amount || 0,
     tax_amount: quotation.tax_amount,
     discount: quotation.discount,
     grand_total: quotation.grand_total,
     paid_amount: 0,
     status: "Pending Payment",
-    notes: `Generated from Quotation ${quotation.quotation_number}`,
+    notes: quotation.terms || `Generated from Quotation ${quotation.quotation_number}`,
+    terms_json: quotation.terms_json || "[]",
     updated_at: now
   });
 
@@ -343,15 +359,25 @@ router.post("/invoices/:id/convert-final", requireRole("ADMIN"), (req, res) => {
     invoice_type: "FINAL",
     invoice_date: today,
     due_date: today,
+    hsn_code: proforma.hsn_code || "",
+    from_address_json: proforma.from_address_json || "{}",
+    bill_to_json: proforma.bill_to_json || "{}",
     items_json: proforma.items_json,
     subtotal: proforma.subtotal,
     tax_rate: proforma.tax_rate,
+    cgst_rate: proforma.cgst_rate || 0,
+    sgst_rate: proforma.sgst_rate || 0,
+    gst_rate: proforma.gst_rate || 0,
+    cgst_amount: proforma.cgst_amount || 0,
+    sgst_amount: proforma.sgst_amount || 0,
+    gst_amount: proforma.gst_amount || 0,
     tax_amount: proforma.tax_amount,
     discount: proforma.discount,
     grand_total: proforma.grand_total,
     paid_amount: paid,
     status: finalStatus,
     notes: paymentNotes || `Final Tax Invoice converted from ${proforma.invoice_number}`,
+    terms_json: proforma.terms_json || "[]",
     updated_at: now
   });
 
