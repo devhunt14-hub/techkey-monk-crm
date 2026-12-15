@@ -718,13 +718,14 @@
   }
 
   function isDigitalMarketingContext(projectId) {
+    const pattern = /digital\s*marketing|marketing|video\s*edit/i;
     const p = cache && cache.profile ? cache.profile : {};
-    if (/marketing/i.test(p.department || "") || /marketing/i.test(p.designation || "")) {
+    if (pattern.test(p.department || "") || pattern.test(p.designation || "")) {
       return true;
     }
     if (projectId && cache && Array.isArray(cache.projects)) {
       const proj = cache.projects.find((x) => Number(x.id) === Number(projectId));
-      if (proj && /marketing/i.test(proj.category || "")) return true;
+      if (proj && pattern.test(proj.category || "")) return true;
     }
     return false;
   }
@@ -880,7 +881,7 @@
             <input type="text" id="cl-notes" placeholder="Optional client notes">
           </div>
           <div class="form-group full" id="cl-dm-assets" ${initialShowDm ? "" : "hidden"} style="border-top:1px solid var(--color-border);padding-top:0.75rem;">
-            <strong style="font-size:0.85rem;display:block;margin-bottom:0.5rem;">Upload Assets (Digital Marketing)</strong>
+            <strong style="font-size:0.85rem;display:block;margin-bottom:0.5rem;">Upload Assets (Digital Marketing &amp; Video Editing)</strong>
             <div class="form-grid">
               <div class="form-group">
                 <label>Video (Google Drive Link)</label>
@@ -989,6 +990,7 @@
         if (res && res.log) {
           cache.recentLogs = [res.log, ...(cache.recentLogs || [])].slice(0, 15);
         }
+        delete form.dataset.dirty;
         TKM.toast("Completion log published & synced to Client Portal!");
         await loadData();
       } catch (err) {

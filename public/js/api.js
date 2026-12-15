@@ -293,9 +293,11 @@
   function isEditingInContentForm() {
     const modal = document.getElementById("app-modal");
     if (modal && !modal.hidden) return true;
-    const active = document.activeElement;
     const content = document.getElementById("content-area");
-    if (!active || !content || !content.contains(active)) return false;
+    if (!content) return false;
+    if (content.querySelector('form[data-dirty="1"]')) return true;
+    const active = document.activeElement;
+    if (!active || !content.contains(active)) return false;
     if (["INPUT", "TEXTAREA", "SELECT"].includes(active.tagName)) return true;
     return active.tagName === "BUTTON" && Boolean(active.closest("form"));
   }
@@ -609,6 +611,26 @@
     connectSSE();
     loadNotifications();
     enhancePasswordInputs();
+    const contentEl = document.getElementById("content-area");
+    if (contentEl && !contentEl.dataset.dirtyBound) {
+      contentEl.dataset.dirtyBound = "1";
+      const markFormDirty = (e) => {
+        const f = e.target && e.target.closest ? e.target.closest("form") : null;
+        if (f) f.dataset.dirty = "1";
+      };
+      contentEl.addEventListener("input", markFormDirty);
+      contentEl.addEventListener("change", markFormDirty);
+      contentEl.addEventListener("click", (e) => {
+        if (e.target && e.target.matches && e.target.matches('input[type="file"], label')) {
+          markFormDirty(e);
+        }
+      });
+      contentEl.addEventListener("submit", (e) => {
+        if (e.target && e.target.tagName === "FORM") {
+          delete e.target.dataset.dirty;
+        }
+      });
+    }
     onReady();
   }
 
