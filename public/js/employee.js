@@ -943,12 +943,26 @@
                 .map(
                   (fb) => `
                 <li class="timeline-item">
-                  <div style="display:flex;justify-content:space-between;gap:0.5rem;">
+                  <div style="display:flex;justify-content:space-between;gap:0.5rem;align-items:center;">
                     <strong>${TKM.esc(fb.project_name)} — ${TKM.esc(fb.client_name)}</strong>
-                    <small style="color:var(--color-text-muted);">${TKM.esc(fb.created_at || "")}</small>
+                    <div style="display:flex;align-items:center;gap:0.45rem;">
+                      <span style="font-weight:700;font-size:0.8rem;color:#0099FF;">&#10003;&#10003; Seen</span>
+                      <small style="color:var(--color-text-muted);">${TKM.esc(fb.created_at || "")}</small>
+                    </div>
                   </div>
                   ${fb.comment_text ? `<p style="margin:0.25rem 0;font-size:0.86rem;">${TKM.esc(fb.comment_text)}</p>` : ""}
                   ${fb.voice_data ? `<audio controls src="${TKM.esc(fb.voice_data)}" style="margin-top:0.35rem;max-width:100%;height:34px;"></audio>` : ""}
+                  ${
+                    fb.employee_reply
+                      ? `<div style="margin-top:0.45rem;padding:0.45rem 0.65rem;border-radius:6px;background:var(--color-bg-subtle, #f2f4f7);border-left:3px solid #0099FF;font-size:0.82rem;">
+                          <strong>Your Reply:</strong> ${TKM.esc(fb.employee_reply)}
+                        </div>`
+                      : ""
+                  }
+                  <form class="emp-fb-reply-form" data-reply-fb="${fb.id}" style="display:flex;gap:0.45rem;margin-top:0.5rem;">
+                    <input type="text" class="emp-fb-reply-input" placeholder="${fb.employee_reply ? "Update your reply..." : "Reply to client feedback..."}" style="flex:1;" required>
+                    <button type="submit" class="btn btn-dark btn-sm">Reply</button>
+                  </form>
                 </li>`
                 )
                 .join("")}
@@ -956,6 +970,31 @@
         }
       </div>
     `;
+
+    if (projectFeedback.some((fb) => Number(fb.seen_by_employee || 0) === 0)) {
+      TKM.request("/api/employee/feedback/mark-seen", { method: "POST" }).catch(() => {});
+      projectFeedback.forEach((fb) => {
+        fb.seen_by_employee = 1;
+      });
+    }
+
+    TKM.els.contentArea.querySelectorAll(".emp-fb-reply-form").forEach((replyForm) => {
+      replyForm.addEventListener("submit", (e) => {
+        e.preventDefault();
+        TKM.safeRun(async () => {
+          const fbId = Number(replyForm.dataset.replyFb);
+          const replyText = replyForm.querySelector(".emp-fb-reply-input").value.trim();
+          if (!replyText) return;
+          await TKM.request(`/api/employee/feedback/${fbId}/reply`, {
+            method: "POST",
+            body: JSON.stringify({ replyText })
+          });
+          delete replyForm.dataset.dirty;
+          TKM.toast("Reply sent to client!");
+          await loadData();
+        });
+      });
+    });
 
     bindPhotoFileToInput("cl-photo-file", "cl-photo-url");
     const clProjectSelect = document.getElementById("cl-project");

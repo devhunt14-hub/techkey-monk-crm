@@ -147,12 +147,35 @@
                   ? `<ul class="timeline-list" style="margin-top:0.75rem;">
                     ${p.feedback
                       .map(
-                        (fb) => `
+                        (fb) => {
+                          const isSeen = Number(fb.seen_by_employee || 0) === 1;
+                          return `
                       <li class="timeline-item">
-                        <div style="font-size:0.72rem;color:var(--color-text-muted);">${TKM.esc(fb.created_at || "")}</div>
+                        <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;">
+                          <div style="font-size:0.72rem;color:var(--color-text-muted);">
+                            ${TKM.esc(fb.created_at || "")}
+                            <span title="${isSeen ? `Seen by team${fb.seen_at ? ` at ${fb.seen_at}` : ""}` : "Sent (not seen yet)"}" style="margin-left:0.4rem;font-weight:700;font-size:0.82rem;letter-spacing:-0.08em;color:${isSeen ? "#0099FF" : "#98A2B3"};">${isSeen ? "&#10003;&#10003;" : "&#10003;"}</span>
+                          </div>
+                          ${
+                            !isSeen
+                              ? `<div style="display:flex;gap:0.35rem;">
+                                  ${fb.voice_data ? `<button type="button" class="btn btn-sm" data-del-fb-voice="${fb.id}" style="padding:0.15rem 0.45rem;font-size:0.72rem;">Delete Voice</button>` : ""}
+                                  <button type="button" class="btn btn-sm" data-del-fb="${fb.id}" style="padding:0.15rem 0.45rem;font-size:0.72rem;color:#D92D20;">Delete</button>
+                                </div>`
+                              : ""
+                          }
+                        </div>
                         ${fb.comment_text ? `<p style="font-size:0.82rem;margin:0.2rem 0;">${TKM.esc(fb.comment_text)}</p>` : ""}
                         ${fb.voice_data ? `<audio controls src="${TKM.esc(fb.voice_data)}" style="margin-top:0.25rem;max-width:100%;height:34px;"></audio>` : ""}
-                      </li>`
+                        ${
+                          fb.employee_reply
+                            ? `<div style="margin-top:0.4rem;padding:0.45rem 0.65rem;border-radius:6px;background:var(--color-bg-subtle, #f2f4f7);border-left:3px solid #0099FF;font-size:0.8rem;">
+                                <strong>${TKM.esc(fb.replied_by_name || "Team")} replied:</strong> ${TKM.esc(fb.employee_reply)}
+                              </div>`
+                            : ""
+                        }
+                      </li>`;
+                        }
                       )
                       .join("")}
                     </ul>`
@@ -165,6 +188,26 @@
         }
       </div>
     `;
+
+    TKM.els.contentArea.querySelectorAll("[data-del-fb-voice]").forEach((btn) =>
+      btn.addEventListener("click", () =>
+        TKM.safeRun(async () => {
+          await TKM.request(`/api/client/feedback/${btn.dataset.delFbVoice}/voice`, { method: "DELETE" });
+          TKM.toast("Voice message deleted.");
+          await loadData();
+        })
+      )
+    );
+
+    TKM.els.contentArea.querySelectorAll("[data-del-fb]").forEach((btn) =>
+      btn.addEventListener("click", () =>
+        TKM.safeRun(async () => {
+          await TKM.request(`/api/client/feedback/${btn.dataset.delFb}`, { method: "DELETE" });
+          TKM.toast("Feedback deleted.");
+          await loadData();
+        })
+      )
+    );
 
     TKM.els.contentArea.querySelectorAll(".client-feedback-form").forEach((form) => {
       const projId = Number(form.dataset.fbProject);

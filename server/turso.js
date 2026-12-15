@@ -147,6 +147,11 @@ const SCHEMA_STATEMENTS = [
     client_id INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
     comment_text TEXT DEFAULT '',
     voice_data TEXT DEFAULT '',
+    seen_by_employee INTEGER NOT NULL DEFAULT 0,
+    seen_at TEXT DEFAULT '',
+    employee_reply TEXT DEFAULT '',
+    replied_at TEXT DEFAULT '',
+    replied_by_employee_id INTEGER REFERENCES employees(id) ON DELETE SET NULL,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
   )`,
   `CREATE TABLE IF NOT EXISTS tasks (
@@ -368,6 +373,21 @@ async function ensureSchema() {
     }
     if (!logColNames.includes("asset_photo_url")) {
       await c.execute("ALTER TABLE completion_logs ADD COLUMN asset_photo_url TEXT DEFAULT ''");
+    }
+
+    const fbCols = await c.execute("PRAGMA table_info(project_feedback)");
+    const fbColNames = fbCols.rows.map((r) => r.name);
+    const fbAdditions = [
+      ["seen_by_employee", "INTEGER NOT NULL DEFAULT 0"],
+      ["seen_at", "TEXT DEFAULT ''"],
+      ["employee_reply", "TEXT DEFAULT ''"],
+      ["replied_at", "TEXT DEFAULT ''"],
+      ["replied_by_employee_id", "INTEGER REFERENCES employees(id) ON DELETE SET NULL"]
+    ];
+    for (const [col, def] of fbAdditions) {
+      if (!fbColNames.includes(col)) {
+        await c.execute(`ALTER TABLE project_feedback ADD COLUMN ${col} ${def}`);
+      }
     }
 
     const projIdCol = taskCols.rows.find((r) => r.name === "project_id");

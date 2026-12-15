@@ -585,6 +585,83 @@ router.post("/completion-logs", (req, res) => {
   res.status(201).json({ ok: true, logId: logRes.lastInsertRowid, log: { ...logRes.row, project_name: project.project_name } });
 });
 
+router.post("/feedback/mark-seen", (req, res) => {
+  const empId = Number(req.user.employeeId);
+  const clientIds = new Set(
+    db.all("clients", (c) => Number(c.assigned_employee_id) === empId).map((c) => Number(c.id))
+  );
+  const taskProjIds = new Set(
+    db.all("tasks", (t) => Number(t.assigned_to_employee_id) === empId && t.project_id).map((t) => Number(t.project_id))
+  );
+  const empProjIds = new Set(
+    db
+      .all(
+        "projects",
+        (p) =>
+          Number(p.assigned_employee_id) === empId ||
+          taskProjIds.has(Number(p.id)) ||
+          (p.client_id && clientIds.has(Number(p.client_id)))
+      )
+      .map((p) => Number(p.id))
+  );
+
+  const nowIso = new Date().toISOString();
+  let updatedCount = 0;
+  const touchedProjects = new Set();
+  const unseen = db.all(
+    "project_feedback",
+    (fb) => empProjIds.has(Number(fb.project_id)) && Number(fb.seen_by_employee || 0) === 0
+  );
+  for (const fb of unseen) {
+    db.updateById("project_feedback", fb.id, {
+      seen_by_employee: 1,
+      seen_at: nowIso
+    });
+    updatedCount += 1;
+    touchedProjects.add(Number(fb.project_id));
+  }
+
+  if (updatedCount > 0) {
+    broadcastEvent("project_updated", { employeeId: empId, seenCount: updatedCount });
+  }
+  res.json({ ok: true, seenCount: updatedCount });
+});
+
+router.post("/feedback/:id/reply", (req, res) => {
+  const fb = db.getById("project_feedback", Number(req.params.id));
+  if (!fb) return res.status(404).json({ error: "Feedback not found." });
+
+  const { replyText } = req.body || {};
+  const cleanReply = String(replyText || "").trim();
+  if (!cleanReply) {
+    return res.status(400).json({ error: "Please enter a reply message." });
+  }
+
+  const nowIso = new Date().toISOString();
+  db.updateById("project_feedback", fb.id, {
+    seen_by_employee: 1,
+    seen_at: fb.seen_at || nowIso,
+    employee_reply: cleanReply,
+    replied_at: nowIso,
+    replied_by_employee_id: Number(req.user.employeeId)
+  });
+
+  const project = db.getById("projects", Number(fb.project_id));
+  const client = fb.client_id ? db.getById("clients", Number(fb.client_id)) : null;
+  if (client) {
+    createNotification(
+      client.user_id,
+      "Team Replied to Your Feedback",
+      `${req.user.full_name} replied on "${project ? project.project_name : "Project"}": ${cleanReply.slice(0, 120)}`,
+      "project"
+    );
+  }
+
+  recordAudit(req.user, "EMPLOYEE_FEEDBACK_REPLY", "project_feedback", fb.id, cleanReply.slice(0, 120));
+  broadcastEvent("project_updated", { projectId: fb.project_id });
+  res.json({ ok: true });
+});
+
 const MAX_MOBILE_GPS_ACCURACY_METERS = 50;
 const MAX_DESKTOP_GPS_ACCURACY_METERS = 500;
 
