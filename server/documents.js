@@ -1,3 +1,5 @@
+const fs = require("fs");
+const path = require("path");
 const PDFDocument = require("pdfkit");
 const {
   Document,
@@ -9,8 +11,14 @@ const {
   TableCell,
   WidthType,
   AlignmentType,
-  BorderStyle
+  BorderStyle,
+  Header,
+  ImageRun,
+  HorizontalPositionRelativeFrom,
+  VerticalPositionRelativeFrom
 } = require("docx");
+
+const QUOTATION_BG_PATH = path.join(__dirname, "assets", "quotation-bg.png");
 
 const COMPANY = {
   name: "Techkey Monk",
@@ -129,31 +137,62 @@ function buildPdfBuffer(docType, record, client) {
 
     const fromInfo = resolveFromAddress(record);
     const billTo = resolveBillTo(record, client);
+    const useQuotationBg = isQuotation && fs.existsSync(QUOTATION_BG_PATH);
 
-    // Top Header Banner
-    const headerH = isQuotation ? 112 : 96;
-    doc.rect(0, 0, doc.page.width, headerH).fill("#121620");
-    doc.fillColor("#FFFFFF").fontSize(20).font("Helvetica-Bold").text(fromInfo.name || COMPANY.name, 48, 26);
-    doc.fillColor("#EAEECB").fontSize(9.5).font("Helvetica").text(COMPANY.tagline, 48, 52);
-    doc.fillColor("#F33A3A").fontSize(14).font("Helvetica-Bold").text(docType.toUpperCase(), 330, 22, {
-      align: "right",
-      width: 215
-    });
-    doc.fillColor("#FFFFFF").fontSize(10).font("Helvetica").text(`#${docNumber}`, 330, 42, {
-      align: "right",
-      width: 215
-    });
-    if (isQuotation) {
+    const drawQuotationBg = () => {
+      if (useQuotationBg) {
+        doc.image(QUOTATION_BG_PATH, 0, 0, { width: doc.page.width, height: doc.page.height });
+      }
+    };
+
+    let startY = 120;
+    if (useQuotationBg) {
+      drawQuotationBg();
+      doc.on("pageAdded", drawQuotationBg);
+
+      // Place QUOTATION title and Issued Date / Valid Date cleanly below letterhead logo & divider
+      doc.fillColor("#F33A3A").fontSize(16).font("Helvetica-Bold").text("QUOTATION", 48, 158, {
+        align: "center",
+        width: 499
+      });
       doc
-        .fillColor("#E5E7EB")
+        .fillColor("#121620")
+        .fontSize(9)
+        .font("Helvetica-Bold")
+        .text(`#${docNumber}`, 48, 178, { align: "center", width: 499 });
+      doc
+        .fillColor("#555B68")
         .fontSize(8.5)
         .font("Helvetica")
-        .text(`Issued Date: ${docDate}`, 330, 60, { align: "right", width: 215 })
-        .text(`${secondaryDateLabel}: ${secondaryDate}`, 330, 74, { align: "right", width: 215 });
+        .text(`Issued Date: ${docDate}   |   ${secondaryDateLabel}: ${secondaryDate}   |   Status: ${record.status}`, 48, 192, {
+          align: "center",
+          width: 499
+        });
+      startY = 216;
+    } else {
+      // Top Header Banner (Invoices / fallback)
+      const headerH = isQuotation ? 112 : 96;
+      doc.rect(0, 0, doc.page.width, headerH).fill("#121620");
+      doc.fillColor("#FFFFFF").fontSize(20).font("Helvetica-Bold").text(fromInfo.name || COMPANY.name, 48, 26);
+      doc.fillColor("#EAEECB").fontSize(9.5).font("Helvetica").text(COMPANY.tagline, 48, 52);
+      doc.fillColor("#F33A3A").fontSize(14).font("Helvetica-Bold").text(docType.toUpperCase(), 330, 22, {
+        align: "right",
+        width: 215
+      });
+      doc.fillColor("#FFFFFF").fontSize(10).font("Helvetica").text(`#${docNumber}`, 330, 42, {
+        align: "right",
+        width: 215
+      });
+      if (isQuotation) {
+        doc
+          .fillColor("#E5E7EB")
+          .fontSize(8.5)
+          .font("Helvetica")
+          .text(`Issued Date: ${docDate}`, 330, 60, { align: "right", width: 215 })
+          .text(`${secondaryDateLabel}: ${secondaryDate}`, 330, 74, { align: "right", width: 215 });
+      }
+      startY = headerH + 20;
     }
-
-    doc.moveDown(3.2);
-    const startY = headerH + 20;
 
     // FROM ADDRESS
     const fromLines = [];
@@ -198,16 +237,16 @@ function buildPdfBuffer(docType, record, client) {
       }
     }
 
-    // Meta Bar
-    const metaY = Math.max(fromY, billY, startY + 75) + 12;
-    doc.rect(48, metaY, 499, 34).fill("#F2F4F7");
-    doc.fillColor("#121620").fontSize(9).font("Helvetica-Bold");
-    doc.text(`Issued Date: ${docDate}`, 60, metaY + 11);
-    doc.text(`${secondaryDateLabel}: ${secondaryDate}`, 220, metaY + 11);
-    doc.text(`Status: ${record.status}`, 400, metaY + 11);
-
-    // Table Header
-    let y = metaY + 52;
+    // Meta Bar (for non-letterhead layout) & Table Header
+    let y = Math.max(fromY, billY, startY + 68) + 10;
+    if (!useQuotationBg) {
+      doc.rect(48, y, 499, 34).fill("#F2F4F7");
+      doc.fillColor("#121620").fontSize(9).font("Helvetica-Bold");
+      doc.text(`Issued Date: ${docDate}`, 60, y + 11);
+      doc.text(`${secondaryDateLabel}: ${secondaryDate}`, 220, y + 11);
+      doc.text(`Status: ${record.status}`, 400, y + 11);
+      y += 50;
+    }
     doc.rect(48, y, 499, 24).fill("#121620");
     doc.fillColor("#FFFFFF").fontSize(8.5).font("Helvetica-Bold");
     doc.text("SERVICE / PRODUCT", 56, y + 7, { width: 210 });
@@ -329,11 +368,46 @@ async function buildDocxBuffer(docType, record, client) {
 
   const fromParts = [fromInfo.name, fromInfo.address, fromInfo.phone && `Phone: ${fromInfo.phone}`, fromInfo.email && `E-mail: ${fromInfo.email}`, fromInfo.gst && `GST: ${fromInfo.gst}`].filter(Boolean);
   const billParts = [billTo.clientName, billTo.companyName, billTo.address, billTo.phone && `Phone: ${billTo.phone}`, billTo.email && `Email: ${billTo.email}`, billTo.gst && `GST: ${billTo.gst}`].filter(Boolean);
+  const isQuotation = docType.toLowerCase() === "quotation";
+  const useQuotationBg = isQuotation && fs.existsSync(QUOTATION_BG_PATH);
 
-  const wordDoc = new Document({
-    sections: [
-      {
-        children: [
+  const sectionConfig = {
+    properties: useQuotationBg
+      ? {
+          page: {
+            margin: { top: 2600, bottom: 3200, left: 900, right: 900 }
+          }
+        }
+      : undefined,
+    headers: useQuotationBg
+      ? {
+          default: new Header({
+            children: [
+              new Paragraph({
+                children: [
+                  new ImageRun({
+                    type: "png",
+                    data: fs.readFileSync(QUOTATION_BG_PATH),
+                    transformation: { width: 794, height: 1123 },
+                    floating: {
+                      horizontalPosition: {
+                        relative: HorizontalPositionRelativeFrom.PAGE,
+                        offset: 0
+                      },
+                      verticalPosition: {
+                        relative: VerticalPositionRelativeFrom.PAGE,
+                        offset: 0
+                      },
+                      behindDocument: true
+                    }
+                  })
+                ]
+              })
+            ]
+          })
+        }
+      : undefined,
+    children: [
           new Paragraph({
             children: [
               new TextRun({ text: `${fromInfo.name || COMPANY.name} — ${docType.toUpperCase()}`, bold: true, size: 32, color: "121620" })
@@ -402,8 +476,10 @@ async function buildDocxBuffer(docType, record, client) {
                 })
               ])
         ]
-      }
-    ]
+      };
+
+  const wordDoc = new Document({
+    sections: [sectionConfig]
   });
 
   return Packer.toBuffer(wordDoc);
