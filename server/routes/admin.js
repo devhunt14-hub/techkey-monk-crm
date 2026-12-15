@@ -544,9 +544,9 @@ router.get("/projects", (req, res) => {
       const c = p.client_id ? clientMap.get(p.client_id) : null;
       const e = p.assigned_employee_id ? empMap.get(p.assigned_employee_id) : null;
       const completion_logs = allLogs
-        .filter((cl) => cl.project_id === p.id)
+        .filter((cl) => Number(cl.project_id) === Number(p.id))
         .map((cl) => {
-          const logEmp = cl.employee_id ? empMap.get(cl.employee_id) : null;
+          const logEmp = cl.employee_id ? empMap.get(Number(cl.employee_id)) : null;
           return { ...cl, employee_name: logEmp ? logEmp.full_name : null };
         });
       return {

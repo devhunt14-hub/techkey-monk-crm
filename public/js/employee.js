@@ -581,7 +581,7 @@
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
       try {
-        await TKM.request("/api/employee/completion-logs", {
+        const res = await TKM.request("/api/employee/completion-logs", {
           method: "POST",
           body: JSON.stringify({
             projectId: Number(document.getElementById("cl-project").value),
@@ -594,6 +594,9 @@
             additionalNotes: document.getElementById("cl-notes").value
           })
         });
+        if (res && res.log) {
+          cache.recentLogs = [res.log, ...(cache.recentLogs || [])].slice(0, 15);
+        }
         TKM.toast("Completion log published & synced to Client Portal!");
         await loadData();
       } catch (err) {

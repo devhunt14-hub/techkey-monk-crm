@@ -27,10 +27,10 @@ router.get("/dashboard", (req, res) => {
 
   const projectsWithLogs = projects.map((p) => {
     const completion_logs = db
-      .all("completion_logs", (cl) => cl.project_id === p.id)
+      .all("completion_logs", (cl) => Number(cl.project_id) === Number(p.id))
       .sort((a, b) => String(b.completion_date || "").localeCompare(String(a.completion_date || "")) || b.id - a.id)
       .map((cl) => {
-        const emp = cl.employee_id ? empMap.get(cl.employee_id) : null;
+        const emp = cl.employee_id ? empMap.get(Number(cl.employee_id)) : null;
         return {
           ...cl,
           employee_name: emp ? emp.full_name : null

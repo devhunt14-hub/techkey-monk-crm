@@ -101,8 +101,21 @@ router.get("/dashboard", (req, res) => {
       };
     });
 
+  const empClientIds = new Set(
+    db.all("clients", (c) => Number(c.assigned_employee_id) === Number(emp.id)).map((c) => Number(c.id))
+  );
+  const empTaskProjectIds = new Set(
+    tasks.filter((t) => t.project_id).map((t) => Number(t.project_id))
+  );
+
   const projects = db
-    .all("projects", (p) => p.assigned_employee_id === emp.id)
+    .all(
+      "projects",
+      (p) =>
+        Number(p.assigned_employee_id) === Number(emp.id) ||
+        empTaskProjectIds.has(Number(p.id)) ||
+        (p.client_id && empClientIds.has(Number(p.client_id)))
+    )
     .sort((a, b) => String(b.updated_at || "").localeCompare(String(a.updated_at || "")) || b.id - a.id)
     .map((p) => {
       const c = p.client_id ? clientMap.get(p.client_id) : null;
@@ -145,11 +158,11 @@ router.get("/dashboard", (req, res) => {
   };
 
   const recentLogs = db
-    .all("completion_logs", (cl) => cl.employee_id === emp.id)
+    .all("completion_logs", (cl) => Number(cl.employee_id) === Number(emp.id))
     .sort((a, b) => b.id - a.id)
     .slice(0, 15)
     .map((cl) => {
-      const p = projectMap.get(cl.project_id);
+      const p = projectMap.get(Number(cl.project_id));
       return p ? { ...cl, project_name: p.project_name } : null;
     })
     .filter(Boolean);
@@ -354,16 +367,25 @@ router.post("/completion-logs", (req, res) => {
     additionalNotes
   } = req.body || {};
 
-  if (!projectId || !workCompleted || !workDescription || !status) {
+  const cleanWork = String(workCompleted || "").trim();
+  const cleanDesc = String(workDescription || "").trim();
+  if (!projectId || !cleanWork || !cleanDesc || !status) {
     return res.status(400).json({ error: "Project, work completed, description, and status are required." });
   }
 
-  const rawProject = db.find(
-    "projects",
-    (p) => p.id === Number(projectId) && p.assigned_employee_id === req.user.employeeId
-  );
-  const client = rawProject && rawProject.client_id ? db.getById("clients", rawProject.client_id) : null;
-  const project = rawProject
+  const empId = Number(req.user.employeeId);
+  const rawProject = db.getById("projects", Number(projectId));
+  const client = rawProject && rawProject.client_id ? db.getById("clients", Number(rawProject.client_id)) : null;
+  const hasTaskOnProject = rawProject
+    ? Boolean(db.find("tasks", (t) => Number(t.project_id) === Number(rawProject.id) && Number(t.assigned_to_employee_id) === empId))
+    : false;
+  const isAllowedProject =
+    rawProject &&
+    (Number(rawProject.assigned_employee_id) === empId ||
+      hasTaskOnProject ||
+      (client && Number(client.assigned_employee_id) === empId));
+
+  const project = isAllowedProject
     ? { ...rawProject, client_user_id: client ? client.user_id : null, company_name: client ? client.company_name : "Internal Project" }
     : null;
 
@@ -385,23 +407,25 @@ router.post("/completion-logs", (req, res) => {
   }
 
   const effectiveDate = completionDate || new Date().toISOString().slice(0, 10);
-  const nextLink = projectLink !== undefined && projectLink !== "" ? projectLink.trim() : project.live_link;
+  const cleanLink = String(projectLink ?? "").trim();
+  const nextLink = cleanLink ? cleanLink : (project.live_link || "");
+  const parsedProgress = Number(progressPercent);
   const nextProgress =
     status === "Completed"
       ? 100
-      : progressPercent !== undefined
-        ? Math.max(0, Math.min(100, Number(progressPercent)))
-        : project.progress_percent;
+      : progressPercent !== undefined && Number.isFinite(parsedProgress)
+        ? Math.max(0, Math.min(100, parsedProgress))
+        : Number(project.progress_percent || 0);
 
   const logRes = db.insert("completion_logs", {
     project_id: project.id,
-    employee_id: req.user.employeeId,
-    work_completed: workCompleted.trim(),
-    work_description: workDescription.trim(),
+    employee_id: empId,
+    work_completed: cleanWork,
+    work_description: cleanDesc,
     project_link: nextLink,
     completion_date: effectiveDate,
     status,
-    additional_notes: (additionalNotes || "").trim()
+    additional_notes: String(additionalNotes ?? "").trim()
   });
 
   db.updateById("projects", project.id, {
@@ -416,7 +440,7 @@ router.post("/completion-logs", (req, res) => {
     createNotification(
       project.client_user_id,
       notifTitle,
-      `${project.project_name}: ${workCompleted} (Status: ${status})`,
+      `${project.project_name}: ${cleanWork} (Status: ${status})`,
       "project"
     );
   }
@@ -426,7 +450,7 @@ router.post("/completion-logs", (req, res) => {
     createNotification(
       a.id,
       "Employee Updated Completion Log",
-      `${req.user.full_name} logged "${workCompleted}" for ${project.project_name}.`,
+      `${req.user.full_name} logged "${cleanWork}" for ${project.project_name}.`,
       "project"
     )
   );
@@ -436,7 +460,7 @@ router.post("/completion-logs", (req, res) => {
     "COMPLETION_LOG_ADDED",
     "project",
     project.id,
-    `${project.project_name}: ${workCompleted} (${status})`
+    `${project.project_name}: ${cleanWork} (${status})`
   );
 
   broadcastEvent("project_updated", {
@@ -447,7 +471,7 @@ router.post("/completion-logs", (req, res) => {
     logId: logRes.lastInsertRowid
   });
 
-  res.status(201).json({ ok: true, logId: logRes.lastInsertRowid });
+  res.status(201).json({ ok: true, logId: logRes.lastInsertRowid, log: { ...logRes.row, project_name: project.project_name } });
 });
 
 router.post("/attendance/punch-in", (req, res) => {
