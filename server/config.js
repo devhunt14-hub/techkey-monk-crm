@@ -44,8 +44,8 @@ module.exports = {
   DEFAULT_OFFICE: {
     name: "Techkey Monk HQ — Coimbatore",
     address: "No-59/1, Second Floor, RKR Complex, BKR Road, New Siddhapudur, Coimbatore 641044",
-    latitude: 11.0168,
-    longitude: 76.9558,
+    latitude: 11.0519611,
+    longitude: 77.0146456,
     radiusMeters: 100
   }
 };
