@@ -135,10 +135,6 @@
                 </div>
                 <div style="display:flex;gap:0.5rem;flex-wrap:wrap;align-items:center;">
                   <button type="button" class="btn btn-dark btn-sm cfb-record-btn">Record Voice</button>
-                  <label class="btn btn-outline btn-sm" style="cursor:pointer;margin:0;">
-                    Upload Audio
-                    <input type="file" class="cfb-audio-file" accept="audio/*" hidden>
-                  </label>
                   <button type="button" class="btn btn-sm cfb-clear-voice" hidden>Clear Voice</button>
                   <span class="cfb-voice-status" style="font-size:0.78rem;color:var(--color-text-muted);"></span>
                 </div>
@@ -173,7 +169,6 @@
     TKM.els.contentArea.querySelectorAll(".client-feedback-form").forEach((form) => {
       const projId = Number(form.dataset.fbProject);
       const recordBtn = form.querySelector(".cfb-record-btn");
-      const fileInput = form.querySelector(".cfb-audio-file");
       const clearBtn = form.querySelector(".cfb-clear-voice");
       const statusEl = form.querySelector(".cfb-voice-status");
       const audioPreview = form.querySelector(".cfb-audio-preview");
@@ -197,14 +192,6 @@
       };
 
       clearBtn.addEventListener("click", () => setVoiceData("", ""));
-
-      fileInput.addEventListener("change", () => {
-        const file = fileInput.files && fileInput.files[0];
-        if (!file) return;
-        const reader = new FileReader();
-        reader.onload = () => setVoiceData(String(reader.result || ""), `Audio attached (${file.name})`);
-        reader.readAsDataURL(file);
-      });
 
       recordBtn.addEventListener("click", async () => {
         if (mediaRecorder && mediaRecorder.state === "recording") {
