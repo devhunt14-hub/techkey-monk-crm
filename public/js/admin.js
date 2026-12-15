@@ -7,7 +7,8 @@
     { id: "employees", label: "Employees" },
     { id: "clients", label: "Clients" },
     { id: "tasks", label: "Tasks" },
-    { id: "projects", label: "Projects & Logs" },
+    { id: "projects", label: "Projects" },
+    { id: "completion-logs", label: "Completion Logs" },
     { id: "attendance", label: "Attendance & Geofence" },
     { id: "billing", label: "Quotation & Invoices" }
   ];
@@ -71,6 +72,7 @@
     else if (activeTab === "services") renderServices();
     else if (activeTab === "employees") renderEmployees();
     else if (activeTab === "projects") renderProjects();
+    else if (activeTab === "completion-logs") renderCompletionLogs();
     else if (activeTab === "tasks") renderTasks();
     else if (activeTab === "attendance") renderAttendance();
     else renderBilling();
@@ -1082,32 +1084,10 @@
   }
 
   function renderProjects() {
-    const allLogs = (cache.projects || [])
-      .flatMap((p) =>
-        (p.completion_logs || []).map((l) => ({
-          ...l,
-          project_id: p.id,
-          project_name: p.project_name,
-          company_name: p.company_name
-        }))
-      )
-      .sort((a, b) => String(b.completion_date || "").localeCompare(String(a.completion_date || "")) || b.id - a.id);
-
-    const projectOptions = [...(cache.projects || [])].sort((a, b) =>
-      String(a.project_name || "").localeCompare(String(b.project_name || ""))
-    );
-    if (projectLogsFilter !== "All" && !projectOptions.some((p) => String(p.id) === String(projectLogsFilter))) {
-      projectLogsFilter = "All";
-    }
-    const filteredLogs =
-      projectLogsFilter === "All"
-        ? allLogs
-        : allLogs.filter((l) => String(l.project_id) === String(projectLogsFilter));
-
     TKM.els.contentArea.innerHTML = `
       <div class="card">
         <div class="card-header">
-          <h3>Projects &amp; Completion Logs (${cache.projects.length})</h3>
+          <h3>Projects (${cache.projects.length})</h3>
           <button class="btn btn-primary btn-sm" id="add-proj-btn">+ Assign New Project</button>
         </div>
         <div class="table-wrap task-table-scroll">
@@ -1143,83 +1123,11 @@
           </table>
         </div>
       </div>
-
-      <div class="card">
-        <div class="card-header">
-          <div style="display:flex;align-items:center;gap:0.75rem;flex-wrap:wrap;">
-            <h3>All Completion Logs (${filteredLogs.length})</h3>
-            <select id="logs-project-filter" class="slicer-select" aria-label="Filter completion logs by project">
-              <option value="All" ${projectLogsFilter === "All" ? "selected" : ""}>All Projects</option>
-              ${projectOptions
-                .map(
-                  (p) =>
-                    `<option value="${p.id}" ${String(projectLogsFilter) === String(p.id) ? "selected" : ""}>${TKM.esc(p.project_name)} (${(p.completion_logs || []).length})</option>`
-                )
-                .join("")}
-            </select>
-          </div>
-        </div>
-        <div class="table-wrap task-table-scroll">
-          <table class="data-table task-table-single">
-            <thead><tr><th>Project</th><th>Work Completed</th><th>Description</th><th>Logged By</th><th>Status</th><th>Date</th><th>Link</th><th>Actions</th></tr></thead>
-            <tbody>
-              ${
-                filteredLogs.length === 0
-                  ? `<tr><td colspan="8">${projectLogsFilter === "All" ? "No completion logs recorded yet. Click Logs on any project above to add one." : "No completion logs recorded for the selected project."}</td></tr>`
-                  : filteredLogs
-                      .map(
-                        (l) => `
-                  <tr>
-                    <td><div class="task-cell-ellipsis" title="${TKM.esc(l.project_name)}"><strong>${TKM.esc(l.project_name)}</strong></div></td>
-                    <td><div class="task-cell-ellipsis" title="${TKM.esc(l.work_completed)}"><strong>${TKM.esc(l.work_completed)}</strong></div></td>
-                    <td><div class="task-cell-ellipsis" title="${TKM.esc(l.work_description)}">${TKM.esc(l.work_description)}</div></td>
-                    <td>${TKM.esc(l.employee_name || "Admin")}</td>
-                    <td>${TKM.statusBadge(l.status)}</td>
-                    <td>${TKM.esc(l.completion_date)}</td>
-                    <td>${l.project_link ? `<a href="${TKM.esc(l.project_link)}" target="_blank" style="color:var(--color-accent);">Open &nearr;</a>` : "—"}</td>
-                    <td>
-                      <div class="table-actions-inline">
-                        <button type="button" class="table-icon-btn" data-inline-edit-log="${l.id}" data-tooltip="Edit" title="Edit" aria-label="Edit">${TKM.icons.edit}</button>
-                        <button type="button" class="table-icon-btn is-danger" data-inline-del-log="${l.id}" data-tooltip="Delete" title="Delete" aria-label="Delete">${TKM.icons.trash}</button>
-                      </div>
-                    </td>
-                  </tr>`
-                      )
-                      .join("")
-              }
-            </tbody>
-          </table>
-        </div>
-      </div>
     `;
-
-    document.getElementById("logs-project-filter").addEventListener("change", (e) => {
-      projectLogsFilter = e.target.value;
-      renderProjects();
-    });
 
     // View / Create / Edit / Delete Completion Logs Modal
     TKM.els.contentArea.querySelectorAll("[data-proj-logs]").forEach((btn) =>
       btn.addEventListener("click", () => openProjectLogsModal(Number(btn.dataset.projLogs)))
-    );
-
-    TKM.els.contentArea.querySelectorAll("[data-inline-edit-log]").forEach((btn) =>
-      btn.addEventListener("click", () => {
-        const logId = Number(btn.dataset.inlineEditLog);
-        const log = allLogs.find((x) => x.id === logId);
-        if (log) openEditLogModal(log, () => TKM.closeModal());
-      })
-    );
-
-    TKM.els.contentArea.querySelectorAll("[data-inline-del-log]").forEach((btn) =>
-      btn.addEventListener("click", () =>
-        TKM.safeRun(async () => {
-          if (!confirm("Delete this completion log?")) return;
-          await TKM.request(`/api/admin/completion-logs/${btn.dataset.inlineDelLog}`, { method: "DELETE" });
-          TKM.toast("Completion log deleted.");
-          await loadAll();
-        })
-      )
     );
 
     TKM.els.contentArea.querySelectorAll("[data-edit-proj]").forEach((btn) =>
@@ -1340,6 +1248,152 @@
         }
       });
     });
+  }
+
+  function renderCompletionLogs() {
+    const allLogs = (cache.projects || [])
+      .flatMap((p) =>
+        (p.completion_logs || []).map((l) => ({
+          ...l,
+          project_id: p.id,
+          project_name: p.project_name,
+          company_name: p.company_name
+        }))
+      )
+      .sort((a, b) => String(b.completion_date || "").localeCompare(String(a.completion_date || "")) || b.id - a.id);
+
+    const projectOptions = [...(cache.projects || [])].sort((a, b) =>
+      String(a.project_name || "").localeCompare(String(b.project_name || ""))
+    );
+    if (projectLogsFilter !== "All" && !projectOptions.some((p) => String(p.id) === String(projectLogsFilter))) {
+      projectLogsFilter = "All";
+    }
+    const filteredLogs =
+      projectLogsFilter === "All"
+        ? allLogs
+        : allLogs.filter((l) => String(l.project_id) === String(projectLogsFilter));
+
+    TKM.els.contentArea.innerHTML = `
+      <div class="card">
+        <div class="card-header">
+          <div style="display:flex;align-items:center;gap:0.75rem;flex-wrap:wrap;">
+            <h3>Completion Logs (${filteredLogs.length})</h3>
+            <select id="logs-project-filter" class="slicer-select" aria-label="Filter completion logs by project">
+              <option value="All" ${projectLogsFilter === "All" ? "selected" : ""}>All Projects</option>
+              ${projectOptions
+                .map(
+                  (p) =>
+                    `<option value="${p.id}" ${String(projectLogsFilter) === String(p.id) ? "selected" : ""}>${TKM.esc(p.project_name)} (${(p.completion_logs || []).length})</option>`
+                )
+                .join("")}
+            </select>
+          </div>
+          <button class="btn btn-primary btn-sm" id="add-completion-log-btn">+ Add Completion Log</button>
+        </div>
+        <div class="table-wrap task-table-scroll">
+          <table class="data-table task-table-single">
+            <thead><tr><th>Project</th><th>Work Completed</th><th>Description</th><th>Logged By</th><th>Status</th><th>Date</th><th>Link</th><th>Actions</th></tr></thead>
+            <tbody>
+              ${
+                filteredLogs.length === 0
+                  ? `<tr><td colspan="8">${projectLogsFilter === "All" ? "No completion logs recorded yet." : "No completion logs recorded for the selected project."}</td></tr>`
+                  : filteredLogs
+                      .map(
+                        (l) => `
+                  <tr>
+                    <td><div class="task-cell-ellipsis" title="${TKM.esc(l.project_name)}"><strong>${TKM.esc(l.project_name)}</strong></div></td>
+                    <td><div class="task-cell-ellipsis" title="${TKM.esc(l.work_completed)}"><strong>${TKM.esc(l.work_completed)}</strong></div></td>
+                    <td><div class="task-cell-ellipsis" title="${TKM.esc(l.work_description)}">${TKM.esc(l.work_description)}</div></td>
+                    <td>${TKM.esc(l.employee_name || "Admin")}</td>
+                    <td>${TKM.statusBadge(l.status)}</td>
+                    <td>${TKM.esc(l.completion_date)}</td>
+                    <td>${l.project_link ? `<a href="${TKM.esc(l.project_link)}" target="_blank" style="color:var(--color-accent);">Open &nearr;</a>` : "—"}</td>
+                    <td>
+                      <div class="table-actions-inline">
+                        <button type="button" class="table-icon-btn" data-inline-edit-log="${l.id}" data-tooltip="Edit" title="Edit" aria-label="Edit">${TKM.icons.edit}</button>
+                        <button type="button" class="table-icon-btn is-danger" data-inline-del-log="${l.id}" data-tooltip="Delete" title="Delete" aria-label="Delete">${TKM.icons.trash}</button>
+                      </div>
+                    </td>
+                  </tr>`
+                      )
+                      .join("")
+              }
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+
+    document.getElementById("logs-project-filter").addEventListener("change", (e) => {
+      projectLogsFilter = e.target.value;
+      renderCompletionLogs();
+    });
+
+    document.getElementById("add-completion-log-btn").addEventListener("click", () => {
+      if (projectOptions.length === 0) {
+        TKM.toast("Create a project first.");
+        return;
+      }
+      const defaultPid = projectLogsFilter !== "All" ? projectLogsFilter : projectOptions[0].id;
+      const today = new Date().toISOString().slice(0, 10);
+      TKM.openModal(
+        "Add Completion Log",
+        `
+        <form id="standalone-add-log-form" class="form-grid">
+          <div class="form-group"><label>Project</label>
+            <select id="sal-project" required>${projectOptions.map((p) => `<option value="${p.id}" ${String(p.id) === String(defaultPid) ? "selected" : ""}>${TKM.esc(p.project_name)}</option>`).join("")}</select>
+          </div>
+          <div class="form-group"><label>Status</label>
+            <select id="sal-status">${["In Progress", "Under Review", "Client Review", "Completed", "On Hold", "Assigned", "Not Started"].map((s) => `<option>${s}</option>`).join("")}</select>
+          </div>
+          <div class="form-group"><label>Work Completed</label><input id="sal-work" required></div>
+          <div class="form-group"><label>Date</label><input type="date" id="sal-date" value="${today}" required></div>
+          <div class="form-group full"><label>Project Link</label><input type="text" id="sal-link" placeholder="https://..."></div>
+          <div class="form-group full"><label>Work Description</label><textarea id="sal-desc" rows="2" required></textarea></div>
+          <div class="form-group full"><label>Additional Notes</label><input id="sal-notes" placeholder="Optional"></div>
+          <div class="form-group full"><button type="submit" class="btn btn-primary btn-full">Save Completion Log</button></div>
+        </form>`
+      );
+      document.getElementById("standalone-add-log-form").addEventListener("submit", (e) => {
+        e.preventDefault();
+        TKM.safeRun(async () => {
+          const pid = Number(document.getElementById("sal-project").value);
+          await TKM.request(`/api/admin/projects/${pid}/logs`, {
+            method: "POST",
+            body: JSON.stringify({
+              workCompleted: document.getElementById("sal-work").value,
+              status: document.getElementById("sal-status").value,
+              projectLink: document.getElementById("sal-link").value,
+              completionDate: document.getElementById("sal-date").value,
+              workDescription: document.getElementById("sal-desc").value,
+              additionalNotes: document.getElementById("sal-notes").value
+            })
+          });
+          TKM.closeModal();
+          TKM.toast("Completion log added.");
+          await loadAll();
+        });
+      });
+    });
+
+    TKM.els.contentArea.querySelectorAll("[data-inline-edit-log]").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        const logId = Number(btn.dataset.inlineEditLog);
+        const log = allLogs.find((x) => x.id === logId);
+        if (log) openEditLogModal(log, () => TKM.closeModal());
+      })
+    );
+
+    TKM.els.contentArea.querySelectorAll("[data-inline-del-log]").forEach((btn) =>
+      btn.addEventListener("click", () =>
+        TKM.safeRun(async () => {
+          if (!confirm("Delete this completion log?")) return;
+          await TKM.request(`/api/admin/completion-logs/${btn.dataset.inlineDelLog}`, { method: "DELETE" });
+          TKM.toast("Completion log deleted.");
+          await loadAll();
+        })
+      )
+    );
   }
 
   function openEditLogModal(log, onSaved) {
