@@ -911,6 +911,16 @@ button {
   margin-top: 0.2rem;
 }
 
+.notif-status-note {
+  font-style: normal;
+  font-weight: 700;
+  color: var(--color-text-main);
+}
+
+.notif-item.is-unread .notif-status-note {
+  color: var(--color-accent);
+}
+
 /* Content Area & Cards */
 .content-area {
   padding: 1.65rem 1.75rem 2.5rem;

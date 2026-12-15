@@ -238,7 +238,7 @@
                 <div class="notif-item-body">
                   <strong>${esc(n.title)}</strong>
                   <span>${esc(n.message)}</span>
-                  <time>${esc(n.created_at)}</time>
+                  <time>${esc(n.created_at)} &bull; <em class="notif-status-note">${Number(n.is_read) ? "Read" : "Unread"}</em></time>
                 </div>
                 <button type="button" class="notif-del-btn" data-del-notif="${n.id}" title="Delete notification" aria-label="Delete notification">
                   <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
@@ -263,13 +263,11 @@
           e.stopPropagation();
           const id = item.dataset.notifId;
           const isRead = item.dataset.notifRead === "1";
+          if (isRead) return;
           safeRun(async () => {
-            if (!isRead) {
-              await request(`/api/notifications/${id}/read`, { method: "POST" });
-            } else {
-              await request(`/api/notifications/${id}`, { method: "DELETE" });
-            }
+            await request(`/api/notifications/${id}/read`, { method: "POST" });
             await loadNotifications();
+            toast("Marked as read.");
           });
         });
       });

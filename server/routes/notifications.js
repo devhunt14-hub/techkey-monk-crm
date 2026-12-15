@@ -1,11 +1,31 @@
 const express = require("express");
 const { db } = require("../db");
 const { requireAuth } = require("../security");
+const { syncDirtyToTurso } = require("../turso");
 
 const router = express.Router();
 router.use(requireAuth);
 
-router.get("/", (req, res) => {
+const THREE_DAYS_MS = 3 * 24 * 60 * 60 * 1000;
+
+function pruneExpiredNotifications() {
+  const cutoffMs = Date.now() - THREE_DAYS_MS;
+  const expired = db.all("notifications", (n) => {
+    if (!n.created_at) return false;
+    const raw = String(n.created_at).trim();
+    const iso = raw.includes("T") ? raw : `${raw.replace(" ", "T")}Z`;
+    const ts = Date.parse(iso);
+    return Number.isFinite(ts) && ts < cutoffMs;
+  });
+  expired.forEach((n) => db.removeById("notifications", n.id));
+  return expired.length;
+}
+
+router.get("/", async (req, res) => {
+  const pruned = pruneExpiredNotifications();
+  if (pruned > 0) {
+    await syncDirtyToTurso(db).catch(() => {});
+  }
   const userId = Number(req.user.id);
   const allRows = db
     .all("notifications", (n) => Number(n.recipient_user_id) === userId)
