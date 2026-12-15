@@ -28,6 +28,90 @@ function formatCurrency(amount) {
   })}`;
 }
 
+function safeJson(str, fallback) {
+  try {
+    return str ? JSON.parse(str) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function resolveFromAddress(record) {
+  const raw = safeJson(record.from_address_json, null);
+  if (!raw || Object.keys(raw).length === 0) {
+    return {
+      name: COMPANY.name,
+      address: COMPANY.address,
+      phone: COMPANY.phone,
+      email: COMPANY.email,
+      gst: ""
+    };
+  }
+  return {
+    name: (raw.name || "").trim(),
+    phone: (raw.phone || "").trim(),
+    email: (raw.email || "").trim(),
+    gst: (raw.gst || "").trim(),
+    address: (raw.address || "").trim()
+  };
+}
+
+function resolveBillTo(record, client) {
+  const raw = safeJson(record.bill_to_json, null);
+  if (raw && Object.keys(raw).length > 0) {
+    return {
+      clientName: (raw.clientName || "").trim(),
+      companyName: (raw.companyName || "").trim(),
+      phone: (raw.phone || "").trim(),
+      email: (raw.email || "").trim(),
+      gst: (raw.gst || "").trim(),
+      address: (raw.address || "").trim()
+    };
+  }
+  if (client) {
+    return {
+      clientName: client.client_name ? `${client.client_name}${client.client_code ? ` (${client.client_code})` : ""}` : "",
+      companyName: client.company_name || "",
+      phone: client.phone || "",
+      email: client.email || "",
+      gst: "",
+      address: client.address || ""
+    };
+  }
+  return { clientName: "", companyName: "", phone: "", email: "", gst: "", address: "" };
+}
+
+function resolveTermsList(record) {
+  const arr = safeJson(record.terms_json, null);
+  if (Array.isArray(arr) && arr.length > 0) {
+    return arr.map((t) => String(t || "").trim()).filter(Boolean);
+  }
+  const text = record.terms || record.notes || "";
+  return text
+    .split(/\r?\n/)
+    .map((t) => t.trim())
+    .filter(Boolean);
+}
+
+function buildTaxRows(record) {
+  const rows = [];
+  const cgstRate = Number(record.cgst_rate || 0);
+  const sgstRate = Number(record.sgst_rate || 0);
+  const gstRate = Number(record.gst_rate || 0);
+  const cgstAmt = Number(record.cgst_amount || 0);
+  const sgstAmt = Number(record.sgst_amount || 0);
+  const gstAmt = Number(record.gst_amount || 0);
+
+  if (cgstRate > 0 || cgstAmt > 0) rows.push({ label: `CGST (${cgstRate}%)`, amount: cgstAmt });
+  if (sgstRate > 0 || sgstAmt > 0) rows.push({ label: `SGST (${sgstRate}%)`, amount: sgstAmt });
+  if (gstRate > 0 || gstAmt > 0) rows.push({ label: `GST (${gstRate}%)`, amount: gstAmt });
+
+  if (rows.length === 0 && (Number(record.tax_rate || 0) > 0 || Number(record.tax_amount || 0) > 0)) {
+    rows.push({ label: `GST (${record.tax_rate}%)`, amount: Number(record.tax_amount || 0) });
+  }
+  return rows;
+}
+
 function buildPdfBuffer(docType, record, client) {
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ margin: 48, size: "A4" });
@@ -36,62 +120,89 @@ function buildPdfBuffer(docType, record, client) {
     doc.on("end", () => resolve(Buffer.concat(chunks)));
     doc.on("error", reject);
 
-    const items = JSON.parse(record.items_json || "[]");
+    const items = safeJson(record.items_json, []);
     const docNumber = record.quotation_number || record.invoice_number;
     const docDate = record.quotation_date || record.invoice_date;
-    const secondaryDateLabel = record.validity_date ? "Valid Until" : "Due Date";
+    const secondaryDateLabel = record.validity_date ? "Valid Date" : "Due Date";
     const secondaryDate = record.validity_date || record.due_date || "-";
+    const isQuotation = docType.toLowerCase() === "quotation";
+
+    const fromInfo = resolveFromAddress(record);
+    const billTo = resolveBillTo(record, client);
 
     // Top Header Banner
-    doc.rect(0, 0, doc.page.width, 96).fill("#121620");
-    doc.fillColor("#FFFFFF").fontSize(20).font("Helvetica-Bold").text(COMPANY.name, 48, 28);
-    doc.fillColor("#EAEECB").fontSize(9.5).font("Helvetica").text(COMPANY.tagline, 48, 54);
-    doc.fillColor("#F33A3A").fontSize(14).font("Helvetica-Bold").text(docType.toUpperCase(), 350, 32, {
+    const headerH = isQuotation ? 112 : 96;
+    doc.rect(0, 0, doc.page.width, headerH).fill("#121620");
+    doc.fillColor("#FFFFFF").fontSize(20).font("Helvetica-Bold").text(fromInfo.name || COMPANY.name, 48, 26);
+    doc.fillColor("#EAEECB").fontSize(9.5).font("Helvetica").text(COMPANY.tagline, 48, 52);
+    doc.fillColor("#F33A3A").fontSize(14).font("Helvetica-Bold").text(docType.toUpperCase(), 330, 22, {
       align: "right",
-      width: 195
+      width: 215
     });
-    doc.fillColor("#FFFFFF").fontSize(10).font("Helvetica").text(`#${docNumber}`, 350, 52, {
+    doc.fillColor("#FFFFFF").fontSize(10).font("Helvetica").text(`#${docNumber}`, 330, 42, {
       align: "right",
-      width: 195
+      width: 215
     });
+    if (isQuotation) {
+      doc
+        .fillColor("#E5E7EB")
+        .fontSize(8.5)
+        .font("Helvetica")
+        .text(`Issued Date: ${docDate}`, 330, 60, { align: "right", width: 215 })
+        .text(`${secondaryDateLabel}: ${secondaryDate}`, 330, 74, { align: "right", width: 215 });
+    }
 
     doc.moveDown(3.2);
-    const startY = 120;
+    const startY = headerH + 20;
 
-    // Company & Client Info
-    doc.fillColor("#121620").fontSize(10).font("Helvetica-Bold").text("FROM", 48, startY);
-    doc
-      .fillColor("#555B68")
-      .fontSize(9)
-      .font("Helvetica")
-      .text(COMPANY.address, 48, startY + 15, { width: 230 })
-      .text(`Phone: ${COMPANY.phone}`)
-      .text(`Email: ${COMPANY.email}`);
+    // FROM ADDRESS
+    const fromLines = [];
+    if (fromInfo.name) fromLines.push(fromInfo.name);
+    if (fromInfo.address) fromLines.push(fromInfo.address);
+    if (fromInfo.phone) fromLines.push(`Phone: ${fromInfo.phone}`);
+    if (fromInfo.email) fromLines.push(`E-mail: ${fromInfo.email}`);
+    if (fromInfo.gst) fromLines.push(`GST: ${fromInfo.gst}`);
 
-    const billClient = client || {
-      client_name: "General / Prospective Client",
-      client_code: "STANDALONE",
-      company_name: "Standalone Quotation",
-      address: "",
-      phone: "—",
-      email: "—"
-    };
+    doc.fillColor("#121620").fontSize(10).font("Helvetica-Bold").text("FROM ADDRESS", 48, startY);
+    doc.fillColor("#555B68").fontSize(9).font("Helvetica");
+    let fromY = startY + 15;
+    if (fromLines.length === 0) {
+      doc.text("—", 48, fromY, { width: 230 });
+      fromY += 14;
+    } else {
+      for (const line of fromLines) {
+        doc.text(line, 48, fromY, { width: 230 });
+        fromY = doc.y + 2;
+      }
+    }
+
+    // BILL TO
+    const billLines = [];
+    if (billTo.clientName) billLines.push(billTo.clientName);
+    if (billTo.companyName) billLines.push(billTo.companyName);
+    if (billTo.address) billLines.push(billTo.address);
+    if (billTo.phone) billLines.push(`Phone: ${billTo.phone}`);
+    if (billTo.email) billLines.push(`Email: ${billTo.email}`);
+    if (billTo.gst) billLines.push(`GST: ${billTo.gst}`);
 
     doc.fillColor("#121620").fontSize(10).font("Helvetica-Bold").text("BILL TO", 320, startY);
-    doc
-      .fillColor("#555B68")
-      .fontSize(9)
-      .font("Helvetica")
-      .text(`${billClient.client_name} (${billClient.client_code})`, 320, startY + 15)
-      .text(billClient.company_name)
-      .text(billClient.address || "")
-      .text(`Phone: ${billClient.phone} | ${billClient.email}`);
+    doc.fillColor("#555B68").fontSize(9).font("Helvetica");
+    let billY = startY + 15;
+    if (billLines.length === 0) {
+      doc.text("—", 320, billY, { width: 225 });
+      billY += 14;
+    } else {
+      for (const line of billLines) {
+        doc.text(line, 320, billY, { width: 225 });
+        billY = doc.y + 2;
+      }
+    }
 
     // Meta Bar
-    const metaY = startY + 86;
+    const metaY = Math.max(fromY, billY, startY + 75) + 12;
     doc.rect(48, metaY, 499, 34).fill("#F2F4F7");
     doc.fillColor("#121620").fontSize(9).font("Helvetica-Bold");
-    doc.text(`Date: ${docDate}`, 60, metaY + 11);
+    doc.text(`Issued Date: ${docDate}`, 60, metaY + 11);
     doc.text(`${secondaryDateLabel}: ${secondaryDate}`, 220, metaY + 11);
     doc.text(`Status: ${record.status}`, 400, metaY + 11);
 
@@ -140,23 +251,29 @@ function buildPdfBuffer(docType, record, client) {
     };
 
     addTotalRow("Subtotal", formatCurrency(record.subtotal));
-    addTotalRow(`GST (${record.tax_rate}%)`, formatCurrency(record.tax_amount));
+    for (const tr of buildTaxRows(record)) {
+      addTotalRow(tr.label, formatCurrency(tr.amount));
+    }
     if (Number(record.discount) > 0) {
       addTotalRow("Discount", `- ${formatCurrency(record.discount)}`);
     }
-    addTotalRow("Grand Total", formatCurrency(record.grand_total), true, "#F33A3A");
+    addTotalRow("Total Price", formatCurrency(record.grand_total), true, "#F33A3A");
 
     if (typeof record.paid_amount === "number" && record.paid_amount > 0) {
       addTotalRow("Paid Amount", formatCurrency(record.paid_amount), false, "#067647");
     }
 
-    // Terms / Notes
-    const notesText = record.terms || record.notes || "";
-    if (notesText) {
+    // Terms & Conditions (Numbered S.No one by one)
+    const termsList = resolveTermsList(record);
+    if (termsList.length > 0) {
       y += 16;
-      doc.fillColor("#121620").font("Helvetica-Bold").fontSize(9.5).text("Terms & Notes", 48, y);
+      doc.fillColor("#121620").font("Helvetica-Bold").fontSize(9.5).text("Terms & Conditions", 48, y);
       y += 14;
-      doc.fillColor("#555B68").font("Helvetica").fontSize(8.5).text(notesText, 48, y, { width: 499 });
+      doc.fillColor("#555B68").font("Helvetica").fontSize(8.5);
+      termsList.forEach((point, idx) => {
+        doc.text(`${idx + 1}. ${point}`, 48, y, { width: 499 });
+        y = doc.y + 3;
+      });
     }
 
     doc.end();
@@ -164,11 +281,15 @@ function buildPdfBuffer(docType, record, client) {
 }
 
 async function buildDocxBuffer(docType, record, client) {
-  const items = JSON.parse(record.items_json || "[]");
+  const items = safeJson(record.items_json, []);
   const docNumber = record.quotation_number || record.invoice_number;
   const docDate = record.quotation_date || record.invoice_date;
-  const secondaryLabel = record.validity_date ? "Valid Until" : "Due Date";
+  const secondaryLabel = record.validity_date ? "Valid Date" : "Due Date";
   const secondaryDate = record.validity_date || record.due_date || "-";
+  const fromInfo = resolveFromAddress(record);
+  const billTo = resolveBillTo(record, client);
+  const termsList = resolveTermsList(record);
+  const taxRows = buildTaxRows(record);
 
   const makeCell = (text, bold = false, align = AlignmentType.LEFT) =>
     new TableCell({
@@ -206,30 +327,31 @@ async function buildDocxBuffer(docType, record, client) {
     })
   ];
 
+  const fromParts = [fromInfo.name, fromInfo.address, fromInfo.phone && `Phone: ${fromInfo.phone}`, fromInfo.email && `E-mail: ${fromInfo.email}`, fromInfo.gst && `GST: ${fromInfo.gst}`].filter(Boolean);
+  const billParts = [billTo.clientName, billTo.companyName, billTo.address, billTo.phone && `Phone: ${billTo.phone}`, billTo.email && `Email: ${billTo.email}`, billTo.gst && `GST: ${billTo.gst}`].filter(Boolean);
+
   const wordDoc = new Document({
     sections: [
       {
         children: [
           new Paragraph({
             children: [
-              new TextRun({ text: `${COMPANY.name} — ${docType.toUpperCase()}`, bold: true, size: 32, color: "121620" })
+              new TextRun({ text: `${fromInfo.name || COMPANY.name} — ${docType.toUpperCase()}`, bold: true, size: 32, color: "121620" })
             ]
           }),
           new Paragraph({
             children: [
-              new TextRun({ text: `Document #: ${docNumber}   |   Date: ${docDate}   |   ${secondaryLabel}: ${secondaryDate}   |   Status: ${record.status}`, size: 20, color: "555B68" })
+              new TextRun({ text: `Document #: ${docNumber}   |   Issued Date: ${docDate}   |   ${secondaryLabel}: ${secondaryDate}   |   Status: ${record.status}`, size: 20, color: "555B68" })
             ]
           }),
           new Paragraph({ text: "" }),
           new Paragraph({
-            children: [new TextRun({ text: "From: ", bold: true }), new TextRun(`${COMPANY.name}, ${COMPANY.address} (${COMPANY.phone}, ${COMPANY.email})`)]
+            children: [new TextRun({ text: "From Address: ", bold: true }), new TextRun(fromParts.join(" | ") || "—")]
           }),
           new Paragraph({
             children: [
               new TextRun({ text: "Bill To: ", bold: true }),
-              new TextRun(
-                `${(client && client.client_name) || "General / Prospective Client"} (${(client && client.client_code) || "STANDALONE"}) — ${(client && client.company_name) || "Standalone Quotation"}, ${(client && client.address) || ""} | ${(client && client.phone) || "—"} | ${(client && client.email) || "—"}`
-              )
+              new TextRun(billParts.join(" | ") || "—")
             ]
           }),
           new Paragraph({ text: "" }),
@@ -248,25 +370,37 @@ async function buildDocxBuffer(docType, record, client) {
             alignment: AlignmentType.RIGHT,
             children: [new TextRun({ text: `Subtotal: ${formatCurrency(record.subtotal)}`, size: 20 })]
           }),
-          new Paragraph({
-            alignment: AlignmentType.RIGHT,
-            children: [new TextRun({ text: `GST (${record.tax_rate}%): ${formatCurrency(record.tax_amount)}`, size: 20 })]
-          }),
+          ...taxRows.map(
+            (tr) =>
+              new Paragraph({
+                alignment: AlignmentType.RIGHT,
+                children: [new TextRun({ text: `${tr.label}: ${formatCurrency(tr.amount)}`, size: 20 })]
+              })
+          ),
           new Paragraph({
             alignment: AlignmentType.RIGHT,
             children: [new TextRun({ text: `Discount: ${formatCurrency(record.discount)}`, size: 20 })]
           }),
           new Paragraph({
             alignment: AlignmentType.RIGHT,
-            children: [new TextRun({ text: `Grand Total: ${formatCurrency(record.grand_total)}`, bold: true, size: 24, color: "F33A3A" })]
+            children: [new TextRun({ text: `Total Price: ${formatCurrency(record.grand_total)}`, bold: true, size: 24, color: "F33A3A" })]
           }),
           new Paragraph({ text: "" }),
           new Paragraph({
-            children: [
-              new TextRun({ text: "Terms & Notes: ", bold: true }),
-              new TextRun(record.terms || record.notes || "Standard Techkey Monk terms apply.")
-            ]
-          })
+            children: [new TextRun({ text: "Terms & Conditions:", bold: true })]
+          }),
+          ...(termsList.length > 0
+            ? termsList.map(
+                (point, idx) =>
+                  new Paragraph({
+                    children: [new TextRun({ text: `${idx + 1}. ${point}`, size: 20 })]
+                  })
+              )
+            : [
+                new Paragraph({
+                  children: [new TextRun({ text: "1. Standard Techkey Monk terms apply.", size: 20 })]
+                })
+              ])
         ]
       }
     ]

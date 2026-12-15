@@ -831,18 +831,18 @@
           </form>
         </div>
 
-        <div class="form-grid">
-          <div class="form-group"><label>Full Name</label><input value="${TKM.esc(p.full_name)}" readonly></div>
-          <div class="form-group"><label>Designation &amp; Department</label><input value="${TKM.esc(p.designation)} — ${TKM.esc(p.department)}" readonly></div>
-          <div class="form-group"><label>Email</label><input value="${TKM.esc(p.email)}" readonly></div>
-          <div class="form-group"><label>Phone</label><input value="${TKM.esc(p.phone)}" readonly></div>
-          <div class="form-group"><label>Joining Date</label><input value="${TKM.esc(p.joining_date)}" readonly></div>
-          <div class="form-group"><label>Blood Group</label><input value="${TKM.esc(p.blood_group || "—")}" readonly></div>
-          <div class="form-group"><label>Aadhaar (Encrypted / Masked)</label><input value="${TKM.esc(p.aadhaar_masked)}" readonly></div>
-          <div class="form-group"><label>PAN (Encrypted / Masked)</label><input value="${TKM.esc(p.pan_masked)}" readonly></div>
+        <div class="form-grid" style="pointer-events:none;user-select:none;" aria-readonly="true">
+          <div class="form-group"><label>Full Name</label><input value="${TKM.esc(p.full_name)}" disabled tabindex="-1"></div>
+          <div class="form-group"><label>Designation &amp; Department</label><input value="${TKM.esc(p.designation)} — ${TKM.esc(p.department)}" disabled tabindex="-1"></div>
+          <div class="form-group"><label>Email</label><input value="${TKM.esc(p.email)}" disabled tabindex="-1"></div>
+          <div class="form-group"><label>Phone</label><input value="${TKM.esc(p.phone)}" disabled tabindex="-1"></div>
+          <div class="form-group"><label>Joining Date</label><input value="${TKM.esc(p.joining_date)}" disabled tabindex="-1"></div>
+          <div class="form-group"><label>Blood Group</label><input value="${TKM.esc(p.blood_group || "—")}" disabled tabindex="-1"></div>
+          <div class="form-group"><label>Aadhaar (Encrypted / Masked)</label><input value="${TKM.esc(p.aadhaar_masked)}" disabled tabindex="-1"></div>
+          <div class="form-group"><label>PAN (Encrypted / Masked)</label><input value="${TKM.esc(p.pan_masked)}" disabled tabindex="-1"></div>
           <div class="form-group full">
             <label>Social Links</label>
-            <div style="padding:0.45rem 0;">${TKM.renderSocialIcons(p.social_links)}</div>
+            <div style="padding:0.45rem 0;pointer-events:none;">${TKM.renderSocialIcons(p.social_links)}</div>
           </div>
         </div>
       </div>

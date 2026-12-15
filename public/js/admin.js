@@ -90,7 +90,6 @@
         <button type="button" class="kpi-card is-clickable" data-nav-tab="projects"><span>Completed Projects</span><strong>${k.completedProjects}</strong></button>
         <button type="button" class="kpi-card is-clickable" data-nav-tab="tasks"><span>Pending Tasks</span><strong>${k.pendingTasks}</strong></button>
         <button type="button" class="kpi-card is-clickable" data-nav-tab="attendance"><span>Today Attendance</span><strong>${k.todayAttendanceCount}</strong></button>
-        <button type="button" class="kpi-card is-clickable" data-nav-tab="attendance"><span>Total Work Hours</span><strong>${k.totalWorkingHours}h</strong></button>
         <button type="button" class="kpi-card is-clickable" data-nav-tab="billing"><span>Pending Quotations</span><strong>${k.pendingQuotations}</strong></button>
         <button type="button" class="kpi-card is-clickable" data-nav-tab="billing"><span>Generated Invoices</span><strong>${k.generatedInvoices}</strong></button>
       </div>
@@ -258,7 +257,7 @@
                     <td><div class="task-cell-ellipsis" title="${TKM.esc(c.client_name)}"><strong>${TKM.esc(c.client_name)}</strong></div></td>
                     <td><div class="task-cell-ellipsis" title="${TKM.esc(c.company_name)}">${TKM.esc(c.company_name)}</div></td>
                     <td><div class="task-cell-ellipsis" title="${TKM.esc(c.services || "—")}">${TKM.esc(c.services || "—")}</div></td>
-                    <td>${TKM.esc(c.phone)}</td>
+                    <td>${TKM.esc(c.phone)}${c.phone_2 ? `<br><small style="color:var(--color-text-muted)">${TKM.esc(c.phone_2)}</small>` : ""}</td>
                     <td><div class="task-cell-ellipsis" title="${TKM.esc(c.email)}">${TKM.esc(c.email)}</div></td>
                     <td>${c.assigned_employee_name ? `<strong>${TKM.esc(c.assigned_employee_name)}</strong>` : `<span class="badge badge-amber">Unassigned</span>`}</td>
                     <td><strong>${c.project_count}</strong></td>
@@ -362,15 +361,20 @@
           <form id="edit-client-form" class="form-grid">
             <div class="form-group"><label>Client Name</label><input id="ec-name" value="${TKM.esc(c.client_name)}" required></div>
             <div class="form-group"><label>Company Name</label><input id="ec-company" value="${TKM.esc(c.company_name)}" required></div>
-            <div class="form-group"><label>Client Phone Number</label><input id="ec-phone" value="${TKM.esc(c.phone)}" required></div>
-            <div class="form-group"><label>Client Mail Address</label><input type="email" id="ec-email" value="${TKM.esc(c.email)}" required></div>
-            <div class="form-group full"><label>Office / Mailing Address</label><input id="ec-addr" value="${TKM.esc(c.address || "")}"></div>
+            <div class="form-group"><label>Phone Number 1</label><input id="ec-phone" value="${TKM.esc(c.phone)}" required></div>
+            <div class="form-group"><label>Phone Number 2</label><input id="ec-phone2" value="${TKM.esc(c.phone_2 || "")}" placeholder="Optional"></div>
+            <div class="form-group"><label>Mail ID</label><input type="email" id="ec-email" value="${TKM.esc(c.email)}" required></div>
+            <div class="form-group"><label>Address</label><input id="ec-addr" value="${TKM.esc(c.address || "")}"></div>
             <div class="form-group full">
-              <label>Service Slicer</label>
-              ${renderDropdownSlicer("ec-services", "Select Services", getActiveServiceNames(), activeServices)}
+              <label>Service (Select Services or Other)</label>
+              ${renderDropdownSlicer("ec-services", "Select Services", [...getActiveServiceNames(), "Other"], activeServices)}
+            </div>
+            <div class="form-group full" id="ec-other-wrap" hidden>
+              <label>Other Service Name (Added to Services)</label>
+              <input id="ec-other-service" placeholder="Enter new service name (comma-separated for multiple)">
             </div>
             <div class="form-group full">
-              <label>Assigned Employee</label>
+              <label>Assign To Employee</label>
               <select id="ec-emp">
                 <option value="">Unassigned</option>
                 ${cache.employees
@@ -381,15 +385,25 @@
                   .join("")}
               </select>
             </div>
+            <div class="form-group"><label>Portal Username</label><input id="ec-user" value="${TKM.esc(c.username || "")}" required></div>
+            <div class="form-group"><label>Portal Password (Optional)</label><input type="password" id="ec-pass" minlength="6" placeholder="Leave blank to keep current"></div>
             <div class="form-group full"><button type="submit" class="btn btn-primary btn-full">Save Client Changes</button></div>
           </form>`
         );
 
         bindDropdownSlicer("ec-services");
+        const ecOtherCb = document.querySelector('#ec-services input[value="Other"]');
+        if (ecOtherCb) {
+          ecOtherCb.addEventListener("change", () => {
+            document.getElementById("ec-other-wrap").hidden = !ecOtherCb.checked;
+          });
+        }
         document.getElementById("edit-client-form").addEventListener("submit", async (e) => {
           e.preventDefault();
           const selected = Array.from(document.querySelectorAll("#ec-services input:checked")).map((el) => el.value);
+          const otherService = document.getElementById("ec-other-service").value.trim();
           const empVal = document.getElementById("ec-emp").value;
+          const nextPass = document.getElementById("ec-pass").value;
           try {
             await TKM.request(`/api/admin/clients/${clientId}`, {
               method: "PUT",
@@ -397,10 +411,14 @@
                 clientName: document.getElementById("ec-name").value,
                 companyName: document.getElementById("ec-company").value,
                 phone: document.getElementById("ec-phone").value,
+                phone2: document.getElementById("ec-phone2").value,
                 email: document.getElementById("ec-email").value,
                 address: document.getElementById("ec-addr").value,
                 services: selected,
-                assignedEmployeeId: empVal ? Number(empVal) : null
+                otherService,
+                assignedEmployeeId: empVal ? Number(empVal) : null,
+                username: document.getElementById("ec-user").value,
+                password: nextPass || undefined
               })
             });
             TKM.closeModal();
@@ -431,15 +449,20 @@
         <form id="new-client-form" class="form-grid">
           <div class="form-group"><label>Client Name</label><input id="nc-name" required></div>
           <div class="form-group"><label>Company Name</label><input id="nc-company" required></div>
-          <div class="form-group"><label>Client Phone Number</label><input id="nc-phone" required></div>
-          <div class="form-group"><label>Client Mail Address</label><input type="email" id="nc-email" required></div>
-          <div class="form-group full"><label>Office / Mailing Address</label><input id="nc-addr"></div>
+          <div class="form-group"><label>Phone Number 1</label><input id="nc-phone" required></div>
+          <div class="form-group"><label>Phone Number 2</label><input id="nc-phone2" placeholder="Optional"></div>
+          <div class="form-group"><label>Mail ID</label><input type="email" id="nc-email" required></div>
+          <div class="form-group"><label>Address</label><input id="nc-addr"></div>
           <div class="form-group full">
-            <label>Service Slicer (Select Services)</label>
-            ${renderDropdownSlicer("nc-services", "Select Services", getActiveServiceNames())}
+            <label>Service (Select Services or Other)</label>
+            ${renderDropdownSlicer("nc-services", "Select Services", [...getActiveServiceNames(), "Other"])}
+          </div>
+          <div class="form-group full" id="nc-other-wrap" hidden>
+            <label>Other Service Name (Added to Services)</label>
+            <input id="nc-other-service" placeholder="Enter new service name (comma-separated for multiple)">
           </div>
           <div class="form-group full">
-            <label>Assign Client to Employee</label>
+            <label>Assign To Employee</label>
             <select id="nc-emp">
               <option value="">Unassigned (Assign Later)</option>
               ${cache.employees
@@ -454,18 +477,29 @@
       );
 
       bindDropdownSlicer("nc-services");
+      const ncOtherCb = document.querySelector('#nc-services input[value="Other"]');
+      if (ncOtherCb) {
+        ncOtherCb.addEventListener("change", () => {
+          const wrap = document.getElementById("nc-other-wrap");
+          wrap.hidden = !ncOtherCb.checked;
+          if (ncOtherCb.checked) document.getElementById("nc-other-service").focus();
+        });
+      }
       document.getElementById("new-client-form").addEventListener("submit", async (e) => {
         e.preventDefault();
         const selectedServices = Array.from(document.querySelectorAll("#nc-services input:checked")).map((el) => el.value);
+        const otherService = document.getElementById("nc-other-service").value.trim();
         const empVal = document.getElementById("nc-emp").value;
         try {
           const clientPayload = {
             clientName: document.getElementById("nc-name").value,
             companyName: document.getElementById("nc-company").value,
             phone: document.getElementById("nc-phone").value,
+            phone2: document.getElementById("nc-phone2").value,
             email: document.getElementById("nc-email").value,
             address: document.getElementById("nc-addr").value,
             services: selectedServices,
+            otherService,
             assignedEmployeeId: empVal ? Number(empVal) : null,
             username: document.getElementById("nc-user").value,
             password: document.getElementById("nc-pass").value
@@ -478,6 +512,10 @@
           const assignedEmp = clientPayload.assignedEmployeeId
             ? (cache.employees || []).find((emp) => emp.id === clientPayload.assignedEmployeeId)
             : null;
+          const displayServices = [
+            ...selectedServices.filter((s) => s !== "Other"),
+            ...(otherService ? otherService.split(",").map((s) => s.trim()).filter(Boolean) : [])
+          ].join(", ");
           cache.clients = [
             {
               id: res.id,
@@ -485,9 +523,10 @@
               client_name: clientPayload.clientName,
               company_name: clientPayload.companyName,
               phone: clientPayload.phone,
+              phone_2: clientPayload.phone2,
               email: clientPayload.email,
               address: clientPayload.address,
-              services: selectedServices.join(", "),
+              services: displayServices,
               assigned_employee_id: clientPayload.assignedEmployeeId,
               assigned_employee_name: assignedEmp ? assignedEmp.full_name : null,
               assigned_emp_id: assignedEmp ? assignedEmp.emp_id : null,
@@ -2105,17 +2144,18 @@
         </div>
         <div class="table-wrap task-table-scroll">
           <table class="data-table task-table-single">
-            <thead><tr><th>Quotation #</th><th>Date</th><th>Client</th><th>Grand Total</th><th>Status</th><th>Actions</th></tr></thead>
+            <thead><tr><th>Quotation #</th><th>Issued Date</th><th>Valid Date</th><th>Client / Bill To</th><th>Total Price</th><th>Status</th><th>Actions</th></tr></thead>
             <tbody>
               ${
                 cache.quotations.length === 0
-                  ? `<tr><td colspan="6">No quotations created yet.</td></tr>`
+                  ? `<tr><td colspan="7">No quotations created yet.</td></tr>`
                   : cache.quotations
                       .map(
                         (q) => `
                   <tr>
                     <td><strong>${TKM.esc(q.quotation_number)}</strong></td>
                     <td>${TKM.esc(q.quotation_date)}</td>
+                    <td>${TKM.esc(q.validity_date || "—")}</td>
                     <td><div class="task-cell-ellipsis" title="${TKM.esc(q.company_name)}">${TKM.esc(q.company_name)}</div></td>
                     <td><strong>${TKM.formatINR(q.grand_total)}</strong></td>
                     <td>${TKM.statusBadge(q.status)}</td>
@@ -2179,110 +2219,285 @@
       </div>
     `;
 
-    document.getElementById("new-quote-btn").addEventListener("click", () => {
+    function openQuotationModal(q = null) {
+      const isEdit = Boolean(q);
+      const safeParse = (val, fallback) => {
+        try {
+          return val ? JSON.parse(val) : fallback;
+        } catch {
+          return fallback;
+        }
+      };
+
+      const todayStr = new Date().toISOString().slice(0, 10);
+      const validDefaultStr = new Date(Date.now() + 1000 * 60 * 60 * 24 * 30).toISOString().slice(0, 10);
+
+      const fromAddr = isEdit
+        ? safeParse(q.from_address_json, { name: "TECHKEYMONK", phone: "", email: "", gst: "", address: "" })
+        : { name: "TECHKEYMONK", phone: "", email: "", gst: "", address: "" };
+      const billTo = isEdit
+        ? safeParse(q.bill_to_json, { clientName: "", companyName: "", phone: "", email: "", gst: "", address: "" })
+        : { clientName: "", companyName: "", phone: "", email: "", gst: "", address: "" };
+      const items = isEdit
+        ? safeParse(q.items_json, [{ name: "", description: "", qty: 1, unitPrice: 0 }])
+        : [{ name: "", description: "", qty: 1, unitPrice: 0 }];
+      let termsList = isEdit
+        ? safeParse(q.terms_json, [])
+        : [];
+      if (isEdit && termsList.length === 0 && q.terms) {
+        termsList = String(q.terms).split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+      }
+
+      const cgstDefault = isEdit ? Number(q.cgst_rate || 0) : 0;
+      const sgstDefault = isEdit ? Number(q.sgst_rate || 0) : 0;
+      const gstDefault = isEdit
+        ? Number(q.gst_rate !== undefined ? q.gst_rate : (q.cgst_rate || q.sgst_rate ? 0 : q.tax_rate || 0))
+        : 18;
+
       TKM.openModal(
-        "Create Quotation",
+        isEdit ? `Edit Quotation — ${q.quotation_number}` : "Create Quotation",
         `
-        <form id="new-quote-form" class="form-grid">
-          <div class="form-group"><label>Client (Optional)</label>
-            <select id="nq-client"><option value="">No Client (Standalone Quotation)</option>${cache.clients.map((c) => `<option value="${c.id}">${TKM.esc(c.company_name)}</option>`).join("")}</select>
+        <form id="quotation-form" class="form-grid">
+          <div class="form-group full" style="background:var(--color-bg-subtle, #f6f8fa);padding:0.75rem 1rem;border-radius:8px;border:1px solid var(--color-border);">
+            <div style="font-weight:700;font-size:1.05rem;letter-spacing:0.04em;margin-bottom:0.5rem;">QUOTATION</div>
+            <div class="form-grid" style="gap:0.65rem;">
+              <div class="form-group"><label>Issued Date</label><input type="date" id="qf-issued-date" value="${TKM.esc(isEdit ? q.quotation_date : todayStr)}" required></div>
+              <div class="form-group"><label>Valid Date</label><input type="date" id="qf-valid-date" value="${TKM.esc(isEdit ? q.validity_date : validDefaultStr)}" required></div>
+            </div>
+          </div>
+
+          <div class="form-group full" style="border-top:1px solid var(--color-border);padding-top:0.6rem;margin-top:0.2rem;">
+            <strong style="font-size:0.85rem;">FROM ADDRESS (Optional)</strong>
+          </div>
+          <div class="form-group"><label>TECHKEYMONK (Optional)</label><input id="qf-from-name" value="${TKM.esc(fromAddr.name ?? "TECHKEYMONK")}" placeholder="TECHKEYMONK"></div>
+          <div class="form-group"><label>Phone Number (Optional)</label><input id="qf-from-phone" value="${TKM.esc(fromAddr.phone || "")}" placeholder="Optional"></div>
+          <div class="form-group"><label>E-mail (Optional)</label><input type="email" id="qf-from-email" value="${TKM.esc(fromAddr.email || "")}" placeholder="Optional"></div>
+          <div class="form-group"><label>GST (Optional)</label><input id="qf-from-gst" value="${TKM.esc(fromAddr.gst || "")}" placeholder="Optional"></div>
+          <div class="form-group full"><label>Address (Optional)</label><input id="qf-from-addr" value="${TKM.esc(fromAddr.address || "")}" placeholder="Optional"></div>
+
+          <div class="form-group full" style="border-top:1px solid var(--color-border);padding-top:0.6rem;margin-top:0.2rem;">
+            <strong style="font-size:0.85rem;">BILL TO (Optional)</strong>
+          </div>
+          <div class="form-group"><label>Select Client (Optional)</label>
+            <select id="qf-client"><option value="">No Client / Custom Bill To</option>${cache.clients.map((c) => `<option value="${c.id}" ${isEdit && c.id === q.client_id ? "selected" : ""}>${TKM.esc(c.company_name)} (${TKM.esc(c.client_name)})</option>`).join("")}</select>
           </div>
           <div class="form-group"><label>Status</label>
-            <select id="nq-status"><option value="Sent">Send Immediately</option><option value="Draft">Save as Draft</option></select>
+            <select id="qf-status">${
+              isEdit
+                ? ["Draft", "Sent", "Viewed", "Accepted", "Rejected", "Expired"].map((s) => `<option ${s === q.status ? "selected" : ""}>${s}</option>`).join("")
+                : `<option value="Sent">Send Immediately</option><option value="Draft">Save as Draft</option>`
+            }</select>
           </div>
-          <div class="form-group"><label>Service / Product Name</label><input id="nq-item" required></div>
-          <div class="form-group"><label>Unit Price (INR)</label><input type="number" id="nq-price" min="0" required></div>
-          <div class="form-group"><label>Quantity</label><input type="number" id="nq-qty" value="1" min="1" required></div>
-          <div class="form-group"><label>GST %</label><input type="number" id="nq-tax" value="18" required></div>
-          <div class="form-group"><label>Discount (INR)</label><input type="number" id="nq-disc" value="0"></div>
-          <div class="form-group"><label>Item Description</label><input id="nq-desc"></div>
-          <div class="form-group full"><label>Terms &amp; Conditions</label><input id="nq-terms"></div>
-          <div class="form-group full"><button type="submit" class="btn btn-primary btn-full">Generate Quotation</button></div>
+          <div class="form-group"><label>Client Name (Optional)</label><input id="qf-bill-name" value="${TKM.esc(billTo.clientName || "")}" placeholder="Optional"></div>
+          <div class="form-group"><label>Company Name (Optional)</label><input id="qf-bill-company" value="${TKM.esc(billTo.companyName || "")}" placeholder="Optional"></div>
+          <div class="form-group"><label>Phone Number (Optional)</label><input id="qf-bill-phone" value="${TKM.esc(billTo.phone || "")}" placeholder="Optional"></div>
+          <div class="form-group"><label>Email (Optional)</label><input type="email" id="qf-bill-email" value="${TKM.esc(billTo.email || "")}" placeholder="Optional"></div>
+          <div class="form-group"><label>GST (Optional)</label><input id="qf-bill-gst" value="${TKM.esc(billTo.gst || "")}" placeholder="Optional"></div>
+          <div class="form-group"><label>Address (Optional)</label><input id="qf-bill-addr" value="${TKM.esc(billTo.address || "")}" placeholder="Optional"></div>
+
+          <div class="form-group full" style="border-top:1px solid var(--color-border);padding-top:0.6rem;margin-top:0.2rem;display:flex;justify-content:space-between;align-items:center;">
+            <strong style="font-size:0.85rem;">Line Items</strong>
+            <button type="button" class="btn btn-sm" id="qf-add-item-btn">+ Add Item</button>
+          </div>
+          <div class="form-group full" id="qf-items-container" style="display:flex;flex-direction:column;gap:0.6rem;"></div>
+
+          <div class="form-group"><label>CGST (%)</label><input type="number" step="0.01" min="0" id="qf-cgst" value="${cgstDefault}"></div>
+          <div class="form-group"><label>SGST (%)</label><input type="number" step="0.01" min="0" id="qf-sgst" value="${sgstDefault}"></div>
+          <div class="form-group"><label>GST (%)</label><input type="number" step="0.01" min="0" id="qf-gst" value="${gstDefault}"></div>
+          <div class="form-group"><label>Discount (INR)</label><input type="number" step="0.01" min="0" id="qf-disc" value="${isEdit ? Number(q.discount || 0) : 0}"></div>
+
+          <div class="form-group full" id="qf-totals-preview" style="background:var(--color-bg-subtle, #f6f8fa);padding:0.75rem 1rem;border-radius:8px;border:1px solid var(--color-border);font-size:0.9rem;"></div>
+
+          <div class="form-group full" style="border-top:1px solid var(--color-border);padding-top:0.6rem;margin-top:0.2rem;display:flex;justify-content:space-between;align-items:center;">
+            <strong style="font-size:0.85rem;">Terms &amp; Conditions</strong>
+            <button type="button" class="btn btn-sm" id="qf-add-tc-btn">+ Add T&amp;C</button>
+          </div>
+          <div class="form-group full" id="qf-tc-container" style="display:flex;flex-direction:column;gap:0.5rem;"></div>
+
+          <div class="form-group full"><button type="submit" class="btn btn-primary btn-full">${isEdit ? "Save Quotation" : "Generate Quotation"}</button></div>
         </form>`
       );
-      document.getElementById("new-quote-form").addEventListener("submit", async (e) => {
+
+      const itemsContainer = document.getElementById("qf-items-container");
+      const tcContainer = document.getElementById("qf-tc-container");
+      const totalsPreview = document.getElementById("qf-totals-preview");
+
+      const updateTotalsPreview = () => {
+        const rows = Array.from(itemsContainer.querySelectorAll(".qf-item-row"));
+        const subtotal = rows.reduce((sum, row) => {
+          const qty = Number(row.querySelector(".qf-item-qty").value || 0);
+          const price = Number(row.querySelector(".qf-item-price").value || 0);
+          return sum + qty * price;
+        }, 0);
+        const cgstRate = Number(document.getElementById("qf-cgst").value || 0);
+        const sgstRate = Number(document.getElementById("qf-sgst").value || 0);
+        const gstRate = Number(document.getElementById("qf-gst").value || 0);
+        const disc = Number(document.getElementById("qf-disc").value || 0);
+
+        const cgstAmt = +(subtotal * (cgstRate / 100)).toFixed(2);
+        const sgstAmt = +(subtotal * (sgstRate / 100)).toFixed(2);
+        const gstAmt = +(subtotal * (gstRate / 100)).toFixed(2);
+        const total = Math.max(0, +(subtotal + cgstAmt + sgstAmt + gstAmt - disc).toFixed(2));
+
+        totalsPreview.innerHTML = `
+          <div style="display:flex;justify-content:space-between;"><span>Subtotal</span><strong>${TKM.formatINR(subtotal)}</strong></div>
+          <div style="display:flex;justify-content:space-between;"><span>CGST (${cgstRate}%)</span><span>${TKM.formatINR(cgstAmt)}</span></div>
+          <div style="display:flex;justify-content:space-between;"><span>SGST (${sgstRate}%)</span><span>${TKM.formatINR(sgstAmt)}</span></div>
+          <div style="display:flex;justify-content:space-between;"><span>GST (${gstRate}%)</span><span>${TKM.formatINR(gstAmt)}</span></div>
+          <div style="display:flex;justify-content:space-between;"><span>Discount</span><span>- ${TKM.formatINR(disc)}</span></div>
+          <div style="display:flex;justify-content:space-between;margin-top:0.35rem;padding-top:0.35rem;border-top:1px solid var(--color-border);font-size:1rem;"><strong>Total Price</strong><strong>${TKM.formatINR(total)}</strong></div>
+        `;
+      };
+
+      const renderItemRows = (list) => {
+        itemsContainer.innerHTML = "";
+        list.forEach((item, idx) => {
+          const row = document.createElement("div");
+          row.className = "qf-item-row form-grid";
+          row.style.cssText = "padding:0.6rem;border:1px solid var(--color-border);border-radius:6px;";
+          row.innerHTML = `
+            <div class="form-group"><label>Service / Product Name</label><input class="qf-item-name" value="${TKM.esc(item.name || "")}" required></div>
+            <div class="form-group"><label>Unit Price (INR)</label><input type="number" step="0.01" min="0" class="qf-item-price" value="${Number(item.unitPrice || 0)}" required></div>
+            <div class="form-group"><label>Quantity</label><input type="number" min="1" class="qf-item-qty" value="${Number(item.qty || 1)}" required></div>
+            <div class="form-group"><label>Item Description</label><input class="qf-item-desc" value="${TKM.esc(item.description || "")}"></div>
+            ${list.length > 1 ? `<div class="form-group full" style="text-align:right;"><button type="button" class="btn btn-sm qf-remove-item" data-idx="${idx}">Remove Item</button></div>` : ""}
+          `;
+          itemsContainer.appendChild(row);
+        });
+        itemsContainer.querySelectorAll(".qf-item-qty, .qf-item-price").forEach((inp) => {
+          inp.addEventListener("input", updateTotalsPreview);
+        });
+        itemsContainer.querySelectorAll(".qf-remove-item").forEach((b) => {
+          b.addEventListener("click", () => {
+            const current = collectItems();
+            current.splice(Number(b.dataset.idx), 1);
+            renderItemRows(current);
+            updateTotalsPreview();
+          });
+        });
+      };
+
+      const collectItems = () =>
+        Array.from(itemsContainer.querySelectorAll(".qf-item-row")).map((row) => ({
+          name: row.querySelector(".qf-item-name").value.trim(),
+          description: row.querySelector(".qf-item-desc").value.trim(),
+          qty: Number(row.querySelector(".qf-item-qty").value || 1),
+          unitPrice: Number(row.querySelector(".qf-item-price").value || 0)
+        }));
+
+      const renderTcRows = () => {
+        tcContainer.innerHTML = "";
+        if (termsList.length === 0) {
+          tcContainer.innerHTML = `<div style="font-size:0.82rem;color:var(--color-text-muted);">No Terms &amp; Conditions added yet. Click "+ Add T&amp;C" to add numbered points.</div>`;
+          return;
+        }
+        termsList.forEach((val, idx) => {
+          const row = document.createElement("div");
+          row.style.cssText = "display:flex;align-items:center;gap:0.5rem;";
+          row.innerHTML = `
+            <span style="min-width:28px;font-weight:600;">${idx + 1}.</span>
+            <input type="text" class="qf-tc-input" data-idx="${idx}" value="${TKM.esc(val)}" placeholder="Enter term or condition..." style="flex:1;">
+            <button type="button" class="btn btn-sm qf-tc-del" data-idx="${idx}" title="Remove">&times;</button>
+          `;
+          tcContainer.appendChild(row);
+        });
+        tcContainer.querySelectorAll(".qf-tc-input").forEach((inp) => {
+          inp.addEventListener("input", () => {
+            termsList[Number(inp.dataset.idx)] = inp.value;
+          });
+        });
+        tcContainer.querySelectorAll(".qf-tc-del").forEach((b) => {
+          b.addEventListener("click", () => {
+            termsList.splice(Number(b.dataset.idx), 1);
+            renderTcRows();
+          });
+        });
+      };
+
+      renderItemRows(items);
+      renderTcRows();
+      updateTotalsPreview();
+
+      document.getElementById("qf-add-item-btn").addEventListener("click", () => {
+        const current = collectItems();
+        current.push({ name: "", description: "", qty: 1, unitPrice: 0 });
+        renderItemRows(current);
+        updateTotalsPreview();
+      });
+
+      document.getElementById("qf-add-tc-btn").addEventListener("click", () => {
+        termsList.push("");
+        renderTcRows();
+        const inputs = tcContainer.querySelectorAll(".qf-tc-input");
+        if (inputs.length > 0) inputs[inputs.length - 1].focus();
+      });
+
+      ["qf-cgst", "qf-sgst", "qf-gst", "qf-disc"].forEach((id) => {
+        document.getElementById(id).addEventListener("input", updateTotalsPreview);
+      });
+
+      document.getElementById("qf-client").addEventListener("change", (e) => {
+        const cid = Number(e.target.value);
+        const c = cache.clients.find((x) => x.id === cid);
+        if (!c) return;
+        document.getElementById("qf-bill-name").value = c.client_name || "";
+        document.getElementById("qf-bill-company").value = c.company_name || "";
+        document.getElementById("qf-bill-phone").value = c.phone || "";
+        document.getElementById("qf-bill-email").value = c.email || "";
+        document.getElementById("qf-bill-addr").value = c.address || "";
+      });
+
+      document.getElementById("quotation-form").addEventListener("submit", async (e) => {
         e.preventDefault();
         try {
-          await TKM.request("/api/billing/quotations", {
-            method: "POST",
-            body: JSON.stringify({
-              clientId: document.getElementById("nq-client").value ? Number(document.getElementById("nq-client").value) : null,
-              status: document.getElementById("nq-status").value,
-              taxRate: Number(document.getElementById("nq-tax").value),
-              discount: Number(document.getElementById("nq-disc").value),
-              terms: document.getElementById("nq-terms").value,
-              items: [
-                {
-                  name: document.getElementById("nq-item").value,
-                  description: document.getElementById("nq-desc").value,
-                  qty: Number(document.getElementById("nq-qty").value),
-                  unitPrice: Number(document.getElementById("nq-price").value)
-                }
-              ]
-            })
+          const payload = {
+            clientId: document.getElementById("qf-client").value ? Number(document.getElementById("qf-client").value) : null,
+            quotationDate: document.getElementById("qf-issued-date").value,
+            validityDate: document.getElementById("qf-valid-date").value,
+            status: document.getElementById("qf-status").value,
+            fromAddress: {
+              name: document.getElementById("qf-from-name").value.trim(),
+              phone: document.getElementById("qf-from-phone").value.trim(),
+              email: document.getElementById("qf-from-email").value.trim(),
+              gst: document.getElementById("qf-from-gst").value.trim(),
+              address: document.getElementById("qf-from-addr").value.trim()
+            },
+            billTo: {
+              clientName: document.getElementById("qf-bill-name").value.trim(),
+              companyName: document.getElementById("qf-bill-company").value.trim(),
+              phone: document.getElementById("qf-bill-phone").value.trim(),
+              email: document.getElementById("qf-bill-email").value.trim(),
+              gst: document.getElementById("qf-bill-gst").value.trim(),
+              address: document.getElementById("qf-bill-addr").value.trim()
+            },
+            cgstRate: Number(document.getElementById("qf-cgst").value || 0),
+            sgstRate: Number(document.getElementById("qf-sgst").value || 0),
+            gstRate: Number(document.getElementById("qf-gst").value || 0),
+            discount: Number(document.getElementById("qf-disc").value || 0),
+            termsList: termsList.map((t) => String(t || "").trim()).filter(Boolean),
+            items: collectItems()
+          };
+
+          await TKM.request(isEdit ? `/api/billing/quotations/${q.id}` : "/api/billing/quotations", {
+            method: isEdit ? "PUT" : "POST",
+            body: JSON.stringify(payload)
           });
           TKM.closeModal();
-          TKM.toast("Quotation created.");
+          TKM.toast(isEdit ? "Quotation updated." : "Quotation created.");
           await loadAll();
         } catch (err) {
           TKM.toast(err.message);
         }
       });
-    });
+    }
+
+    document.getElementById("new-quote-btn").addEventListener("click", () => openQuotationModal(null));
 
     TKM.els.contentArea.querySelectorAll("[data-edit-q]").forEach((btn) =>
       btn.addEventListener("click", () => {
         const qid = Number(btn.dataset.editQ);
         const q = cache.quotations.find((x) => x.id === qid);
-        if (!q) return;
-        const first = (JSON.parse(q.items_json || "[]")[0]) || { name: "", description: "", qty: 1, unitPrice: 0 };
-
-        TKM.openModal(
-          `Edit Quotation — ${q.quotation_number}`,
-          `
-          <form id="edit-quote-form" class="form-grid">
-            <div class="form-group"><label>Client (Optional)</label>
-              <select id="eq-client"><option value="">No Client (Standalone Quotation)</option>${cache.clients.map((c) => `<option value="${c.id}" ${c.id === q.client_id ? "selected" : ""}>${TKM.esc(c.company_name)}</option>`).join("")}</select>
-            </div>
-            <div class="form-group"><label>Status</label>
-              <select id="eq-status">${["Draft", "Sent", "Viewed", "Accepted", "Rejected", "Expired"].map((s) => `<option ${s === q.status ? "selected" : ""}>${s}</option>`).join("")}</select>
-            </div>
-            <div class="form-group"><label>Valid Until</label><input type="date" id="eq-valid" value="${TKM.esc(q.validity_date)}"></div>
-            <div class="form-group"><label>Service / Product</label><input id="eq-item" value="${TKM.esc(first.name)}" required></div>
-            <div class="form-group"><label>Unit Price (INR)</label><input type="number" id="eq-price" value="${first.unitPrice}" required></div>
-            <div class="form-group"><label>Qty</label><input type="number" id="eq-qty" value="${first.qty}" min="1" required></div>
-            <div class="form-group"><label>GST %</label><input type="number" id="eq-tax" value="${q.tax_rate}" required></div>
-            <div class="form-group"><label>Discount (INR)</label><input type="number" id="eq-disc" value="${q.discount}"></div>
-            <div class="form-group"><label>Item Description</label><input id="eq-desc" value="${TKM.esc(first.description || "")}"></div>
-            <div class="form-group full"><label>Terms</label><input id="eq-terms" value="${TKM.esc(q.terms || "")}"></div>
-            <div class="form-group full"><button type="submit" class="btn btn-primary btn-full">Save Quotation</button></div>
-          </form>`
-        );
-        document.getElementById("edit-quote-form").addEventListener("submit", async (e) => {
-          e.preventDefault();
-          await TKM.request(`/api/billing/quotations/${qid}`, {
-            method: "PUT",
-            body: JSON.stringify({
-              clientId: document.getElementById("eq-client").value ? Number(document.getElementById("eq-client").value) : null,
-              status: document.getElementById("eq-status").value,
-              validityDate: document.getElementById("eq-valid").value,
-              taxRate: Number(document.getElementById("eq-tax").value),
-              discount: Number(document.getElementById("eq-disc").value),
-              terms: document.getElementById("eq-terms").value,
-              items: [
-                {
-                  name: document.getElementById("eq-item").value,
-                  description: document.getElementById("eq-desc").value,
-                  qty: Number(document.getElementById("eq-qty").value),
-                  unitPrice: Number(document.getElementById("eq-price").value)
-                }
-              ]
-            })
-          });
-          TKM.closeModal();
-          TKM.toast("Quotation updated.");
-          await loadAll();
-        });
+        if (q) openQuotationModal(q);
       })
     );
 

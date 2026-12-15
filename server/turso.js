@@ -93,6 +93,7 @@ const SCHEMA_STATEMENTS = [
     client_name TEXT NOT NULL,
     company_name TEXT NOT NULL,
     phone TEXT NOT NULL,
+    phone_2 TEXT DEFAULT '',
     email TEXT NOT NULL,
     address TEXT DEFAULT '',
     services TEXT DEFAULT '',
@@ -208,13 +209,22 @@ const SCHEMA_STATEMENTS = [
     created_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
     quotation_date TEXT NOT NULL,
     validity_date TEXT NOT NULL,
+    from_address_json TEXT DEFAULT '{}',
+    bill_to_json TEXT DEFAULT '{}',
     items_json TEXT NOT NULL,
     subtotal REAL NOT NULL,
     tax_rate REAL NOT NULL DEFAULT 18,
+    cgst_rate REAL NOT NULL DEFAULT 0,
+    sgst_rate REAL NOT NULL DEFAULT 0,
+    gst_rate REAL NOT NULL DEFAULT 0,
+    cgst_amount REAL NOT NULL DEFAULT 0,
+    sgst_amount REAL NOT NULL DEFAULT 0,
+    gst_amount REAL NOT NULL DEFAULT 0,
     tax_amount REAL NOT NULL,
     discount REAL NOT NULL DEFAULT 0,
     grand_total REAL NOT NULL,
     terms TEXT DEFAULT '',
+    terms_json TEXT DEFAULT '[]',
     status TEXT NOT NULL DEFAULT 'Draft'
       CHECK(status IN ('Draft', 'Sent', 'Viewed', 'Accepted', 'Rejected', 'Expired')),
     admin_verified INTEGER NOT NULL DEFAULT 0,
@@ -277,6 +287,12 @@ async function ensureSchema() {
     }
     if (!colNames.includes("address")) {
       await c.execute("ALTER TABLE employees ADD COLUMN address TEXT DEFAULT ''");
+    }
+
+    const clientCols = await c.execute("PRAGMA table_info(clients)");
+    const clientColNames = clientCols.rows.map((r) => r.name);
+    if (!clientColNames.includes("phone_2")) {
+      await c.execute("ALTER TABLE clients ADD COLUMN phone_2 TEXT DEFAULT ''");
     }
 
     // Migrate projects.client_id and tasks.project_id to nullable if previously NOT NULL
@@ -375,6 +391,25 @@ async function ensureSchema() {
         ],
         "write"
       );
+    }
+
+    const quoteColsAfter = await c.execute("PRAGMA table_info(quotations)");
+    const quoteColNames = quoteColsAfter.rows.map((r) => r.name);
+    const quoteAdditions = [
+      ["from_address_json", "TEXT DEFAULT '{}'"],
+      ["bill_to_json", "TEXT DEFAULT '{}'"],
+      ["cgst_rate", "REAL NOT NULL DEFAULT 0"],
+      ["sgst_rate", "REAL NOT NULL DEFAULT 0"],
+      ["gst_rate", "REAL NOT NULL DEFAULT 0"],
+      ["cgst_amount", "REAL NOT NULL DEFAULT 0"],
+      ["sgst_amount", "REAL NOT NULL DEFAULT 0"],
+      ["gst_amount", "REAL NOT NULL DEFAULT 0"],
+      ["terms_json", "TEXT DEFAULT '[]'"]
+    ];
+    for (const [col, def] of quoteAdditions) {
+      if (!quoteColNames.includes(col)) {
+        await c.execute(`ALTER TABLE quotations ADD COLUMN ${col} ${def}`);
+      }
     }
 
     schemaInitialized = true;

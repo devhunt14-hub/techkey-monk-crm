@@ -86,15 +86,50 @@ router.get("/clients", (req, res) => {
   res.json({ clients });
 });
 
+function resolveClientServices(services, otherService) {
+  const list = Array.isArray(services)
+    ? services.map((s) => String(s).trim()).filter((s) => s && s !== "Other")
+    : String(services || "")
+        .split(",")
+        .map((s) => s.trim())
+        .filter((s) => s && s !== "Other");
+
+  if (otherService && String(otherService).trim()) {
+    const customList = String(otherService)
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const existingNames = new Set(db.all("services").map((srv) => srv.name.toLowerCase()));
+    for (const custom of customList) {
+      if (!list.some((x) => x.toLowerCase() === custom.toLowerCase())) {
+        list.push(custom);
+      }
+      if (!existingNames.has(custom.toLowerCase())) {
+        try {
+          db.insert("services", {
+            name: custom,
+            category: "General",
+            description: "Added during client onboarding",
+            base_price: 0,
+            is_active: 1
+          });
+          existingNames.add(custom.toLowerCase());
+        } catch {
+          // Ignore duplicate race
+        }
+      }
+    }
+  }
+  return list.join(", ");
+}
+
 router.post("/clients", (req, res) => {
-  const { clientName, companyName, phone, email, address, services, assignedEmployeeId, username, password } = req.body || {};
+  const { clientName, companyName, phone, phone2, email, address, services, otherService, assignedEmployeeId, username, password } = req.body || {};
   if (!clientName || !companyName || !phone || !email || !username || !password) {
-    return res.status(400).json({ error: "All client fields including phone, mail address, username, and password are required." });
+    return res.status(400).json({ error: "Client Name, Company Name, Phone Number 1, Mail ID, Portal Username, and Portal Password are required." });
   }
 
-  const servicesStr = Array.isArray(services)
-    ? services.map((s) => String(s).trim()).filter(Boolean).join(", ")
-    : String(services || "").trim();
+  const servicesStr = resolveClientServices(services, otherService);
 
   let createdUserId = null;
   try {
@@ -117,6 +152,7 @@ router.post("/clients", (req, res) => {
       client_name: clientName.trim(),
       company_name: companyName.trim(),
       phone: phone.trim(),
+      phone_2: (phone2 || "").trim(),
       email: email.trim().toLowerCase(),
       address: (address || "").trim(),
       services: servicesStr,
@@ -180,25 +216,31 @@ router.put("/clients/:id", (req, res) => {
   const client = db.getById("clients", Number(req.params.id));
   if (!client) return res.status(404).json({ error: "Client not found." });
 
-  const { clientName, companyName, phone, email, address, services, assignedEmployeeId } = req.body || {};
+  const { clientName, companyName, phone, phone2, email, address, services, otherService, assignedEmployeeId, username, password } = req.body || {};
   if (!clientName || !companyName || !phone || !email) {
     return res.status(400).json({ error: "Client name, company, phone, and mail address are required." });
   }
 
-  const servicesStr = Array.isArray(services)
-    ? services.map((s) => String(s).trim()).filter(Boolean).join(", ")
-    : String(services ?? client.services).trim();
+  const servicesStr = resolveClientServices(services ?? client.services, otherService);
   const empIdNum = assignedEmployeeId ? Number(assignedEmployeeId) : null;
 
   try {
-    db.updateById("users", client.user_id, {
+    const userPatch = {
       full_name: clientName.trim(),
       email: email.trim().toLowerCase()
-    });
+    };
+    if (username && String(username).trim()) {
+      userPatch.username = String(username).trim().toLowerCase();
+    }
+    if (password && String(password).length >= 6) {
+      userPatch.password_hash = hashPassword(String(password));
+    }
+    db.updateById("users", client.user_id, userPatch);
     db.updateById("clients", client.id, {
       client_name: clientName.trim(),
       company_name: companyName.trim(),
       phone: phone.trim(),
+      phone_2: (phone2 ?? client.phone_2 ?? "").trim(),
       email: email.trim().toLowerCase(),
       address: (address || "").trim(),
       services: servicesStr,

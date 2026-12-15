@@ -7,16 +7,58 @@ const { broadcastEvent } = require("../events");
 const router = express.Router();
 router.use(requireAuth);
 
-function computeTotals(items, taxRate, discount) {
+function computeTotals(items, taxRate, discount, cgstRate, sgstRate, gstRate) {
   const subtotal = items.reduce(
     (sum, item) => sum + Number(item.qty || 1) * Number(item.unitPrice || 0),
     0
   );
-  const rate = Number(taxRate ?? 18);
-  const taxAmount = +(subtotal * (rate / 100)).toFixed(2);
+  const hasSplitTax = cgstRate !== undefined || sgstRate !== undefined || gstRate !== undefined;
+  const cgstRateVal = hasSplitTax ? Number(cgstRate || 0) : 0;
+  const sgstRateVal = hasSplitTax ? Number(sgstRate || 0) : 0;
+  const gstRateVal = hasSplitTax ? Number(gstRate || 0) : Number(taxRate ?? 18);
+
+  const cgstAmount = +(subtotal * (cgstRateVal / 100)).toFixed(2);
+  const sgstAmount = +(subtotal * (sgstRateVal / 100)).toFixed(2);
+  const gstAmount = +(subtotal * (gstRateVal / 100)).toFixed(2);
+  const rate = +(cgstRateVal + sgstRateVal + gstRateVal).toFixed(2);
+  const taxAmount = +(cgstAmount + sgstAmount + gstAmount).toFixed(2);
   const disc = Number(discount || 0);
   const grandTotal = Math.max(0, +(subtotal + taxAmount - disc).toFixed(2));
-  return { subtotal, taxRate: rate, taxAmount, discount: disc, grandTotal };
+  return {
+    subtotal,
+    taxRate: rate,
+    cgstRate: cgstRateVal,
+    sgstRate: sgstRateVal,
+    gstRate: gstRateVal,
+    cgstAmount,
+    sgstAmount,
+    gstAmount,
+    taxAmount,
+    discount: disc,
+    grandTotal
+  };
+}
+
+function normalizeTerms(termsList, termsText) {
+  if (Array.isArray(termsList)) {
+    const cleaned = termsList.map((t) => String(t || "").trim()).filter(Boolean);
+    return cleaned;
+  }
+  if (typeof termsText === "string" && termsText.trim()) {
+    return termsText
+      .split(/\r?\n/)
+      .map((t) => t.trim())
+      .filter(Boolean);
+  }
+  return [];
+}
+
+function safeJsonParse(str, fallback) {
+  try {
+    return str ? JSON.parse(str) : fallback;
+  } catch {
+    return fallback;
+  }
 }
 
 router.get("/quotations", (req, res) => {
@@ -26,10 +68,11 @@ router.get("/quotations", (req, res) => {
     .sort((a, b) => b.id - a.id)
     .map((q) => {
       const c = q.client_id ? clientMap.get(q.client_id) : null;
+      const billTo = safeJsonParse(q.bill_to_json, {});
       return {
         ...q,
-        client_name: c ? c.client_name : "General / No Client",
-        company_name: c ? c.company_name : "Standalone Quotation",
+        client_name: c ? c.client_name : billTo.clientName || "General / No Client",
+        company_name: c ? c.company_name : billTo.companyName || billTo.clientName || "Standalone Quotation",
         client_code: c ? c.client_code : "STANDALONE"
       };
     });
@@ -52,7 +95,22 @@ router.get("/invoices", (req, res) => {
 });
 
 router.post("/quotations", requireRole("ADMIN", "EMPLOYEE"), (req, res) => {
-  const { clientId, quotationDate, validityDate, items, taxRate, discount, terms, status } = req.body || {};
+  const {
+    clientId,
+    quotationDate,
+    validityDate,
+    fromAddress,
+    billTo,
+    items,
+    taxRate,
+    cgstRate,
+    sgstRate,
+    gstRate,
+    discount,
+    terms,
+    termsList,
+    status
+  } = req.body || {};
   if (!Array.isArray(items) || items.length === 0) {
     return res.status(400).json({ error: "At least one line item is required." });
   }
@@ -60,12 +118,13 @@ router.post("/quotations", requireRole("ADMIN", "EMPLOYEE"), (req, res) => {
   const client = hasClient ? db.getById("clients", Number(clientId)) : null;
   if (hasClient && !client) return res.status(404).json({ error: "Client not found." });
 
-  const totals = computeTotals(items, taxRate, discount);
+  const totals = computeTotals(items, taxRate, discount, cgstRate, sgstRate, gstRate);
   const qNum = nextCode("TKM-QT-2026", "quotations");
   const qDate = quotationDate || new Date().toISOString().slice(0, 10);
   const vDate = validityDate || new Date(Date.now() + 1000 * 60 * 60 * 24 * 30).toISOString().slice(0, 10);
-  const initialStatus = client && status === "Sent" ? "Sent" : "Draft";
+  const initialStatus = client && status === "Sent" ? "Sent" : status === "Draft" ? "Draft" : client ? "Sent" : "Draft";
   const now = db.nowSql();
+  const normalizedTerms = normalizeTerms(termsList, terms);
 
   const result = db.insert("quotations", {
     quotation_number: qNum,
@@ -73,13 +132,22 @@ router.post("/quotations", requireRole("ADMIN", "EMPLOYEE"), (req, res) => {
     created_by_user_id: req.user.id,
     quotation_date: qDate,
     validity_date: vDate,
+    from_address_json: JSON.stringify(fromAddress || {}),
+    bill_to_json: JSON.stringify(billTo || {}),
     items_json: JSON.stringify(items),
     subtotal: totals.subtotal,
     tax_rate: totals.taxRate,
+    cgst_rate: totals.cgstRate,
+    sgst_rate: totals.sgstRate,
+    gst_rate: totals.gstRate,
+    cgst_amount: totals.cgstAmount,
+    sgst_amount: totals.sgstAmount,
+    gst_amount: totals.gstAmount,
     tax_amount: totals.taxAmount,
     discount: totals.discount,
     grand_total: totals.grandTotal,
-    terms: terms || "50% advance, 50% upon final delivery.",
+    terms: normalizedTerms.join("\n"),
+    terms_json: JSON.stringify(normalizedTerms),
     status: initialStatus,
     admin_verified: 0,
     updated_at: now
@@ -106,24 +174,61 @@ router.put("/quotations/:id", requireRole("ADMIN", "EMPLOYEE"), (req, res) => {
     return res.status(400).json({ error: "Accepted quotations cannot be edited by employees." });
   }
 
-  const { clientId, items, taxRate, discount, terms, status, validityDate } = req.body || {};
+  const {
+    clientId,
+    quotationDate,
+    validityDate,
+    fromAddress,
+    billTo,
+    items,
+    taxRate,
+    cgstRate,
+    sgstRate,
+    gstRate,
+    discount,
+    terms,
+    termsList,
+    status
+  } = req.body || {};
   const nextItems = Array.isArray(items) && items.length > 0 ? items : JSON.parse(quotation.items_json);
-  const totals = computeTotals(nextItems, taxRate ?? quotation.tax_rate, discount ?? quotation.discount);
+  const hasSplitTax = cgstRate !== undefined || sgstRate !== undefined || gstRate !== undefined;
+  const totals = computeTotals(
+    nextItems,
+    taxRate ?? quotation.tax_rate,
+    discount ?? quotation.discount,
+    hasSplitTax ? cgstRate : quotation.cgst_rate,
+    hasSplitTax ? sgstRate : quotation.sgst_rate,
+    hasSplitTax ? gstRate : quotation.gst_rate
+  );
   const nextStatus = status || quotation.status;
   const nextClientId =
     clientId === undefined ? quotation.client_id : clientId === "" || clientId === null ? null : Number(clientId);
+  const normalizedTerms =
+    termsList !== undefined || terms !== undefined
+      ? normalizeTerms(termsList, terms)
+      : safeJsonParse(quotation.terms_json, normalizeTerms(null, quotation.terms));
 
   db.updateById("quotations", quotation.id, {
     client_id: nextClientId,
+    quotation_date: quotationDate ?? quotation.quotation_date,
+    validity_date: validityDate ?? quotation.validity_date,
+    from_address_json: fromAddress !== undefined ? JSON.stringify(fromAddress || {}) : quotation.from_address_json || "{}",
+    bill_to_json: billTo !== undefined ? JSON.stringify(billTo || {}) : quotation.bill_to_json || "{}",
     items_json: JSON.stringify(nextItems),
     subtotal: totals.subtotal,
     tax_rate: totals.taxRate,
+    cgst_rate: totals.cgstRate,
+    sgst_rate: totals.sgstRate,
+    gst_rate: totals.gstRate,
+    cgst_amount: totals.cgstAmount,
+    sgst_amount: totals.sgstAmount,
+    gst_amount: totals.gstAmount,
     tax_amount: totals.taxAmount,
     discount: totals.discount,
     grand_total: totals.grandTotal,
-    terms: terms ?? quotation.terms,
+    terms: normalizedTerms.join("\n"),
+    terms_json: JSON.stringify(normalizedTerms),
     status: nextStatus,
-    validity_date: validityDate ?? quotation.validity_date,
     updated_at: db.nowSql()
   });
 
