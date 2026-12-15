@@ -219,6 +219,30 @@ router.post("/tasks/:id/respond", (req, res) => {
     nextStatus = "Accepted";
   } else if (action === "reject") {
     nextStatus = "Rejected";
+  } else if (action === "ask_transfer") {
+    const cleanReason = String(completionNotes || "").trim();
+    db.insert("task_history", {
+      task_id: task.id,
+      action: "EMPLOYEE_TRANSFER_REQUESTED",
+      from_employee_id: req.user.employeeId,
+      to_employee_id: null,
+      performed_by_user_id: req.user.id,
+      note: cleanReason || "Employee requested task transfer"
+    });
+
+    const admins = db.all("users", (u) => u.role === "ADMIN");
+    admins.forEach((a) =>
+      createNotification(
+        a.id,
+        "Task Transfer Requested",
+        `${req.user.full_name} asked to transfer "${task.title}"${cleanReason ? `: ${cleanReason}` : "."}`,
+        "task"
+      )
+    );
+
+    recordAudit(req.user, "TASK_TRANSFER_REQUESTED", "task", task.id, `${task.title}${cleanReason ? ` (${cleanReason})` : ""}`);
+    broadcastEvent("task_updated", { taskId: task.id, status: task.status, progressPercent: task.progress_percent });
+    return res.json({ ok: true, status: task.status, progressPercent: task.progress_percent });
   } else if (action === "progress") {
     nextStatus = Number(progressPercent) >= 100 ? "Completed" : "In Progress";
     nextProgress = Math.max(0, Math.min(100, Number(progressPercent || 0)));

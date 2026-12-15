@@ -331,10 +331,11 @@
                   <td style="display:flex;gap:0.4rem;flex-wrap:wrap;">
                     ${
                       t.status === "Pending"
-                        ? `<button class="btn btn-primary btn-sm" data-task-accept="${t.id}">Accept</button>
-                           <button class="btn btn-danger btn-sm" data-task-reject="${t.id}">Reject</button>`
+                        ? `<button type="button" class="btn btn-primary btn-sm" data-task-accept="${t.id}" data-tooltip="Accept" title="Accept">Accept</button>
+                           <button type="button" class="btn btn-outline btn-sm" data-task-transfer="${t.id}" data-tooltip="Ask to Transfer" title="Ask to Transfer">Ask to Transfer</button>`
                         : t.status !== "Completed" && t.status !== "Cancelled" && t.status !== "Rejected"
-                          ? `<button class="btn btn-dark btn-sm" data-task-update="${t.id}">Update / Submit</button>`
+                          ? `<button type="button" class="btn btn-dark btn-sm" data-task-update="${t.id}" data-tooltip="Update / Submit" title="Update / Submit">Update / Submit</button>
+                             <button type="button" class="btn btn-outline btn-sm" data-task-transfer="${t.id}" data-tooltip="Ask to Transfer" title="Ask to Transfer">Ask to Transfer</button>`
                           : ""
                     }
                   </td>
@@ -351,12 +352,37 @@
     TKM.els.contentArea.querySelectorAll("[data-task-accept]").forEach((btn) =>
       btn.addEventListener("click", () => taskAction(btn.dataset.taskAccept, { action: "accept" }))
     );
-    TKM.els.contentArea.querySelectorAll("[data-task-reject]").forEach((btn) =>
-      btn.addEventListener("click", () => taskAction(btn.dataset.taskReject, { action: "reject" }))
+    TKM.els.contentArea.querySelectorAll("[data-task-transfer]").forEach((btn) =>
+      btn.addEventListener("click", () => openAskTransferModal(Number(btn.dataset.taskTransfer)))
     );
     TKM.els.contentArea.querySelectorAll("[data-task-update]").forEach((btn) =>
       btn.addEventListener("click", () => openTaskUpdateModal(Number(btn.dataset.taskUpdate)))
     );
+  }
+
+  function openAskTransferModal(taskId) {
+    const t = cache.tasks.find((item) => item.id === taskId);
+    if (!t) return;
+    TKM.openModal(
+      `Ask to Transfer: ${t.title}`,
+      `
+      <form id="ask-transfer-form" class="stack-form">
+        <div class="form-group">
+          <label>Reason for Transfer Request</label>
+          <textarea id="at-reason" rows="3" placeholder="Explain why you want this task transferred to another team member..." required></textarea>
+        </div>
+        <button type="submit" class="btn btn-primary btn-full">Send Transfer Request to Admin</button>
+      </form>`
+    );
+    document.getElementById("ask-transfer-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      await taskAction(taskId, {
+        action: "ask_transfer",
+        completionNotes: document.getElementById("at-reason").value
+      });
+      TKM.closeModal();
+      TKM.toast("Transfer request sent to Admin.");
+    });
   }
 
   async function taskAction(id, payload) {

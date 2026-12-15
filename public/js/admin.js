@@ -1405,27 +1405,36 @@
           <h3>Task Management &amp; Transfers (${cache.tasks.length})</h3>
           <button class="btn btn-primary btn-sm" id="add-task-btn">+ Assign Task</button>
         </div>
-        <div class="table-wrap">
-          <table class="data-table">
-            <thead><tr><th>Task</th><th>Project</th><th>Assigned To</th><th>Priority</th><th>Status</th><th>Actions</th></tr></thead>
+        <div class="table-wrap task-table-scroll">
+          <table class="data-table task-table-single">
+            <thead><tr><th>Task</th><th>Project</th><th>Assigned To</th><th>Progress</th><th>Priority</th><th>Status</th><th>Due</th><th>Actions</th></tr></thead>
             <tbody>
               ${
                 cache.tasks.length === 0
-                  ? `<tr><td colspan="6">No tasks assigned yet.</td></tr>`
+                  ? `<tr><td colspan="8">No tasks assigned yet.</td></tr>`
                   : cache.tasks
                       .map(
                         (t) => `
                   <tr>
-                    <td><strong>${TKM.esc(t.title)}</strong><div style="font-size:0.76rem;color:var(--color-text-muted);">${t.progress_percent}% complete</div></td>
-                    <td>${TKM.esc(t.project_name)}</td>
+                    <td><div class="task-cell-ellipsis" title="${TKM.esc(t.title)}"><strong>${TKM.esc(t.title)}</strong></div></td>
+                    <td><div class="task-cell-ellipsis" title="${TKM.esc(t.project_name)}">${TKM.esc(t.project_name)}</div></td>
                     <td>${TKM.esc(t.assigned_employee_name || "Unassigned")}</td>
+                    <td>${t.progress_percent}%</td>
                     <td><span class="badge badge-gray">${TKM.esc(t.priority)}</span></td>
                     <td>${TKM.statusBadge(t.status)}</td>
-                    <td style="display:flex;gap:0.35rem;flex-wrap:wrap;">
-                      <button class="btn btn-outline btn-sm" data-edit-task="${t.id}">Edit</button>
-                      <button class="btn btn-outline btn-sm" data-transfer="${t.id}">Transfer</button>
-                      ${t.status !== "Cancelled" ? `<button class="btn btn-outline btn-sm" data-cancel="${t.id}">Cancel</button>` : ""}
-                      <button class="btn btn-danger btn-sm" data-del-task="${t.id}">Delete</button>
+                    <td>${TKM.esc(t.due_date || "—")}</td>
+                    <td>
+                      <div class="table-actions-inline">
+                        <button type="button" class="table-icon-btn" data-edit-task="${t.id}" data-tooltip="Edit" title="Edit" aria-label="Edit">
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>
+                        </button>
+                        <button type="button" class="table-icon-btn" data-transfer="${t.id}" data-tooltip="Transfer" title="Transfer" aria-label="Transfer">
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="17 1 21 5 17 9"></polyline><path d="M3 11V9a4 4 0 0 1 4-4h14"></path><polyline points="7 23 3 19 7 15"></polyline><path d="M21 13v2a4 4 0 0 1-4 4H3"></path></svg>
+                        </button>
+                        <button type="button" class="table-icon-btn is-danger" data-del-task="${t.id}" data-tooltip="Delete" title="Delete" aria-label="Delete">
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
+                        </button>
+                      </div>
                     </td>
                   </tr>`
                       )
