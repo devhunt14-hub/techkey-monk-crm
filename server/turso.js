@@ -225,6 +225,7 @@ const SCHEMA_STATEMENTS = [
     grand_total REAL NOT NULL,
     terms TEXT DEFAULT '',
     terms_json TEXT DEFAULT '[]',
+    bank_details_json TEXT DEFAULT '{}',
     status TEXT NOT NULL DEFAULT 'Draft'
       CHECK(status IN ('Draft', 'Sent', 'Viewed', 'Accepted', 'Rejected', 'Expired')),
     admin_verified INTEGER NOT NULL DEFAULT 0,
@@ -259,6 +260,7 @@ const SCHEMA_STATEMENTS = [
       CHECK(status IN ('Draft', 'Pending Payment', 'Partially Paid', 'Paid', 'Overdue', 'Cancelled')),
     notes TEXT DEFAULT '',
     terms_json TEXT DEFAULT '[]',
+    bank_details_json TEXT DEFAULT '{}',
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     updated_at TEXT NOT NULL DEFAULT (datetime('now'))
   )`,
@@ -414,7 +416,8 @@ async function ensureSchema() {
       ["cgst_amount", "REAL NOT NULL DEFAULT 0"],
       ["sgst_amount", "REAL NOT NULL DEFAULT 0"],
       ["gst_amount", "REAL NOT NULL DEFAULT 0"],
-      ["terms_json", "TEXT DEFAULT '[]'"]
+      ["terms_json", "TEXT DEFAULT '[]'"],
+      ["bank_details_json", "TEXT DEFAULT '{}'"]
     ];
     for (const [col, def] of quoteAdditions) {
       if (!quoteColNames.includes(col)) {

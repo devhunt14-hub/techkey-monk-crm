@@ -112,6 +112,7 @@ router.post("/quotations", requireRole("ADMIN", "EMPLOYEE"), (req, res) => {
     discount,
     terms,
     termsList,
+    bankDetails,
     status
   } = req.body || {};
   if (!Array.isArray(items) || items.length === 0) {
@@ -151,6 +152,7 @@ router.post("/quotations", requireRole("ADMIN", "EMPLOYEE"), (req, res) => {
     grand_total: totals.grandTotal,
     terms: normalizedTerms.join("\n"),
     terms_json: JSON.stringify(normalizedTerms),
+    bank_details_json: JSON.stringify(bankDetails || {}),
     status: initialStatus,
     admin_verified: 0,
     updated_at: now
@@ -191,6 +193,7 @@ router.put("/quotations/:id", requireRole("ADMIN", "EMPLOYEE"), (req, res) => {
     discount,
     terms,
     termsList,
+    bankDetails,
     status
   } = req.body || {};
   const nextItems = Array.isArray(items) && items.length > 0 ? items : JSON.parse(quotation.items_json);
@@ -231,6 +234,7 @@ router.put("/quotations/:id", requireRole("ADMIN", "EMPLOYEE"), (req, res) => {
     grand_total: totals.grandTotal,
     terms: normalizedTerms.join("\n"),
     terms_json: JSON.stringify(normalizedTerms),
+    bank_details_json: bankDetails !== undefined ? JSON.stringify(bankDetails || {}) : quotation.bank_details_json || "{}",
     status: nextStatus,
     updated_at: db.nowSql()
   });
@@ -316,6 +320,7 @@ router.post("/quotations/:id/convert-proforma", requireRole("ADMIN"), (req, res)
     status: "Pending Payment",
     notes: quotation.terms || `Generated from Quotation ${quotation.quotation_number}`,
     terms_json: quotation.terms_json || "[]",
+    bank_details_json: quotation.bank_details_json || "{}",
     updated_at: now
   });
 
@@ -380,6 +385,7 @@ router.post("/invoices/:id/convert-final", requireRole("ADMIN"), (req, res) => {
     status: finalStatus,
     notes: paymentNotes || `Final Tax Invoice converted from ${proforma.invoice_number}`,
     terms_json: proforma.terms_json || "[]",
+    bank_details_json: proforma.bank_details_json || "{}",
     updated_at: now
   });
 

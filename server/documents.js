@@ -103,6 +103,17 @@ function resolveTermsList(record) {
     .filter(Boolean);
 }
 
+function resolveBankDetails(record) {
+  const raw = safeJson(record.bank_details_json, null);
+  if (!raw || typeof raw !== "object") return null;
+  const bankName = (raw.bankName || "").trim();
+  const accountNo = (raw.accountNo || "").trim();
+  const ifsc = (raw.ifsc || "").trim();
+  const accountName = (raw.accountName || "").trim();
+  if (!bankName && !accountNo && !ifsc && !accountName) return null;
+  return { bankName, accountNo, ifsc, accountName };
+}
+
 function buildTaxRows(record) {
   const rows = [];
   const cgstRate = Number(record.cgst_rate || 0);
@@ -219,7 +230,7 @@ function buildPdfBuffer(docType, record, client) {
     if (fromInfo.address) fromLines.push(fromInfo.address);
     if (fromInfo.phone) fromLines.push(`Phone: ${fromInfo.phone}`);
     if (fromInfo.email) fromLines.push(`E-mail: ${fromInfo.email}`);
-    if (fromInfo.gst) fromLines.push(`GST: ${fromInfo.gst}`);
+    if (fromInfo.gst) fromLines.push(`GSTIN: ${fromInfo.gst}`);
 
     doc.fillColor("#121620").fontSize(10).font(fontBold).text("FROM ADDRESS", 48, startY);
     doc.fillColor("#555B68").fontSize(9).font(fontRegular);
@@ -242,7 +253,7 @@ function buildPdfBuffer(docType, record, client) {
     if (billTo.phone) billLines.push(`Phone: ${billTo.phone}`);
     if (billTo.email) billLines.push(`Email: ${billTo.email}`);
     if (record.hsn_code) billLines.push(`HSN Code: ${record.hsn_code}`);
-    if (billTo.gst) billLines.push(`GST: ${billTo.gst}`);
+    if (billTo.gst) billLines.push(`GSTIN: ${billTo.gst}`);
 
     doc.fillColor("#121620").fontSize(10).font(fontBold).text("BILL TO", 320, startY);
     doc.fillColor("#555B68").fontSize(9).font(fontRegular);
@@ -341,6 +352,31 @@ function buildPdfBuffer(docType, record, client) {
       });
     }
 
+    // Bank Details (below Terms & Conditions)
+    const bank = resolveBankDetails(record);
+    if (bank) {
+      y += 12;
+      doc.fillColor("#121620").font(fontBold).fontSize(9.5).text("Bank Details", 48, y);
+      y += 14;
+      doc.fillColor("#555B68").font(fontRegular).fontSize(8.5);
+      if (bank.bankName) {
+        doc.text(`Bank Name: ${bank.bankName}`, 48, y, { width: 499 });
+        y = doc.y + 2;
+      }
+      if (bank.accountNo) {
+        doc.text(`Account No: ${bank.accountNo}`, 48, y, { width: 499 });
+        y = doc.y + 2;
+      }
+      if (bank.ifsc) {
+        doc.text(`IFSC: ${bank.ifsc}`, 48, y, { width: 499 });
+        y = doc.y + 2;
+      }
+      if (bank.accountName) {
+        doc.text(`Account Name: ${bank.accountName}`, 48, y, { width: 499 });
+        y = doc.y + 2;
+      }
+    }
+
     doc.end();
   });
 }
@@ -392,8 +428,9 @@ async function buildDocxBuffer(docType, record, client) {
     })
   ];
 
-  const fromParts = [fromInfo.name, fromInfo.address, fromInfo.phone && `Phone: ${fromInfo.phone}`, fromInfo.email && `E-mail: ${fromInfo.email}`, fromInfo.gst && `GST: ${fromInfo.gst}`].filter(Boolean);
-  const billParts = [billTo.clientName, billTo.companyName, billTo.address, billTo.phone && `Phone: ${billTo.phone}`, billTo.email && `Email: ${billTo.email}`, record.hsn_code && `HSN Code: ${record.hsn_code}`, billTo.gst && `GST: ${billTo.gst}`].filter(Boolean);
+  const fromParts = [fromInfo.name, fromInfo.address, fromInfo.phone && `Phone: ${fromInfo.phone}`, fromInfo.email && `E-mail: ${fromInfo.email}`, fromInfo.gst && `GSTIN: ${fromInfo.gst}`].filter(Boolean);
+  const billParts = [billTo.clientName, billTo.companyName, billTo.address, billTo.phone && `Phone: ${billTo.phone}`, billTo.email && `Email: ${billTo.email}`, record.hsn_code && `HSN Code: ${record.hsn_code}`, billTo.gst && `GSTIN: ${billTo.gst}`].filter(Boolean);
+  const bank = resolveBankDetails(record);
   const isQuotation = docType.toLowerCase() === "quotation";
   const isProforma = docType.toLowerCase() === "pro forma invoice" || record.invoice_type === "PROFORMA";
   const isFinalInvoice =
@@ -534,7 +571,27 @@ async function buildDocxBuffer(docType, record, client) {
                 new Paragraph({
                   children: [new TextRun({ text: "1. Standard Techkey Monk terms apply.", font: "Poppins", size: 20 })]
                 })
-              ])
+              ]),
+          ...(bank
+            ? [
+                new Paragraph({ text: "" }),
+                new Paragraph({
+                  children: [new TextRun({ text: "Bank Details:", bold: true, font: "Poppins" })]
+                }),
+                ...(bank.bankName
+                  ? [new Paragraph({ children: [new TextRun({ text: `Bank Name: ${bank.bankName}`, font: "Poppins", size: 20 })] })]
+                  : []),
+                ...(bank.accountNo
+                  ? [new Paragraph({ children: [new TextRun({ text: `Account No: ${bank.accountNo}`, font: "Poppins", size: 20 })] })]
+                  : []),
+                ...(bank.ifsc
+                  ? [new Paragraph({ children: [new TextRun({ text: `IFSC: ${bank.ifsc}`, font: "Poppins", size: 20 })] })]
+                  : []),
+                ...(bank.accountName
+                  ? [new Paragraph({ children: [new TextRun({ text: `Account Name: ${bank.accountName}`, font: "Poppins", size: 20 })] })]
+                  : [])
+              ]
+            : [])
         ]
       };
 

@@ -2242,6 +2242,15 @@
       const billTo = isEdit
         ? safeParse(q.bill_to_json, { clientName: "", companyName: "", phone: "", email: "", gst: "", address: "" })
         : { clientName: "", companyName: "", phone: "", email: "", gst: "", address: "" };
+      const bankDefaults = {
+        bankName: "South Indian Bank",
+        accountNo: "0277073000002388",
+        ifsc: "SIBL0000277",
+        accountName: "TECH KEY MONK"
+      };
+      const bankDetails = isEdit
+        ? safeParse(q.bank_details_json, { bankName: "", accountNo: "", ifsc: "", accountName: "" })
+        : bankDefaults;
       const items = isEdit
         ? safeParse(q.items_json, [{ name: "", description: "", qty: 1, unitPrice: 0 }])
         : [{ name: "", description: "", qty: 1, unitPrice: 0 }];
@@ -2276,7 +2285,7 @@
           <div class="form-group"><label>TECHKEYMONK (Optional)</label><input id="qf-from-name" value="${TKM.esc(fromAddr.name ?? "TECHKEYMONK")}" placeholder="TECHKEYMONK"></div>
           <div class="form-group"><label>Phone Number (Optional)</label><input id="qf-from-phone" value="${TKM.esc(fromAddr.phone || "")}" placeholder="Optional"></div>
           <div class="form-group"><label>E-mail (Optional)</label><input type="email" id="qf-from-email" value="${TKM.esc(fromAddr.email || "")}" placeholder="Optional"></div>
-          <div class="form-group"><label>GST (Optional)</label><input id="qf-from-gst" value="${TKM.esc(fromAddr.gst || "")}" placeholder="Optional"></div>
+          <div class="form-group"><label>GSTIN (Optional)</label><input id="qf-from-gst" value="${TKM.esc(fromAddr.gst || "")}" placeholder="Optional"></div>
           <div class="form-group full"><label>Address (Optional)</label><input id="qf-from-addr" value="${TKM.esc(fromAddr.address || "")}" placeholder="Optional"></div>
 
           <div class="form-group full" style="border-top:1px solid var(--color-border);padding-top:0.6rem;margin-top:0.2rem;">
@@ -2296,7 +2305,7 @@
           <div class="form-group"><label>Company Name (Optional)</label><input id="qf-bill-company" value="${TKM.esc(billTo.companyName || "")}" placeholder="Optional"></div>
           <div class="form-group"><label>Phone Number (Optional)</label><input id="qf-bill-phone" value="${TKM.esc(billTo.phone || "")}" placeholder="Optional"></div>
           <div class="form-group"><label>Email (Optional)</label><input type="email" id="qf-bill-email" value="${TKM.esc(billTo.email || "")}" placeholder="Optional"></div>
-          <div class="form-group"><label>GST (Optional)</label><input id="qf-bill-gst" value="${TKM.esc(billTo.gst || "")}" placeholder="Optional"></div>
+          <div class="form-group"><label>GSTIN (Optional)</label><input id="qf-bill-gst" value="${TKM.esc(billTo.gst || "")}" placeholder="Optional"></div>
           <div class="form-group"><label>Address (Optional)</label><input id="qf-bill-addr" value="${TKM.esc(billTo.address || "")}" placeholder="Optional"></div>
 
           <div class="form-group full" style="border-top:1px solid var(--color-border);padding-top:0.6rem;margin-top:0.2rem;display:flex;justify-content:space-between;align-items:center;">
@@ -2317,6 +2326,14 @@
             <button type="button" class="btn btn-sm" id="qf-add-tc-btn">+ Add T&amp;C</button>
           </div>
           <div class="form-group full" id="qf-tc-container" style="display:flex;flex-direction:column;gap:0.5rem;"></div>
+
+          <div class="form-group full" style="border-top:1px solid var(--color-border);padding-top:0.6rem;margin-top:0.2rem;">
+            <strong style="font-size:0.85rem;">Bank Details (Optional)</strong>
+          </div>
+          <div class="form-group"><label>Bank Name (Optional)</label><input id="qf-bank-name" value="${TKM.esc(bankDetails.bankName ?? "")}" placeholder="South Indian Bank"></div>
+          <div class="form-group"><label>Account No (Optional)</label><input id="qf-bank-acc" value="${TKM.esc(bankDetails.accountNo ?? "")}" placeholder="0277073000002388"></div>
+          <div class="form-group"><label>IFSC (Optional)</label><input id="qf-bank-ifsc" value="${TKM.esc(bankDetails.ifsc ?? "")}" placeholder="SIBL0000277"></div>
+          <div class="form-group"><label>Account Name (Optional)</label><input id="qf-bank-holder" value="${TKM.esc(bankDetails.accountName ?? "")}" placeholder="TECH KEY MONK"></div>
 
           <div class="form-group full"><button type="submit" class="btn btn-primary btn-full">${isEdit ? "Save Quotation" : "Generate Quotation"}</button></div>
         </form>`
@@ -2479,6 +2496,12 @@
             gstRate: Number(document.getElementById("qf-gst").value || 0),
             discount: Number(document.getElementById("qf-disc").value || 0),
             termsList: termsList.map((t) => String(t || "").trim()).filter(Boolean),
+            bankDetails: {
+              bankName: document.getElementById("qf-bank-name").value.trim(),
+              accountNo: document.getElementById("qf-bank-acc").value.trim(),
+              ifsc: document.getElementById("qf-bank-ifsc").value.trim(),
+              accountName: document.getElementById("qf-bank-holder").value.trim()
+            },
             items: collectItems()
           };
 
