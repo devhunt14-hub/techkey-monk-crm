@@ -6,27 +6,34 @@ const router = express.Router();
 router.use(requireAuth);
 
 router.get("/", (req, res) => {
-  const rows = db
-    .all("notifications", (n) => n.recipient_user_id === req.user.id)
-    .sort((a, b) => b.id - a.id)
-    .slice(0, 40);
-  const unreadCount = rows.filter((r) => r.is_read === 0).length;
+  const userId = Number(req.user.id);
+  const allRows = db
+    .all("notifications", (n) => Number(n.recipient_user_id) === userId)
+    .sort((a, b) => b.id - a.id);
+  const rows = allRows.slice(0, 40);
+  const unreadCount = allRows.filter((r) => Number(r.is_read) === 0).length;
   res.json({ notifications: rows, unreadCount });
 });
 
 router.post("/:id/read", (req, res) => {
   const id = Number(req.params.id);
+  const userId = Number(req.user.id);
   db.updateWhere(
     "notifications",
-    (n) => n.id === id && n.recipient_user_id === req.user.id,
+    (n) => Number(n.id) === id && Number(n.recipient_user_id) === userId,
     { is_read: 1 }
   );
   res.json({ ok: true });
 });
 
 router.post("/read-all", (req, res) => {
-  db.updateWhere("notifications", (n) => n.recipient_user_id === req.user.id, { is_read: 1 });
-  res.json({ ok: true });
+  const userId = Number(req.user.id);
+  const result = db.updateWhere(
+    "notifications",
+    (n) => Number(n.recipient_user_id) === userId && Number(n.is_read) === 0,
+    { is_read: 1 }
+  );
+  res.json({ ok: true, updated: result.changes });
 });
 
 module.exports = router;

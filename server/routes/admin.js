@@ -644,23 +644,26 @@ router.post("/projects/:id/logs", (req, res) => {
   const client = project.client_id ? db.getById("clients", project.client_id) : null;
 
   const { workCompleted, workDescription, projectLink, completionDate, status, progressPercent, additionalNotes } = req.body || {};
-  if (!workCompleted || !workDescription || !status) {
+  const cleanWork = String(workCompleted || "").trim();
+  const cleanDesc = String(workDescription || "").trim();
+  if (!cleanWork || !cleanDesc || !status) {
     return res.status(400).json({ error: "Work completed, description, and status are required." });
   }
 
-  const nextLink = projectLink !== undefined && projectLink !== "" ? projectLink.trim() : project.live_link;
+  const cleanLink = String(projectLink ?? "").trim();
+  const nextLink = cleanLink ? cleanLink : (project.live_link || "");
   const nextProgress =
     status === "Completed" ? 100 : progressPercent !== undefined ? Math.max(0, Math.min(100, Number(progressPercent))) : project.progress_percent;
 
   const logRes = db.insert("completion_logs", {
     project_id: project.id,
     employee_id: project.assigned_employee_id,
-    work_completed: workCompleted.trim(),
-    work_description: workDescription.trim(),
+    work_completed: cleanWork,
+    work_description: cleanDesc,
     project_link: nextLink,
     completion_date: completionDate || new Date().toISOString().slice(0, 10),
     status,
-    additional_notes: (additionalNotes || "").trim()
+    additional_notes: String(additionalNotes ?? "").trim()
   });
 
   db.updateById("projects", project.id, {
@@ -671,9 +674,9 @@ router.post("/projects/:id/logs", (req, res) => {
   });
 
   if (client) {
-    createNotification(client.user_id, "Project Completion Log Added", `${project.project_name}: ${workCompleted} (${status})`, "project");
+    createNotification(client.user_id, "Project Completion Log Added", `${project.project_name}: ${cleanWork} (${status})`, "project");
   }
-  recordAudit(req.user, "COMPLETION_LOG_ADDED", "completion_log", logRes.lastInsertRowid, `${project.project_name}: ${workCompleted}`);
+  recordAudit(req.user, "COMPLETION_LOG_ADDED", "completion_log", logRes.lastInsertRowid, `${project.project_name}: ${cleanWork}`);
   broadcastEvent("project_updated", { projectId: project.id, logId: logRes.lastInsertRowid });
   res.status(201).json({ ok: true, id: logRes.lastInsertRowid });
 });
@@ -683,16 +686,42 @@ router.put("/completion-logs/:logId", (req, res) => {
   if (!log) return res.status(404).json({ error: "Completion log not found." });
 
   const { workCompleted, workDescription, projectLink, completionDate, status, additionalNotes } = req.body || {};
+  const nextWork = String(workCompleted ?? log.work_completed ?? "").trim();
+  const nextDesc = String(workDescription ?? log.work_description ?? "").trim();
+  if (!nextWork || !nextDesc) {
+    return res.status(400).json({ error: "Work completed and description are required." });
+  }
+
+  const nextLink = String(projectLink ?? log.project_link ?? "").trim();
+  const nextStatus = status || log.status;
+  const nextDate = completionDate || log.completion_date;
+  const nextNotes = String(additionalNotes ?? log.additional_notes ?? "").trim();
+
   db.updateById("completion_logs", log.id, {
-    work_completed: (workCompleted ?? log.work_completed).trim(),
-    work_description: (workDescription ?? log.work_description).trim(),
-    project_link: (projectLink ?? log.project_link).trim(),
-    completion_date: completionDate || log.completion_date,
-    status: status || log.status,
-    additional_notes: (additionalNotes ?? log.additional_notes).trim()
+    work_completed: nextWork,
+    work_description: nextDesc,
+    project_link: nextLink,
+    completion_date: nextDate,
+    status: nextStatus,
+    additional_notes: nextNotes
   });
 
-  recordAudit(req.user, "COMPLETION_LOG_UPDATED", "completion_log", log.id, workCompleted || log.work_completed);
+  const project = db.getById("projects", log.project_id);
+  if (project) {
+    const projectLogs = db
+      .all("completion_logs", (cl) => cl.project_id === project.id)
+      .sort((a, b) => b.id - a.id);
+    if (projectLogs[0] && projectLogs[0].id === log.id) {
+      db.updateById("projects", project.id, {
+        status: nextStatus,
+        live_link: nextLink || project.live_link || "",
+        progress_percent: nextStatus === "Completed" ? 100 : project.progress_percent,
+        updated_at: db.nowSql()
+      });
+    }
+  }
+
+  recordAudit(req.user, "COMPLETION_LOG_UPDATED", "completion_log", log.id, nextWork);
   broadcastEvent("project_updated", { projectId: log.project_id, logId: log.id });
   res.json({ ok: true });
 });

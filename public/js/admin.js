@@ -20,6 +20,7 @@
   let clientServiceFilter = "All";
   let clientSearchQuery = "";
   let employeeSearchQuery = "";
+  let employeeDepartmentFilter = "All";
   let serviceCategoryFilter = "All";
   let cache = {};
   let loadSeq = 0;
@@ -591,18 +592,51 @@
   }
 
   function renderEmployees() {
+    const departments = Array.from(
+      new Set(
+        (cache.employees || [])
+          .map((e) => String(e.department || "").trim())
+          .filter(Boolean)
+      )
+    ).sort((a, b) => a.localeCompare(b));
+
+    if (employeeDepartmentFilter !== "All" && !departments.includes(employeeDepartmentFilter)) {
+      employeeDepartmentFilter = "All";
+    }
+
     const q = employeeSearchQuery.trim().toLowerCase();
     const filteredEmployees = (cache.employees || []).filter((e) => {
+      const matchesDept =
+        employeeDepartmentFilter === "All" ||
+        String(e.department || "").trim() === employeeDepartmentFilter;
+      if (!matchesDept) return false;
       if (!q) return true;
+      const socialValues =
+        e.social_links && typeof e.social_links === "object"
+          ? Object.values(e.social_links)
+          : [];
       const hay = [
         e.emp_id,
         e.full_name,
+        e.username,
         e.designation,
         e.department,
         e.email,
         e.phone,
-        e.emergency_contact
+        e.emergency_contact,
+        e.aadhaar,
+        e.pan,
+        e.blood_group,
+        e.salary,
+        e.address,
+        e.joining_date,
+        e.is_active ? "active" : "inactive",
+        `${e.completed_tasks} done`,
+        `${e.active_tasks} active`,
+        `${(Number(e.total_minutes || 0) / 60).toFixed(1)} hrs`,
+        ...socialValues
       ]
+        .filter((v) => v !== undefined && v !== null && v !== "")
         .join(" ")
         .toLowerCase();
       return hay.includes(q);
@@ -613,7 +647,16 @@
         <div class="card-header">
           <div style="display:flex;align-items:center;gap:0.75rem;flex-wrap:wrap;">
             <h3>Employees (${filteredEmployees.length})</h3>
-            <input type="search" id="employee-search" value="${TKM.esc(employeeSearchQuery)}" placeholder="Search employee, EMPID, role, email..." style="padding:0.42rem 0.7rem;border:1px solid var(--color-border);border-radius:var(--radius-sm);font-size:0.84rem;min-width:220px;">
+            <input type="search" id="employee-search" value="${TKM.esc(employeeSearchQuery)}" placeholder="Search all employee data (ID, name, role, dept, Aadhaar, PAN, contact...)" style="padding:0.42rem 0.7rem;border:1px solid var(--color-border);border-radius:var(--radius-sm);font-size:0.84rem;min-width:260px;">
+            <select id="employee-dept-filter" class="slicer-select" aria-label="Filter employees by department">
+              <option value="All" ${employeeDepartmentFilter === "All" ? "selected" : ""}>All Departments</option>
+              ${departments
+                .map(
+                  (dept) =>
+                    `<option value="${TKM.esc(dept)}" ${employeeDepartmentFilter === dept ? "selected" : ""}>${TKM.esc(dept)}</option>`
+                )
+                .join("")}
+            </select>
           </div>
           <button class="btn btn-primary btn-sm" id="add-emp-btn">+ Add Employee</button>
         </div>
@@ -625,7 +668,11 @@
             <tbody>
               ${
                 filteredEmployees.length === 0
-                  ? `<tr><td colspan="8">${q ? `No employees found matching "${TKM.esc(employeeSearchQuery)}".` : 'No employees added yet. Click "+ Add Employee" to create one.'}</td></tr>`
+                  ? `<tr><td colspan="8">${
+                      q || employeeDepartmentFilter !== "All"
+                        ? `No employees found${employeeDepartmentFilter !== "All" ? ` in "${TKM.esc(employeeDepartmentFilter)}"` : ""}${q ? ` matching "${TKM.esc(employeeSearchQuery)}"` : ""}.`
+                        : 'No employees added yet. Click "+ Add Employee" to create one.'
+                    }</td></tr>`
                   : filteredEmployees
                       .map(
                         (e) => `
@@ -675,6 +722,11 @@
         nextEl.focus();
         nextEl.setSelectionRange(pos, pos);
       }
+    });
+
+    document.getElementById("employee-dept-filter").addEventListener("change", (e) => {
+      employeeDepartmentFilter = e.target.value;
+      renderEmployees();
     });
 
     TKM.els.contentArea.querySelectorAll("[data-reset-emp-pw]").forEach((btn) =>
@@ -991,6 +1043,17 @@
   }
 
   function renderProjects() {
+    const allLogs = (cache.projects || [])
+      .flatMap((p) =>
+        (p.completion_logs || []).map((l) => ({
+          ...l,
+          project_id: p.id,
+          project_name: p.project_name,
+          company_name: p.company_name
+        }))
+      )
+      .sort((a, b) => String(b.completion_date || "").localeCompare(String(a.completion_date || "")) || b.id - a.id);
+
     TKM.els.contentArea.innerHTML = `
       <div class="card">
         <div class="card-header">
@@ -1027,11 +1090,64 @@
           </table>
         </div>
       </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h3>All Completion Logs (${allLogs.length})</h3>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>Project</th><th>Work Completed</th><th>Logged By</th><th>Status</th><th>Date</th><th>Link</th><th>Actions</th></tr></thead>
+            <tbody>
+              ${
+                allLogs.length === 0
+                  ? `<tr><td colspan="7">No completion logs recorded yet. Click "Logs (0)" on any project above to add one.</td></tr>`
+                  : allLogs
+                      .map(
+                        (l) => `
+                  <tr>
+                    <td><strong>${TKM.esc(l.project_name)}</strong><div style="font-size:0.76rem;color:var(--color-text-muted);">${TKM.esc(l.company_name)}</div></td>
+                    <td><strong>${TKM.esc(l.work_completed)}</strong><div style="font-size:0.78rem;color:var(--color-text-muted);">${TKM.esc(l.work_description)}</div></td>
+                    <td>${TKM.esc(l.employee_name || "Admin")}</td>
+                    <td>${TKM.statusBadge(l.status)}</td>
+                    <td>${TKM.esc(l.completion_date)}</td>
+                    <td>${l.project_link ? `<a href="${TKM.esc(l.project_link)}" target="_blank" style="color:var(--color-accent);">Open &nearr;</a>` : "—"}</td>
+                    <td style="display:flex;gap:0.35rem;flex-wrap:wrap;">
+                      <button class="btn btn-outline btn-sm" data-inline-edit-log="${l.id}">Edit</button>
+                      <button class="btn btn-danger btn-sm" data-inline-del-log="${l.id}">Delete</button>
+                    </td>
+                  </tr>`
+                      )
+                      .join("")
+              }
+            </tbody>
+          </table>
+        </div>
+      </div>
     `;
 
     // View / Create / Edit / Delete Completion Logs Modal
     TKM.els.contentArea.querySelectorAll("[data-proj-logs]").forEach((btn) =>
       btn.addEventListener("click", () => openProjectLogsModal(Number(btn.dataset.projLogs)))
+    );
+
+    TKM.els.contentArea.querySelectorAll("[data-inline-edit-log]").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        const logId = Number(btn.dataset.inlineEditLog);
+        const log = allLogs.find((x) => x.id === logId);
+        if (log) openEditLogModal(log, () => TKM.closeModal());
+      })
+    );
+
+    TKM.els.contentArea.querySelectorAll("[data-inline-del-log]").forEach((btn) =>
+      btn.addEventListener("click", () =>
+        TKM.safeRun(async () => {
+          if (!confirm("Delete this completion log?")) return;
+          await TKM.request(`/api/admin/completion-logs/${btn.dataset.inlineDelLog}`, { method: "DELETE" });
+          TKM.toast("Completion log deleted.");
+          await loadAll();
+        })
+      )
     );
 
     TKM.els.contentArea.querySelectorAll("[data-edit-proj]").forEach((btn) =>
@@ -1154,6 +1270,43 @@
     });
   }
 
+  function openEditLogModal(log, onSaved) {
+    TKM.openModal(
+      "Edit Completion Log",
+      `
+      <form id="edit-log-form" class="form-grid">
+        <div class="form-group"><label>Work Completed</label><input id="el-work" value="${TKM.esc(log.work_completed)}" required></div>
+        <div class="form-group"><label>Status</label>
+          <select id="el-status">${["In Progress", "Under Review", "Client Review", "Completed", "On Hold", "Assigned", "Not Started"].map((s) => `<option ${s === log.status ? "selected" : ""}>${s}</option>`).join("")}</select>
+        </div>
+        <div class="form-group"><label>Project Link</label><input type="text" id="el-link" value="${TKM.esc(log.project_link || "")}" placeholder="https://..."></div>
+        <div class="form-group"><label>Date</label><input type="date" id="el-date" value="${TKM.esc(log.completion_date)}"></div>
+        <div class="form-group full"><label>Description</label><textarea id="el-desc" rows="2" required>${TKM.esc(log.work_description)}</textarea></div>
+        <div class="form-group full"><label>Additional Notes</label><input id="el-notes" value="${TKM.esc(log.additional_notes || "")}"></div>
+        <div class="form-group full"><button type="submit" class="btn btn-primary btn-full">Save Log Changes</button></div>
+      </form>`
+    );
+    document.getElementById("edit-log-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      TKM.safeRun(async () => {
+        await TKM.request(`/api/admin/completion-logs/${log.id}`, {
+          method: "PUT",
+          body: JSON.stringify({
+            workCompleted: document.getElementById("el-work").value,
+            status: document.getElementById("el-status").value,
+            projectLink: document.getElementById("el-link").value,
+            completionDate: document.getElementById("el-date").value,
+            workDescription: document.getElementById("el-desc").value,
+            additionalNotes: document.getElementById("el-notes").value
+          })
+        });
+        TKM.toast("Log updated.");
+        await loadAll();
+        if (onSaved) onSaved();
+      });
+    });
+  }
+
   function openProjectLogsModal(projectId) {
     const p = cache.projects.find((item) => item.id === projectId);
     if (!p) return;
@@ -1167,7 +1320,7 @@
         <div class="form-group"><label>Status</label>
           <select id="al-status">${["In Progress", "Under Review", "Client Review", "Completed", "On Hold", "Assigned", "Not Started"].map((s) => `<option>${s}</option>`).join("")}</select>
         </div>
-        <div class="form-group"><label>Project Link</label><input type="url" id="al-link" value="${TKM.esc(p.live_link || "")}"></div>
+        <div class="form-group"><label>Project Link</label><input type="text" id="al-link" value="${TKM.esc(p.live_link || "")}" placeholder="https://..."></div>
         <div class="form-group"><label>Date</label><input type="date" id="al-date" value="${today}"></div>
         <div class="form-group full"><label>Work Description</label><input id="al-desc" required></div>
         <div class="form-group full"><button type="submit" class="btn btn-primary btn-sm">+ Add Completion Log</button></div>
@@ -1198,30 +1351,34 @@
       </div>`
     );
 
-    document.getElementById("admin-add-log-form").addEventListener("submit", async (e) => {
+    document.getElementById("admin-add-log-form").addEventListener("submit", (e) => {
       e.preventDefault();
-      await TKM.request(`/api/admin/projects/${projectId}/logs`, {
-        method: "POST",
-        body: JSON.stringify({
-          workCompleted: document.getElementById("al-work").value,
-          status: document.getElementById("al-status").value,
-          projectLink: document.getElementById("al-link").value,
-          completionDate: document.getElementById("al-date").value,
-          workDescription: document.getElementById("al-desc").value
-        })
+      TKM.safeRun(async () => {
+        await TKM.request(`/api/admin/projects/${projectId}/logs`, {
+          method: "POST",
+          body: JSON.stringify({
+            workCompleted: document.getElementById("al-work").value,
+            status: document.getElementById("al-status").value,
+            projectLink: document.getElementById("al-link").value,
+            completionDate: document.getElementById("al-date").value,
+            workDescription: document.getElementById("al-desc").value
+          })
+        });
+        TKM.toast("Completion log added.");
+        await loadAll();
+        openProjectLogsModal(projectId);
       });
-      TKM.toast("Completion log added.");
-      await loadAll();
-      openProjectLogsModal(projectId);
     });
 
     document.querySelectorAll("[data-del-log]").forEach((b) =>
-      b.addEventListener("click", async () => {
-        await TKM.request(`/api/admin/completion-logs/${b.dataset.delLog}`, { method: "DELETE" });
-        TKM.toast("Completion log deleted.");
-        await loadAll();
-        openProjectLogsModal(projectId);
-      })
+      b.addEventListener("click", () =>
+        TKM.safeRun(async () => {
+          await TKM.request(`/api/admin/completion-logs/${b.dataset.delLog}`, { method: "DELETE" });
+          TKM.toast("Completion log deleted.");
+          await loadAll();
+          openProjectLogsModal(projectId);
+        })
+      )
     );
 
     document.querySelectorAll("[data-edit-log]").forEach((b) =>
@@ -1229,38 +1386,7 @@
         const logId = Number(b.dataset.editLog);
         const log = p.completion_logs.find((x) => x.id === logId);
         if (!log) return;
-        TKM.openModal(
-          "Edit Completion Log",
-          `
-          <form id="edit-log-form" class="form-grid">
-            <div class="form-group"><label>Work Completed</label><input id="el-work" value="${TKM.esc(log.work_completed)}" required></div>
-            <div class="form-group"><label>Status</label>
-              <select id="el-status">${["In Progress", "Under Review", "Client Review", "Completed", "On Hold", "Assigned", "Not Started"].map((s) => `<option ${s === log.status ? "selected" : ""}>${s}</option>`).join("")}</select>
-            </div>
-            <div class="form-group"><label>Project Link</label><input type="url" id="el-link" value="${TKM.esc(log.project_link || "")}"></div>
-            <div class="form-group"><label>Date</label><input type="date" id="el-date" value="${TKM.esc(log.completion_date)}"></div>
-            <div class="form-group full"><label>Description</label><textarea id="el-desc" rows="2" required>${TKM.esc(log.work_description)}</textarea></div>
-            <div class="form-group full"><label>Additional Notes</label><input id="el-notes" value="${TKM.esc(log.additional_notes || "")}"></div>
-            <div class="form-group full"><button type="submit" class="btn btn-primary btn-full">Save Log Changes</button></div>
-          </form>`
-        );
-        document.getElementById("edit-log-form").addEventListener("submit", async (e) => {
-          e.preventDefault();
-          await TKM.request(`/api/admin/completion-logs/${logId}`, {
-            method: "PUT",
-            body: JSON.stringify({
-              workCompleted: document.getElementById("el-work").value,
-              status: document.getElementById("el-status").value,
-              projectLink: document.getElementById("el-link").value,
-              completionDate: document.getElementById("el-date").value,
-              workDescription: document.getElementById("el-desc").value,
-              additionalNotes: document.getElementById("el-notes").value
-            })
-          });
-          TKM.toast("Log updated.");
-          await loadAll();
-          openProjectLogsModal(projectId);
-        });
+        openEditLogModal(log, () => openProjectLogsModal(projectId));
       })
     );
   }

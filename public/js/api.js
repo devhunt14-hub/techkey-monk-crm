@@ -234,7 +234,7 @@
           : notifications
               .map(
                 (n) => `
-              <div class="notif-item ${n.is_read ? "" : "is-unread"}">
+              <div class="notif-item ${Number(n.is_read) ? "" : "is-unread"}">
                 <strong>${esc(n.title)}</strong>
                 <span>${esc(n.message)}</span>
                 <time>${esc(n.created_at)}</time>
@@ -507,9 +507,18 @@
       if (fontDd) fontDd.hidden = true;
       dd.hidden = !dd.hidden;
     });
-    document.getElementById("mark-all-read-btn").addEventListener("click", async () => {
-      await request("/api/notifications/read-all", { method: "POST" });
-      loadNotifications();
+    document.getElementById("mark-all-read-btn").addEventListener("click", (e) => {
+      e.stopPropagation();
+      safeRun(async () => {
+        await request("/api/notifications/read-all", { method: "POST" });
+        const badge = document.getElementById("notif-badge");
+        if (badge) badge.hidden = true;
+        document.querySelectorAll("#notif-list .notif-item.is-unread").forEach((el) => {
+          el.classList.remove("is-unread");
+        });
+        await loadNotifications();
+        toast("All notifications marked as read.");
+      });
     });
 
     const fontBtn = document.getElementById("font-settings-btn");

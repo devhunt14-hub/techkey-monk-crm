@@ -457,7 +457,7 @@
           </div>
           <div class="form-group">
             <label>Project Link / Preview Link</label>
-            <input type="url" id="cl-link" placeholder="https://staging.techkeymonk.com/...">
+            <input type="text" id="cl-link" placeholder="https://staging.techkeymonk.com/...">
           </div>
           <div class="form-group">
             <label>Overall Completion %</label>
