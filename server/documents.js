@@ -19,6 +19,8 @@ const {
 } = require("docx");
 
 const QUOTATION_BG_PATH = path.join(__dirname, "assets", "quotation-bg.png");
+const POPPINS_REGULAR_PATH = path.join(__dirname, "assets", "fonts", "Poppins-Regular.ttf");
+const POPPINS_BOLD_PATH = path.join(__dirname, "assets", "fonts", "Poppins-Bold.ttf");
 
 const COMPANY = {
   name: "Techkey Monk",
@@ -140,6 +142,14 @@ function buildPdfBuffer(docType, record, client) {
     const billTo = resolveBillTo(record, client);
     const useQuotationBg = (isQuotation || isProforma) && fs.existsSync(QUOTATION_BG_PATH);
 
+    const hasPoppins = fs.existsSync(POPPINS_REGULAR_PATH) && fs.existsSync(POPPINS_BOLD_PATH);
+    if (hasPoppins) {
+      doc.registerFont("Poppins", POPPINS_REGULAR_PATH);
+      doc.registerFont("Poppins-Bold", POPPINS_BOLD_PATH);
+    }
+    const fontRegular = hasPoppins ? "Poppins" : "Helvetica";
+    const fontBold = hasPoppins ? "Poppins-Bold" : "Helvetica-Bold";
+
     const drawQuotationBg = () => {
       if (useQuotationBg) {
         doc.image(QUOTATION_BG_PATH, 0, 0, { width: doc.page.width, height: doc.page.height });
@@ -151,20 +161,20 @@ function buildPdfBuffer(docType, record, client) {
       drawQuotationBg();
       doc.on("pageAdded", drawQuotationBg);
 
-      // Place QUOTATION / PRO FORMA INVOICE title and Issued Date / Valid Date / HSN Code cleanly below letterhead logo & divider
-      doc.fillColor("#F33A3A").fontSize(16).font("Helvetica-Bold").text(docType.toUpperCase(), 48, 158, {
+      // Place QUOTATION / PRO FORMA INVOICE title and Issued Date / Valid Date cleanly below letterhead logo & divider
+      doc.fillColor("#F33A3A").fontSize(16).font(fontBold).text(docType.toUpperCase(), 48, 158, {
         align: "center",
         width: 499
       });
       doc
         .fillColor("#121620")
         .fontSize(9)
-        .font("Helvetica-Bold")
-        .text(`#${docNumber}${record.hsn_code ? `   |   HSN Code: ${record.hsn_code}` : ""}`, 48, 178, { align: "center", width: 499 });
+        .font(fontBold)
+        .text(`#${docNumber}`, 48, 178, { align: "center", width: 499 });
       doc
         .fillColor("#555B68")
         .fontSize(8.5)
-        .font("Helvetica")
+        .font(fontRegular)
         .text(`Issued Date: ${docDate}   |   ${secondaryDateLabel}: ${secondaryDate}   |   Status: ${record.status}`, 48, 192, {
           align: "center",
           width: 499
@@ -174,13 +184,13 @@ function buildPdfBuffer(docType, record, client) {
       // Top Header Banner (Invoices / fallback)
       const headerH = isQuotation ? 112 : 96;
       doc.rect(0, 0, doc.page.width, headerH).fill("#121620");
-      doc.fillColor("#FFFFFF").fontSize(20).font("Helvetica-Bold").text(fromInfo.name || COMPANY.name, 48, 26);
-      doc.fillColor("#EAEECB").fontSize(9.5).font("Helvetica").text(COMPANY.tagline, 48, 52);
-      doc.fillColor("#F33A3A").fontSize(14).font("Helvetica-Bold").text(docType.toUpperCase(), 330, 22, {
+      doc.fillColor("#FFFFFF").fontSize(20).font(fontBold).text(fromInfo.name || COMPANY.name, 48, 26);
+      doc.fillColor("#EAEECB").fontSize(9.5).font(fontRegular).text(COMPANY.tagline, 48, 52);
+      doc.fillColor("#F33A3A").fontSize(14).font(fontBold).text(docType.toUpperCase(), 330, 22, {
         align: "right",
         width: 215
       });
-      doc.fillColor("#FFFFFF").fontSize(10).font("Helvetica").text(`#${docNumber}`, 330, 42, {
+      doc.fillColor("#FFFFFF").fontSize(10).font(fontRegular).text(`#${docNumber}`, 330, 42, {
         align: "right",
         width: 215
       });
@@ -188,7 +198,7 @@ function buildPdfBuffer(docType, record, client) {
         doc
           .fillColor("#E5E7EB")
           .fontSize(8.5)
-          .font("Helvetica")
+          .font(fontRegular)
           .text(`Issued Date: ${docDate}`, 330, 60, { align: "right", width: 215 })
           .text(`${secondaryDateLabel}: ${secondaryDate}`, 330, 74, { align: "right", width: 215 });
       }
@@ -203,8 +213,8 @@ function buildPdfBuffer(docType, record, client) {
     if (fromInfo.email) fromLines.push(`E-mail: ${fromInfo.email}`);
     if (fromInfo.gst) fromLines.push(`GST: ${fromInfo.gst}`);
 
-    doc.fillColor("#121620").fontSize(10).font("Helvetica-Bold").text("FROM ADDRESS", 48, startY);
-    doc.fillColor("#555B68").fontSize(9).font("Helvetica");
+    doc.fillColor("#121620").fontSize(10).font(fontBold).text("FROM ADDRESS", 48, startY);
+    doc.fillColor("#555B68").fontSize(9).font(fontRegular);
     let fromY = startY + 15;
     if (fromLines.length === 0) {
       doc.text("—", 48, fromY, { width: 230 });
@@ -223,10 +233,11 @@ function buildPdfBuffer(docType, record, client) {
     if (billTo.address) billLines.push(billTo.address);
     if (billTo.phone) billLines.push(`Phone: ${billTo.phone}`);
     if (billTo.email) billLines.push(`Email: ${billTo.email}`);
+    if (record.hsn_code) billLines.push(`HSN Code: ${record.hsn_code}`);
     if (billTo.gst) billLines.push(`GST: ${billTo.gst}`);
 
-    doc.fillColor("#121620").fontSize(10).font("Helvetica-Bold").text("BILL TO", 320, startY);
-    doc.fillColor("#555B68").fontSize(9).font("Helvetica");
+    doc.fillColor("#121620").fontSize(10).font(fontBold).text("BILL TO", 320, startY);
+    doc.fillColor("#555B68").fontSize(9).font(fontRegular);
     let billY = startY + 15;
     if (billLines.length === 0) {
       doc.text("—", 320, billY, { width: 225 });
@@ -242,21 +253,21 @@ function buildPdfBuffer(docType, record, client) {
     let y = Math.max(fromY, billY, startY + 68) + 10;
     if (!useQuotationBg) {
       doc.rect(48, y, 499, 34).fill("#F2F4F7");
-      doc.fillColor("#121620").fontSize(9).font("Helvetica-Bold");
+      doc.fillColor("#121620").fontSize(9).font(fontBold);
       doc.text(`Issued Date: ${docDate}`, 60, y + 11);
       doc.text(`${secondaryDateLabel}: ${secondaryDate}`, 220, y + 11);
       doc.text(`Status: ${record.status}`, 400, y + 11);
       y += 50;
     }
     doc.rect(48, y, 499, 24).fill("#121620");
-    doc.fillColor("#FFFFFF").fontSize(8.5).font("Helvetica-Bold");
+    doc.fillColor("#FFFFFF").fontSize(8.5).font(fontBold);
     doc.text("SERVICE / PRODUCT", 56, y + 7, { width: 210 });
     doc.text("QTY", 275, y + 7, { width: 45, align: "right" });
     doc.text("UNIT PRICE", 330, y + 7, { width: 95, align: "right" });
     doc.text("AMOUNT", 435, y + 7, { width: 100, align: "right" });
 
     y += 28;
-    doc.font("Helvetica").fontSize(9);
+    doc.font(fontRegular).fontSize(9);
 
     items.forEach((item, idx) => {
       const qty = Number(item.qty || 1);
@@ -265,13 +276,13 @@ function buildPdfBuffer(docType, record, client) {
       if (idx % 2 === 1) {
         doc.rect(48, y - 4, 499, 32).fill("#F8F9FB");
       }
-      doc.fillColor("#121620").font("Helvetica-Bold").text(item.name || "Service", 56, y, { width: 210 });
+      doc.fillColor("#121620").font(fontBold).text(item.name || "Service", 56, y, { width: 210 });
       doc
         .fillColor("#555B68")
-        .font("Helvetica")
+        .font(fontRegular)
         .fontSize(8)
         .text(item.description || "", 56, y + 12, { width: 210 });
-      doc.fillColor("#121620").fontSize(9);
+      doc.fillColor("#121620").font(fontRegular).fontSize(9);
       doc.text(String(qty), 275, y + 4, { width: 45, align: "right" });
       doc.text(formatCurrency(price), 330, y + 4, { width: 95, align: "right" });
       doc.text(formatCurrency(lineTotal), 435, y + 4, { width: 100, align: "right" });
@@ -284,7 +295,7 @@ function buildPdfBuffer(docType, record, client) {
     y += 10;
 
     const addTotalRow = (label, value, bold = false, color = "#121620") => {
-      doc.fillColor(color).font(bold ? "Helvetica-Bold" : "Helvetica").fontSize(bold ? 10.5 : 9.5);
+      doc.fillColor(color).font(bold ? fontBold : fontRegular).fontSize(bold ? 10.5 : 9.5);
       doc.text(label, 330, y, { width: 100, align: "left" });
       doc.text(value, 430, y, { width: 112, align: "right" });
       y += 18;
@@ -307,9 +318,9 @@ function buildPdfBuffer(docType, record, client) {
     const termsList = resolveTermsList(record);
     if (termsList.length > 0) {
       y += 16;
-      doc.fillColor("#121620").font("Helvetica-Bold").fontSize(9.5).text("Terms & Conditions", 48, y);
+      doc.fillColor("#121620").font(fontBold).fontSize(9.5).text("Terms & Conditions", 48, y);
       y += 14;
-      doc.fillColor("#555B68").font("Helvetica").fontSize(8.5);
+      doc.fillColor("#555B68").font(fontRegular).fontSize(8.5);
       termsList.forEach((point, idx) => {
         doc.text(`${idx + 1}. ${point}`, 48, y, { width: 499 });
         y = doc.y + 3;
@@ -337,7 +348,7 @@ async function buildDocxBuffer(docType, record, client) {
       children: [
         new Paragraph({
           alignment: align,
-          children: [new TextRun({ text: String(text), bold, font: "Calibri", size: 20 })]
+          children: [new TextRun({ text: String(text), bold, font: "Poppins", size: 20 })]
         })
       ]
     });
@@ -368,7 +379,7 @@ async function buildDocxBuffer(docType, record, client) {
   ];
 
   const fromParts = [fromInfo.name, fromInfo.address, fromInfo.phone && `Phone: ${fromInfo.phone}`, fromInfo.email && `E-mail: ${fromInfo.email}`, fromInfo.gst && `GST: ${fromInfo.gst}`].filter(Boolean);
-  const billParts = [billTo.clientName, billTo.companyName, billTo.address, billTo.phone && `Phone: ${billTo.phone}`, billTo.email && `Email: ${billTo.email}`, billTo.gst && `GST: ${billTo.gst}`].filter(Boolean);
+  const billParts = [billTo.clientName, billTo.companyName, billTo.address, billTo.phone && `Phone: ${billTo.phone}`, billTo.email && `Email: ${billTo.email}`, record.hsn_code && `HSN Code: ${record.hsn_code}`, billTo.gst && `GST: ${billTo.gst}`].filter(Boolean);
   const isQuotation = docType.toLowerCase() === "quotation";
   const isProforma = docType.toLowerCase() === "pro forma invoice" || record.invoice_type === "PROFORMA";
   const useQuotationBg = (isQuotation || isProforma) && fs.existsSync(QUOTATION_BG_PATH);
@@ -412,22 +423,22 @@ async function buildDocxBuffer(docType, record, client) {
     children: [
           new Paragraph({
             children: [
-              new TextRun({ text: `${fromInfo.name || COMPANY.name} — ${docType.toUpperCase()}`, bold: true, size: 32, color: "121620" })
+              new TextRun({ text: `${fromInfo.name || COMPANY.name} — ${docType.toUpperCase()}`, bold: true, font: "Poppins", size: 32, color: "121620" })
             ]
           }),
           new Paragraph({
             children: [
-              new TextRun({ text: `Document #: ${docNumber}   |   Issued Date: ${docDate}   |   ${secondaryLabel}: ${secondaryDate}   |   Status: ${record.status}${record.hsn_code ? `   |   HSN Code: ${record.hsn_code}` : ""}`, size: 20, color: "555B68" })
+              new TextRun({ text: `Document #: ${docNumber}   |   Issued Date: ${docDate}   |   ${secondaryLabel}: ${secondaryDate}   |   Status: ${record.status}`, font: "Poppins", size: 20, color: "555B68" })
             ]
           }),
           new Paragraph({ text: "" }),
           new Paragraph({
-            children: [new TextRun({ text: "From Address: ", bold: true }), new TextRun(fromParts.join(" | ") || "—")]
+            children: [new TextRun({ text: "From Address: ", bold: true, font: "Poppins" }), new TextRun({ text: fromParts.join(" | ") || "—", font: "Poppins" })]
           }),
           new Paragraph({
             children: [
-              new TextRun({ text: "Bill To: ", bold: true }),
-              new TextRun(billParts.join(" | ") || "—")
+              new TextRun({ text: "Bill To: ", bold: true, font: "Poppins" }),
+              new TextRun({ text: billParts.join(" | ") || "—", font: "Poppins" })
             ]
           }),
           new Paragraph({ text: "" }),
@@ -444,37 +455,37 @@ async function buildDocxBuffer(docType, record, client) {
           new Paragraph({ text: "" }),
           new Paragraph({
             alignment: AlignmentType.RIGHT,
-            children: [new TextRun({ text: `Subtotal: ${formatCurrency(record.subtotal)}`, size: 20 })]
+            children: [new TextRun({ text: `Subtotal: ${formatCurrency(record.subtotal)}`, font: "Poppins", size: 20 })]
           }),
           ...taxRows.map(
             (tr) =>
               new Paragraph({
                 alignment: AlignmentType.RIGHT,
-                children: [new TextRun({ text: `${tr.label}: ${formatCurrency(tr.amount)}`, size: 20 })]
+                children: [new TextRun({ text: `${tr.label}: ${formatCurrency(tr.amount)}`, font: "Poppins", size: 20 })]
               })
           ),
           new Paragraph({
             alignment: AlignmentType.RIGHT,
-            children: [new TextRun({ text: `Discount: ${formatCurrency(record.discount)}`, size: 20 })]
+            children: [new TextRun({ text: `Discount: ${formatCurrency(record.discount)}`, font: "Poppins", size: 20 })]
           }),
           new Paragraph({
             alignment: AlignmentType.RIGHT,
-            children: [new TextRun({ text: `Total Price: ${formatCurrency(record.grand_total)}`, bold: true, size: 24, color: "F33A3A" })]
+            children: [new TextRun({ text: `Total Price: ${formatCurrency(record.grand_total)}`, bold: true, font: "Poppins", size: 24, color: "F33A3A" })]
           }),
           new Paragraph({ text: "" }),
           new Paragraph({
-            children: [new TextRun({ text: "Terms & Conditions:", bold: true })]
+            children: [new TextRun({ text: "Terms & Conditions:", bold: true, font: "Poppins" })]
           }),
           ...(termsList.length > 0
             ? termsList.map(
                 (point, idx) =>
                   new Paragraph({
-                    children: [new TextRun({ text: `${idx + 1}. ${point}`, size: 20 })]
+                    children: [new TextRun({ text: `${idx + 1}. ${point}`, font: "Poppins", size: 20 })]
                   })
               )
             : [
                 new Paragraph({
-                  children: [new TextRun({ text: "1. Standard Techkey Monk terms apply.", size: 20 })]
+                  children: [new TextRun({ text: "1. Standard Techkey Monk terms apply.", font: "Poppins", size: 20 })]
                 })
               ])
         ]
