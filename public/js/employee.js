@@ -5,7 +5,6 @@
     { id: "overview", label: "Dashboard & Timer" },
     { id: "tasks", label: "My Tasks" },
     { id: "logs", label: "Project Completion Logs" },
-    { id: "attendance", label: "Attendance & Salary" },
     { id: "profile", label: "My Profile" }
   ];
 
@@ -145,7 +144,6 @@
     if (activeTab === "overview") renderOverview();
     else if (activeTab === "tasks") renderTasks();
     else if (activeTab === "logs") renderCompletionLogs();
-    else if (activeTab === "attendance") renderAttendance();
     else renderProfile();
   }
 
@@ -221,8 +219,6 @@
         <button type="button" class="kpi-card is-clickable" data-nav-tab="tasks"><span>Accepted / Active</span><strong>${accepted}</strong></button>
         <button type="button" class="kpi-card is-accent is-clickable" data-nav-tab="tasks"><span>Pending Tasks</span><strong>${pending}</strong></button>
         <button type="button" class="kpi-card is-clickable" data-nav-tab="tasks"><span>Completed Tasks</span><strong>${completed}</strong></button>
-        <button type="button" class="kpi-card is-clickable" data-nav-tab="attendance"><span>Monthly Hours</span><strong>${(monthlySummary.totalMinutes / 60).toFixed(1)}h</strong></button>
-        <button type="button" class="kpi-card is-clickable" data-nav-tab="attendance"><span>Monthly Salary</span><strong>${TKM.formatINR(profile.salary)}</strong></button>
       </div>
 
       <div class="card">
@@ -598,97 +594,6 @@
           cache.recentLogs = [res.log, ...(cache.recentLogs || [])].slice(0, 15);
         }
         TKM.toast("Completion log published & synced to Client Portal!");
-        await loadData();
-      } catch (err) {
-        TKM.toast(err.message);
-      }
-    });
-  }
-
-  function renderAttendance() {
-    const { attendanceHistory, monthlySummary, profile } = cache;
-    TKM.els.contentArea.innerHTML = `
-      <div class="kpi-grid">
-        <div class="kpi-card"><span>Current Month</span><strong>${TKM.esc(monthlySummary.month)}</strong></div>
-        <div class="kpi-card"><span>Days Present</span><strong>${monthlySummary.daysPresent}</strong></div>
-        <div class="kpi-card"><span>Total Hours</span><strong>${(monthlySummary.totalMinutes / 60).toFixed(1)} hrs</strong></div>
-        <div class="kpi-card is-accent"><span>Monthly Salary</span><strong>${TKM.formatINR(profile.salary)}</strong></div>
-      </div>
-      <div class="card">
-        <div class="card-header"><h3>Buffer Time &amp; Salary Deduction Rules</h3></div>
-        <div class="table-wrap task-table-scroll">
-          <table class="data-table task-table-single">
-            <thead><tr><th>Rule Name</th><th>Buffer Type</th><th>Buffer Time</th><th>Salary Deduction</th></tr></thead>
-            <tbody>
-              ${
-                (cache.bufferRules || []).length === 0
-                  ? `<tr><td colspan="4">No active buffer deduction rules.</td></tr>`
-                  : cache.bufferRules
-                      .map(
-                        (r) => `
-                  <tr>
-                    <td><strong>${TKM.esc(r.rule_name)}</strong></td>
-                    <td><span class="badge badge-gray">${TKM.esc(r.buffer_type)}</span></td>
-                    <td>${r.buffer_minutes} mins</td>
-                    <td><strong>${r.deduction_type === "PERCENT" ? `${r.deduction_amount}%` : TKM.formatINR(r.deduction_amount)}</strong></td>
-                  </tr>`
-                      )
-                      .join("")
-              }
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="card-header"><h3>Daily Attendance History</h3></div>
-        <div class="table-wrap task-table-scroll">
-          <table class="data-table task-table-single">
-            <thead><tr><th>Date</th><th>Punch In</th><th>Punch Out</th><th>Distance</th><th>Total Hours</th><th>Status</th></tr></thead>
-            <tbody>
-              ${
-                attendanceHistory.length === 0
-                  ? `<tr><td colspan="6">No attendance records yet.</td></tr>`
-                  : attendanceHistory
-                      .map(
-                        (a) => `
-                <tr>
-                  <td><strong>${TKM.esc(a.work_date)}</strong></td>
-                  <td>${new Date(a.punch_in_at).toLocaleTimeString()}</td>
-                  <td>${a.punch_out_at ? new Date(a.punch_out_at).toLocaleTimeString() : "—"}</td>
-                  <td>${a.distance_meters}m</td>
-                  <td>${(a.total_minutes / 60).toFixed(2)}h</td>
-                  <td>${TKM.statusBadge(a.status)}</td>
-                </tr>`
-                      )
-                      .join("")
-              }
-            </tbody>
-          </table>
-        </div>
-      </div>
-    `;
-
-    const fileInput = document.getElementById("ep-photo-file");
-    const urlInput = document.getElementById("ep-photo-url");
-    fileInput.addEventListener("change", () => {
-      const file = fileInput.files && fileInput.files[0];
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = () => {
-        urlInput.value = String(reader.result || "");
-      };
-      reader.readAsDataURL(file);
-    });
-
-    document.getElementById("photo-update-form").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      try {
-        await TKM.request("/api/employee/profile/photo", {
-          method: "PATCH",
-          body: JSON.stringify({ photoUrl: urlInput.value })
-        });
-        TKM.toast("Profile photo updated.");
         await loadData();
       } catch (err) {
         TKM.toast(err.message);

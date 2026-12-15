@@ -1313,7 +1313,7 @@
                     <td>${TKM.esc(l.employee_name || "Admin")}</td>
                     <td>${TKM.statusBadge(l.status)}</td>
                     <td>${TKM.esc(l.completion_date)}</td>
-                    <td>${l.project_link ? `<a href="${TKM.esc(l.project_link)}" target="_blank" style="color:var(--color-accent);">Open &nearr;</a>` : "—"}</td>
+                    <td>${l.project_link ? `<a href="${TKM.esc(/^https?:\/\//i.test(l.project_link) ? l.project_link : `https://${l.project_link}`)}" target="_blank" rel="noopener noreferrer" style="color:var(--color-accent);">Open &nearr;</a>` : "—"}</td>
                     <td>
                       <div class="table-actions-inline">
                         <button type="button" class="table-icon-btn" data-inline-edit-log="${l.id}" data-tooltip="Edit" title="Edit" aria-label="Edit">${TKM.icons.edit}</button>
@@ -1471,7 +1471,11 @@
                 ${TKM.statusBadge(l.status)}
               </div>
               <p style="font-size:0.82rem;margin:0.25rem 0;">${TKM.esc(l.work_description)}</p>
-              <div style="font-size:0.76rem;color:var(--color-text-muted);margin-bottom:0.45rem;">${TKM.esc(l.completion_date)} &bull; ${TKM.esc(l.project_link || "No link")}</div>
+              <div style="font-size:0.76rem;color:var(--color-text-muted);margin-bottom:0.45rem;">${TKM.esc(l.completion_date)} &bull; ${
+                l.project_link
+                  ? `<a href="${TKM.esc(/^https?:\/\//i.test(l.project_link) ? l.project_link : `https://${l.project_link}`)}" target="_blank" rel="noopener noreferrer" style="color:var(--color-accent);font-weight:600;">Preview Link &nearr;</a>`
+                  : "No link"
+              }</div>
               <div style="display:flex;gap:0.4rem;">
                 <button type="button" class="btn btn-outline btn-sm" data-edit-log="${l.id}">Edit</button>
                 <button type="button" class="btn btn-danger btn-sm" data-del-log="${l.id}">Delete</button>

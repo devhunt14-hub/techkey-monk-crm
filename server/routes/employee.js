@@ -407,8 +407,9 @@ router.post("/completion-logs", (req, res) => {
   }
 
   const effectiveDate = completionDate || new Date().toISOString().slice(0, 10);
-  const cleanLink = String(projectLink ?? "").trim();
-  const nextLink = cleanLink ? cleanLink : (project.live_link || "");
+  const rawLink = String(projectLink ?? "").trim();
+  const normalizedLink = rawLink && !/^https?:\/\//i.test(rawLink) ? `https://${rawLink}` : rawLink;
+  const nextLink = normalizedLink ? normalizedLink : (project.live_link || "");
   const parsedProgress = Number(progressPercent);
   const nextProgress =
     status === "Completed"

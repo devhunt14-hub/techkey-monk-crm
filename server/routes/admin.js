@@ -688,8 +688,9 @@ router.post("/projects/:id/logs", (req, res) => {
     return res.status(400).json({ error: "Work completed, description, and status are required." });
   }
 
-  const cleanLink = String(projectLink ?? "").trim();
-  const nextLink = cleanLink ? cleanLink : (project.live_link || "");
+  const rawLink = String(projectLink ?? "").trim();
+  const normalizedLink = rawLink && !/^https?:\/\//i.test(rawLink) ? `https://${rawLink}` : rawLink;
+  const nextLink = normalizedLink ? normalizedLink : (project.live_link || "");
   const nextProgress =
     status === "Completed" ? 100 : progressPercent !== undefined ? Math.max(0, Math.min(100, Number(progressPercent))) : project.progress_percent;
 
@@ -730,7 +731,8 @@ router.put("/completion-logs/:logId", (req, res) => {
     return res.status(400).json({ error: "Work completed and description are required." });
   }
 
-  const nextLink = String(projectLink ?? log.project_link ?? "").trim();
+  const rawLink = String(projectLink ?? log.project_link ?? "").trim();
+  const nextLink = rawLink && !/^https?:\/\//i.test(rawLink) ? `https://${rawLink}` : rawLink;
   const nextStatus = status || log.status;
   const nextDate = completionDate || log.completion_date;
   const nextNotes = String(additionalNotes ?? log.additional_notes ?? "").trim();

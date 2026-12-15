@@ -101,7 +101,7 @@
                           ${TKM.esc(log.completion_date)} &bull; By ${TKM.esc(log.employee_name || "Team")}
                           ${
                             log.project_link
-                              ? ` &bull; <a href="${TKM.esc(log.project_link)}" target="_blank" rel="noopener noreferrer" style="color:var(--color-accent);font-weight:600;">Preview Link &nearr;</a>`
+                              ? ` &bull; <a href="${TKM.esc(/^https?:\/\//i.test(log.project_link) ? log.project_link : `https://${log.project_link}`)}" target="_blank" rel="noopener noreferrer" style="color:var(--color-accent);font-weight:600;">Preview Link &nearr;</a>`
                               : ""
                           }
                         </div>
