@@ -221,12 +221,10 @@
       const list = document.getElementById("notif-list");
       if (!badge || !list) return;
 
-      if (unreadCount > 0) {
-        badge.hidden = false;
-        badge.textContent = unreadCount > 99 ? "99+" : String(unreadCount);
-      } else {
-        badge.hidden = true;
-      }
+      const count = Number(unreadCount || 0);
+      badge.hidden = false;
+      badge.textContent = count > 99 ? "99+" : String(count);
+      badge.classList.toggle("is-zero", count === 0);
 
       list.innerHTML =
         notifications.length === 0
@@ -553,7 +551,11 @@
       safeRun(async () => {
         await request("/api/notifications/read-all", { method: "POST" });
         const badge = document.getElementById("notif-badge");
-        if (badge) badge.hidden = true;
+        if (badge) {
+          badge.hidden = false;
+          badge.textContent = "0";
+          badge.classList.add("is-zero");
+        }
         document.querySelectorAll("#notif-list .notif-item.is-unread").forEach((el) => {
           el.classList.remove("is-unread");
         });

@@ -819,6 +819,10 @@ button {
   justify-content: center;
 }
 
+.notif-badge.is-zero {
+  background-color: var(--color-text-muted);
+}
+
 .notif-dropdown {
   position: absolute;
   right: 0;
