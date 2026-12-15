@@ -16,6 +16,29 @@ function isMobileRequest(req) {
   );
 }
 
+function getEmployeeAuthorizedProjectIds(employeeId) {
+  const empId = Number(employeeId);
+  const empClientIds = new Set(
+    db.all("clients", (c) => Number(c.assigned_employee_id) === empId).map((c) => Number(c.id))
+  );
+  const empTaskProjectIds = new Set(
+    db
+      .all("tasks", (t) => Number(t.assigned_to_employee_id) === empId && t.project_id)
+      .map((t) => Number(t.project_id))
+  );
+
+  return new Set(
+    db
+      .all("projects", (p) => {
+        if (p.assigned_employee_id !== null && p.assigned_employee_id !== undefined && p.assigned_employee_id !== "") {
+          return Number(p.assigned_employee_id) === empId;
+        }
+        return empTaskProjectIds.has(Number(p.id)) || (p.client_id && empClientIds.has(Number(p.client_id)));
+      })
+      .map((p) => Number(p.id))
+  );
+}
+
 function checkStaleActiveSession(employeeId) {
   const active = db
     .all("attendance", (a) => a.employee_id === employeeId && a.status === "Active")
@@ -265,8 +288,9 @@ router.get("/dashboard", (req, res) => {
       .sort((a, b) => b.id - a.id)[0] || null;
 
   const breakCheck = completeBreakIfElapsed(emp.id, bufferSettings);
+  const authorizedProjectIds = getEmployeeAuthorizedProjectIds(emp.id);
   const projectFeedback = db
-    .all("project_feedback", (fb) => projectMap.has(Number(fb.project_id)))
+    .all("project_feedback", (fb) => authorizedProjectIds.has(Number(fb.project_id)))
     .sort((a, b) => b.id - a.id)
     .slice(0, 20)
     .map((fb) => {
@@ -587,23 +611,7 @@ router.post("/completion-logs", (req, res) => {
 
 router.post("/feedback/mark-seen", (req, res) => {
   const empId = Number(req.user.employeeId);
-  const clientIds = new Set(
-    db.all("clients", (c) => Number(c.assigned_employee_id) === empId).map((c) => Number(c.id))
-  );
-  const taskProjIds = new Set(
-    db.all("tasks", (t) => Number(t.assigned_to_employee_id) === empId && t.project_id).map((t) => Number(t.project_id))
-  );
-  const empProjIds = new Set(
-    db
-      .all(
-        "projects",
-        (p) =>
-          Number(p.assigned_employee_id) === empId ||
-          taskProjIds.has(Number(p.id)) ||
-          (p.client_id && clientIds.has(Number(p.client_id)))
-      )
-      .map((p) => Number(p.id))
-  );
+  const empProjIds = getEmployeeAuthorizedProjectIds(empId);
 
   const nowIso = new Date().toISOString();
   let updatedCount = 0;
@@ -630,6 +638,11 @@ router.post("/feedback/mark-seen", (req, res) => {
 router.post("/feedback/:id/reply", (req, res) => {
   const fb = db.getById("project_feedback", Number(req.params.id));
   if (!fb) return res.status(404).json({ error: "Feedback not found." });
+
+  const authorizedProjectIds = getEmployeeAuthorizedProjectIds(req.user.employeeId);
+  if (!authorizedProjectIds.has(Number(fb.project_id))) {
+    return res.status(403).json({ error: "Access denied. This feedback belongs to another employee's project." });
+  }
 
   const { replyText } = req.body || {};
   const cleanReply = String(replyText || "").trim();
