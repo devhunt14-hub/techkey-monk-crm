@@ -234,13 +234,45 @@
           : notifications
               .map(
                 (n) => `
-              <div class="notif-item ${Number(n.is_read) ? "" : "is-unread"}">
-                <strong>${esc(n.title)}</strong>
-                <span>${esc(n.message)}</span>
-                <time>${esc(n.created_at)}</time>
+              <div class="notif-item ${Number(n.is_read) ? "" : "is-unread"}" data-notif-id="${n.id}" data-notif-read="${Number(n.is_read) ? "1" : "0"}">
+                <div class="notif-item-body">
+                  <strong>${esc(n.title)}</strong>
+                  <span>${esc(n.message)}</span>
+                  <time>${esc(n.created_at)}</time>
+                </div>
+                <button type="button" class="notif-del-btn" data-del-notif="${n.id}" title="Delete notification" aria-label="Delete notification">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                </button>
               </div>`
               )
               .join("");
+
+      list.querySelectorAll("[data-del-notif]").forEach((btn) => {
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          safeRun(async () => {
+            await request(`/api/notifications/${btn.dataset.delNotif}`, { method: "DELETE" });
+            await loadNotifications();
+          });
+        });
+      });
+
+      list.querySelectorAll("[data-notif-id]").forEach((item) => {
+        item.addEventListener("click", (e) => {
+          if (e.target.closest("[data-del-notif]")) return;
+          e.stopPropagation();
+          const id = item.dataset.notifId;
+          const isRead = item.dataset.notifRead === "1";
+          safeRun(async () => {
+            if (!isRead) {
+              await request(`/api/notifications/${id}/read`, { method: "POST" });
+            } else {
+              await request(`/api/notifications/${id}`, { method: "DELETE" });
+            }
+            await loadNotifications();
+          });
+        });
+      });
     } catch {
       // Ignore transient errors
     }

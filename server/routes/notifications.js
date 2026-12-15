@@ -36,4 +36,15 @@ router.post("/read-all", (req, res) => {
   res.json({ ok: true, updated: result.changes });
 });
 
+router.delete("/:id", (req, res) => {
+  const id = Number(req.params.id);
+  const userId = Number(req.user.id);
+  const row = db.getById("notifications", id);
+  if (!row || Number(row.recipient_user_id) !== userId) {
+    return res.status(404).json({ error: "Notification not found." });
+  }
+  db.removeById("notifications", id);
+  res.json({ ok: true });
+});
+
 module.exports = router;
