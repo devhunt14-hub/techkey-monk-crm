@@ -554,7 +554,7 @@ router.get("/invoices/:id/download/:format", async (req, res) => {
   }
 
   const client = invoice.client_id ? db.getById("clients", invoice.client_id) : null;
-  const label = invoice.invoice_type === "PROFORMA" ? "Pro Forma Invoice" : "Tax Invoice";
+  const label = invoice.invoice_type === "PROFORMA" ? "Pro Forma Invoice" : "Invoice";
 
   if (format === "pdf") {
     const buf = await buildPdfBuffer(label, invoice, client);

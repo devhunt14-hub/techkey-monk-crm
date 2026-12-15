@@ -137,10 +137,14 @@ function buildPdfBuffer(docType, record, client) {
     const secondaryDate = record.validity_date || record.due_date || "-";
     const isQuotation = docType.toLowerCase() === "quotation";
     const isProforma = docType.toLowerCase() === "pro forma invoice" || record.invoice_type === "PROFORMA";
+    const isFinalInvoice =
+      docType.toLowerCase() === "invoice" ||
+      docType.toLowerCase() === "tax invoice" ||
+      record.invoice_type === "FINAL";
 
     const fromInfo = resolveFromAddress(record);
     const billTo = resolveBillTo(record, client);
-    const useQuotationBg = (isQuotation || isProforma) && fs.existsSync(QUOTATION_BG_PATH);
+    const useQuotationBg = (isQuotation || isProforma || isFinalInvoice) && fs.existsSync(QUOTATION_BG_PATH);
 
     const hasPoppins = fs.existsSync(POPPINS_REGULAR_PATH) && fs.existsSync(POPPINS_BOLD_PATH);
     if (hasPoppins) {
@@ -171,11 +175,15 @@ function buildPdfBuffer(docType, record, client) {
         .fontSize(9)
         .font(fontBold)
         .text(`#${docNumber}`, 48, 178, { align: "center", width: 499 });
+      const metaParts = [`Issued Date: ${docDate}`, `${secondaryDateLabel}: ${secondaryDate}`];
+      if (!isProforma && !isFinalInvoice) {
+        metaParts.push(`Status: ${record.status}`);
+      }
       doc
         .fillColor("#555B68")
         .fontSize(8.5)
         .font(fontRegular)
-        .text(`Issued Date: ${docDate}   |   ${secondaryDateLabel}: ${secondaryDate}   |   Status: ${record.status}`, 48, 192, {
+        .text(metaParts.join("   |   "), 48, 192, {
           align: "center",
           width: 499
         });
@@ -256,7 +264,9 @@ function buildPdfBuffer(docType, record, client) {
       doc.fillColor("#121620").fontSize(9).font(fontBold);
       doc.text(`Issued Date: ${docDate}`, 60, y + 11);
       doc.text(`${secondaryDateLabel}: ${secondaryDate}`, 220, y + 11);
-      doc.text(`Status: ${record.status}`, 400, y + 11);
+      if (!isProforma && !isFinalInvoice) {
+        doc.text(`Status: ${record.status}`, 400, y + 11);
+      }
       y += 50;
     }
     doc.rect(48, y, 499, 24).fill("#121620");
@@ -382,7 +392,11 @@ async function buildDocxBuffer(docType, record, client) {
   const billParts = [billTo.clientName, billTo.companyName, billTo.address, billTo.phone && `Phone: ${billTo.phone}`, billTo.email && `Email: ${billTo.email}`, record.hsn_code && `HSN Code: ${record.hsn_code}`, billTo.gst && `GST: ${billTo.gst}`].filter(Boolean);
   const isQuotation = docType.toLowerCase() === "quotation";
   const isProforma = docType.toLowerCase() === "pro forma invoice" || record.invoice_type === "PROFORMA";
-  const useQuotationBg = (isQuotation || isProforma) && fs.existsSync(QUOTATION_BG_PATH);
+  const isFinalInvoice =
+    docType.toLowerCase() === "invoice" ||
+    docType.toLowerCase() === "tax invoice" ||
+    record.invoice_type === "FINAL";
+  const useQuotationBg = (isQuotation || isProforma || isFinalInvoice) && fs.existsSync(QUOTATION_BG_PATH);
 
   const sectionConfig = {
     properties: useQuotationBg
@@ -428,7 +442,12 @@ async function buildDocxBuffer(docType, record, client) {
           }),
           new Paragraph({
             children: [
-              new TextRun({ text: `Document #: ${docNumber}   |   Issued Date: ${docDate}   |   ${secondaryLabel}: ${secondaryDate}   |   Status: ${record.status}`, font: "Poppins", size: 20, color: "555B68" })
+              new TextRun({
+                text: `Document #: ${docNumber}   |   Issued Date: ${docDate}   |   ${secondaryLabel}: ${secondaryDate}${!isProforma && !isFinalInvoice ? `   |   Status: ${record.status}` : ""}`,
+                font: "Poppins",
+                size: 20,
+                color: "555B68"
+              })
             ]
           }),
           new Paragraph({ text: "" }),
