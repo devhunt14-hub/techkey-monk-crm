@@ -235,7 +235,7 @@ const SCHEMA_STATEMENTS = [
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     invoice_number TEXT NOT NULL UNIQUE,
     quotation_id INTEGER REFERENCES quotations(id) ON DELETE SET NULL,
-    client_id INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+    client_id INTEGER REFERENCES clients(id) ON DELETE SET NULL,
     invoice_type TEXT NOT NULL CHECK(invoice_type IN ('PROFORMA', 'FINAL')),
     invoice_date TEXT NOT NULL,
     due_date TEXT NOT NULL,
@@ -432,6 +432,51 @@ async function ensureSchema() {
       if (!invColNames.includes(col)) {
         await c.execute(`ALTER TABLE invoices ADD COLUMN ${col} ${def}`);
       }
+    }
+
+    const invClientCol = invCols.rows.find((r) => r.name === "client_id");
+    if (invClientCol && Number(invClientCol.notnull) === 1) {
+      await c.batch(
+        [
+          "PRAGMA foreign_keys = OFF",
+          `CREATE TABLE invoices_new (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            invoice_number TEXT NOT NULL UNIQUE,
+            quotation_id INTEGER REFERENCES quotations(id) ON DELETE SET NULL,
+            client_id INTEGER REFERENCES clients(id) ON DELETE SET NULL,
+            invoice_type TEXT NOT NULL CHECK(invoice_type IN ('PROFORMA', 'FINAL')),
+            invoice_date TEXT NOT NULL,
+            due_date TEXT NOT NULL,
+            hsn_code TEXT DEFAULT '',
+            from_address_json TEXT DEFAULT '{}',
+            bill_to_json TEXT DEFAULT '{}',
+            items_json TEXT NOT NULL,
+            subtotal REAL NOT NULL,
+            tax_rate REAL NOT NULL DEFAULT 18,
+            cgst_rate REAL NOT NULL DEFAULT 0,
+            sgst_rate REAL NOT NULL DEFAULT 0,
+            gst_rate REAL NOT NULL DEFAULT 0,
+            cgst_amount REAL NOT NULL DEFAULT 0,
+            sgst_amount REAL NOT NULL DEFAULT 0,
+            gst_amount REAL NOT NULL DEFAULT 0,
+            tax_amount REAL NOT NULL,
+            discount REAL NOT NULL DEFAULT 0,
+            grand_total REAL NOT NULL,
+            paid_amount REAL NOT NULL DEFAULT 0,
+            status TEXT NOT NULL DEFAULT 'Pending Payment'
+              CHECK(status IN ('Draft', 'Pending Payment', 'Partially Paid', 'Paid', 'Overdue', 'Cancelled')),
+            notes TEXT DEFAULT '',
+            terms_json TEXT DEFAULT '[]',
+            created_at TEXT NOT NULL DEFAULT (datetime('now')),
+            updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+          )`,
+          "INSERT INTO invoices_new (id, invoice_number, quotation_id, client_id, invoice_type, invoice_date, due_date, hsn_code, from_address_json, bill_to_json, items_json, subtotal, tax_rate, cgst_rate, sgst_rate, gst_rate, cgst_amount, sgst_amount, gst_amount, tax_amount, discount, grand_total, paid_amount, status, notes, terms_json, created_at, updated_at) SELECT id, invoice_number, quotation_id, client_id, invoice_type, invoice_date, due_date, hsn_code, from_address_json, bill_to_json, items_json, subtotal, tax_rate, cgst_rate, sgst_rate, gst_rate, cgst_amount, sgst_amount, gst_amount, tax_amount, discount, grand_total, paid_amount, status, notes, terms_json, created_at, updated_at FROM invoices",
+          "DROP TABLE invoices",
+          "ALTER TABLE invoices_new RENAME TO invoices",
+          "PRAGMA foreign_keys = ON"
+        ],
+        "write"
+      );
     }
 
     schemaInitialized = true;

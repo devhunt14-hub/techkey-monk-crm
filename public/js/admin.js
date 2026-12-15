@@ -2165,7 +2165,7 @@
                         <a class="table-icon-btn" href="/api/billing/quotations/${q.id}/download/docx" target="_blank" data-tooltip="Download DOCX" title="Download DOCX" aria-label="Download DOCX">${TKM.icons.docx}</a>
                         <button type="button" class="table-icon-btn" data-edit-q="${q.id}" data-tooltip="Edit" title="Edit" aria-label="Edit">${TKM.icons.edit}</button>
                         ${q.status === "Draft" ? `<button type="button" class="table-icon-btn" data-send-q="${q.id}" data-tooltip="Send" title="Send" aria-label="Send">${TKM.icons.send}</button>` : ""}
-                        ${q.status === "Accepted" && !q.admin_verified ? `<button type="button" class="table-icon-btn" data-proforma="${q.id}" data-tooltip="Approve to Pro Forma" title="Approve to Pro Forma" aria-label="Approve to Pro Forma">${TKM.icons.check}</button>` : ""}
+                        ${!q.admin_verified ? `<button type="button" class="table-icon-btn" data-proforma="${q.id}" data-tooltip="Convert to Pro Forma" title="Convert to Pro Forma" aria-label="Convert to Pro Forma">${TKM.icons.arrowRight}</button>` : ""}
                         <button type="button" class="table-icon-btn is-danger" data-del-q="${q.id}" data-tooltip="Delete" title="Delete" aria-label="Delete">${TKM.icons.trash}</button>
                       </div>
                     </td>

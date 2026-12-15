@@ -85,12 +85,15 @@ router.get("/invoices", (req, res) => {
     .all("invoices", (i) => (req.user.role === "CLIENT" ? i.client_id === req.user.clientId : true))
     .sort((a, b) => b.id - a.id)
     .map((i) => {
-      const c = clientMap.get(i.client_id);
-      return c
-        ? { ...i, client_name: c.client_name, company_name: c.company_name, client_code: c.client_code }
-        : null;
-    })
-    .filter(Boolean);
+      const c = i.client_id ? clientMap.get(i.client_id) : null;
+      const billTo = safeJsonParse(i.bill_to_json, {});
+      return {
+        ...i,
+        client_name: c ? c.client_name : billTo.clientName || "General / No Client",
+        company_name: c ? c.company_name : billTo.companyName || billTo.clientName || "Standalone Invoice",
+        client_code: c ? c.client_code : "STANDALONE"
+      };
+    });
   res.json({ invoices: rows });
 });
 
@@ -262,12 +265,6 @@ router.delete("/quotations/:id", requireRole("ADMIN"), (req, res) => {
 router.post("/quotations/:id/convert-proforma", requireRole("ADMIN"), (req, res) => {
   const quotation = db.getById("quotations", Number(req.params.id));
   if (!quotation) return res.status(404).json({ error: "Quotation not found" });
-  if (!quotation.client_id) {
-    return res.status(400).json({ error: "Assign a client to this quotation before converting to Pro Forma Invoice." });
-  }
-  if (quotation.status !== "Accepted") {
-    return res.status(400).json({ error: "Quotation must be accepted by the client before Pro Forma conversion." });
-  }
 
   const { hsnCode } = req.body || {};
   const trimmedHsn = String(hsnCode || "").trim();
@@ -322,7 +319,7 @@ router.post("/quotations/:id/convert-proforma", requireRole("ADMIN"), (req, res)
     updated_at: now
   });
 
-  const client = db.getById("clients", quotation.client_id);
+  const client = quotation.client_id ? db.getById("clients", quotation.client_id) : null;
   if (client) {
     createNotification(
       client.user_id,
@@ -556,7 +553,7 @@ router.get("/invoices/:id/download/:format", async (req, res) => {
     return res.status(403).json({ error: "Access denied" });
   }
 
-  const client = db.getById("clients", invoice.client_id);
+  const client = invoice.client_id ? db.getById("clients", invoice.client_id) : null;
   const label = invoice.invoice_type === "PROFORMA" ? "Pro Forma Invoice" : "Tax Invoice";
 
   if (format === "pdf") {
