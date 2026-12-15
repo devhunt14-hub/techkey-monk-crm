@@ -21,6 +21,7 @@
   let clientSearchQuery = "";
   let employeeSearchQuery = "";
   let employeeDepartmentFilter = "All";
+  let projectLogsFilter = "All";
   let serviceCategoryFilter = "All";
   let cache = {};
   let loadSeq = 0;
@@ -1092,6 +1093,17 @@
       )
       .sort((a, b) => String(b.completion_date || "").localeCompare(String(a.completion_date || "")) || b.id - a.id);
 
+    const projectOptions = [...(cache.projects || [])].sort((a, b) =>
+      String(a.project_name || "").localeCompare(String(b.project_name || ""))
+    );
+    if (projectLogsFilter !== "All" && !projectOptions.some((p) => String(p.id) === String(projectLogsFilter))) {
+      projectLogsFilter = "All";
+    }
+    const filteredLogs =
+      projectLogsFilter === "All"
+        ? allLogs
+        : allLogs.filter((l) => String(l.project_id) === String(projectLogsFilter));
+
     TKM.els.contentArea.innerHTML = `
       <div class="card">
         <div class="card-header">
@@ -1134,16 +1146,27 @@
 
       <div class="card">
         <div class="card-header">
-          <h3>All Completion Logs (${allLogs.length})</h3>
+          <div style="display:flex;align-items:center;gap:0.75rem;flex-wrap:wrap;">
+            <h3>All Completion Logs (${filteredLogs.length})</h3>
+            <select id="logs-project-filter" class="slicer-select" aria-label="Filter completion logs by project">
+              <option value="All" ${projectLogsFilter === "All" ? "selected" : ""}>All Projects</option>
+              ${projectOptions
+                .map(
+                  (p) =>
+                    `<option value="${p.id}" ${String(projectLogsFilter) === String(p.id) ? "selected" : ""}>${TKM.esc(p.project_name)} (${(p.completion_logs || []).length})</option>`
+                )
+                .join("")}
+            </select>
+          </div>
         </div>
         <div class="table-wrap task-table-scroll">
           <table class="data-table task-table-single">
             <thead><tr><th>Project</th><th>Work Completed</th><th>Description</th><th>Logged By</th><th>Status</th><th>Date</th><th>Link</th><th>Actions</th></tr></thead>
             <tbody>
               ${
-                allLogs.length === 0
-                  ? `<tr><td colspan="8">No completion logs recorded yet. Click Logs on any project above to add one.</td></tr>`
-                  : allLogs
+                filteredLogs.length === 0
+                  ? `<tr><td colspan="8">${projectLogsFilter === "All" ? "No completion logs recorded yet. Click Logs on any project above to add one." : "No completion logs recorded for the selected project."}</td></tr>`
+                  : filteredLogs
                       .map(
                         (l) => `
                   <tr>
@@ -1169,6 +1192,11 @@
         </div>
       </div>
     `;
+
+    document.getElementById("logs-project-filter").addEventListener("change", (e) => {
+      projectLogsFilter = e.target.value;
+      renderProjects();
+    });
 
     // View / Create / Edit / Delete Completion Logs Modal
     TKM.els.contentArea.querySelectorAll("[data-proj-logs]").forEach((btn) =>
@@ -1962,16 +1990,12 @@
     `;
 
     document.getElementById("new-quote-btn").addEventListener("click", () => {
-      if (cache.clients.length === 0) {
-        TKM.toast("Onboard a client first before creating a quotation.");
-        return;
-      }
       TKM.openModal(
         "Create Quotation",
         `
         <form id="new-quote-form" class="form-grid">
-          <div class="form-group"><label>Client</label>
-            <select id="nq-client" required>${cache.clients.map((c) => `<option value="${c.id}">${TKM.esc(c.company_name)}</option>`).join("")}</select>
+          <div class="form-group"><label>Client (Optional)</label>
+            <select id="nq-client"><option value="">No Client (Standalone Quotation)</option>${cache.clients.map((c) => `<option value="${c.id}">${TKM.esc(c.company_name)}</option>`).join("")}</select>
           </div>
           <div class="form-group"><label>Status</label>
             <select id="nq-status"><option value="Sent">Send Immediately</option><option value="Draft">Save as Draft</option></select>
@@ -1992,7 +2016,7 @@
           await TKM.request("/api/billing/quotations", {
             method: "POST",
             body: JSON.stringify({
-              clientId: Number(document.getElementById("nq-client").value),
+              clientId: document.getElementById("nq-client").value ? Number(document.getElementById("nq-client").value) : null,
               status: document.getElementById("nq-status").value,
               taxRate: Number(document.getElementById("nq-tax").value),
               discount: Number(document.getElementById("nq-disc").value),
@@ -2027,6 +2051,9 @@
           `Edit Quotation — ${q.quotation_number}`,
           `
           <form id="edit-quote-form" class="form-grid">
+            <div class="form-group"><label>Client (Optional)</label>
+              <select id="eq-client"><option value="">No Client (Standalone Quotation)</option>${cache.clients.map((c) => `<option value="${c.id}" ${c.id === q.client_id ? "selected" : ""}>${TKM.esc(c.company_name)}</option>`).join("")}</select>
+            </div>
             <div class="form-group"><label>Status</label>
               <select id="eq-status">${["Draft", "Sent", "Viewed", "Accepted", "Rejected", "Expired"].map((s) => `<option ${s === q.status ? "selected" : ""}>${s}</option>`).join("")}</select>
             </div>
@@ -2046,6 +2073,7 @@
           await TKM.request(`/api/billing/quotations/${qid}`, {
             method: "PUT",
             body: JSON.stringify({
+              clientId: document.getElementById("eq-client").value ? Number(document.getElementById("eq-client").value) : null,
               status: document.getElementById("eq-status").value,
               validityDate: document.getElementById("eq-valid").value,
               taxRate: Number(document.getElementById("eq-tax").value),

@@ -25,12 +25,14 @@ router.get("/quotations", (req, res) => {
     .all("quotations", (q) => (req.user.role === "CLIENT" ? q.client_id === req.user.clientId : true))
     .sort((a, b) => b.id - a.id)
     .map((q) => {
-      const c = clientMap.get(q.client_id);
-      return c
-        ? { ...q, client_name: c.client_name, company_name: c.company_name, client_code: c.client_code }
-        : null;
-    })
-    .filter(Boolean);
+      const c = q.client_id ? clientMap.get(q.client_id) : null;
+      return {
+        ...q,
+        client_name: c ? c.client_name : "General / No Client",
+        company_name: c ? c.company_name : "Standalone Quotation",
+        client_code: c ? c.client_code : "STANDALONE"
+      };
+    });
   res.json({ quotations: rows });
 });
 
@@ -51,22 +53,23 @@ router.get("/invoices", (req, res) => {
 
 router.post("/quotations", requireRole("ADMIN", "EMPLOYEE"), (req, res) => {
   const { clientId, quotationDate, validityDate, items, taxRate, discount, terms, status } = req.body || {};
-  if (!clientId || !Array.isArray(items) || items.length === 0) {
-    return res.status(400).json({ error: "Client and at least one line item are required." });
+  if (!Array.isArray(items) || items.length === 0) {
+    return res.status(400).json({ error: "At least one line item is required." });
   }
-  const client = db.getById("clients", Number(clientId));
-  if (!client) return res.status(404).json({ error: "Client not found." });
+  const hasClient = clientId !== undefined && clientId !== null && clientId !== "";
+  const client = hasClient ? db.getById("clients", Number(clientId)) : null;
+  if (hasClient && !client) return res.status(404).json({ error: "Client not found." });
 
   const totals = computeTotals(items, taxRate, discount);
   const qNum = nextCode("TKM-QT-2026", "quotations");
   const qDate = quotationDate || new Date().toISOString().slice(0, 10);
   const vDate = validityDate || new Date(Date.now() + 1000 * 60 * 60 * 24 * 30).toISOString().slice(0, 10);
-  const initialStatus = status === "Sent" ? "Sent" : "Draft";
+  const initialStatus = client && status === "Sent" ? "Sent" : "Draft";
   const now = db.nowSql();
 
   const result = db.insert("quotations", {
     quotation_number: qNum,
-    client_id: client.id,
+    client_id: client ? client.id : null,
     created_by_user_id: req.user.id,
     quotation_date: qDate,
     validity_date: vDate,
@@ -82,7 +85,7 @@ router.post("/quotations", requireRole("ADMIN", "EMPLOYEE"), (req, res) => {
     updated_at: now
   });
 
-  if (initialStatus === "Sent") {
+  if (client && initialStatus === "Sent") {
     createNotification(
       client.user_id,
       "New Quotation Received",
@@ -107,9 +110,11 @@ router.put("/quotations/:id", requireRole("ADMIN", "EMPLOYEE"), (req, res) => {
   const nextItems = Array.isArray(items) && items.length > 0 ? items : JSON.parse(quotation.items_json);
   const totals = computeTotals(nextItems, taxRate ?? quotation.tax_rate, discount ?? quotation.discount);
   const nextStatus = status || quotation.status;
+  const nextClientId =
+    clientId === undefined ? quotation.client_id : clientId === "" || clientId === null ? null : Number(clientId);
 
   db.updateById("quotations", quotation.id, {
-    client_id: clientId ? Number(clientId) : quotation.client_id,
+    client_id: nextClientId,
     items_json: JSON.stringify(nextItems),
     subtotal: totals.subtotal,
     tax_rate: totals.taxRate,
@@ -122,8 +127,8 @@ router.put("/quotations/:id", requireRole("ADMIN", "EMPLOYEE"), (req, res) => {
     updated_at: db.nowSql()
   });
 
-  if (nextStatus === "Sent" && quotation.status !== "Sent") {
-    const client = db.getById("clients", quotation.client_id);
+  if (nextStatus === "Sent" && quotation.status !== "Sent" && nextClientId) {
+    const client = db.getById("clients", nextClientId);
     if (client) {
       createNotification(
         client.user_id,
@@ -152,6 +157,9 @@ router.delete("/quotations/:id", requireRole("ADMIN"), (req, res) => {
 router.post("/quotations/:id/convert-proforma", requireRole("ADMIN"), (req, res) => {
   const quotation = db.getById("quotations", Number(req.params.id));
   if (!quotation) return res.status(404).json({ error: "Quotation not found" });
+  if (!quotation.client_id) {
+    return res.status(400).json({ error: "Assign a client to this quotation before converting to Pro Forma Invoice." });
+  }
   if (quotation.status !== "Accepted") {
     return res.status(400).json({ error: "Quotation must be accepted by the client before Pro Forma conversion." });
   }
@@ -379,7 +387,15 @@ router.get("/quotations/:id/download/:format", async (req, res) => {
     return res.status(403).json({ error: "Access denied" });
   }
 
-  const client = db.getById("clients", quotation.client_id);
+  const client =
+    (quotation.client_id ? db.getById("clients", quotation.client_id) : null) || {
+      client_name: "General / Prospective Client",
+      client_code: "STANDALONE",
+      company_name: "Standalone Quotation",
+      address: "",
+      phone: "—",
+      email: "—"
+    };
 
   if (format === "pdf") {
     const buf = await buildPdfBuffer("Quotation", quotation, client);

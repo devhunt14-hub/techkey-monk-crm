@@ -203,7 +203,7 @@ const SCHEMA_STATEMENTS = [
   `CREATE TABLE IF NOT EXISTS quotations (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     quotation_number TEXT NOT NULL UNIQUE,
-    client_id INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+    client_id INTEGER REFERENCES clients(id) ON DELETE SET NULL,
     created_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
     quotation_date TEXT NOT NULL,
     validity_date TEXT NOT NULL,
@@ -332,6 +332,41 @@ async function ensureSchema() {
           "INSERT INTO tasks_new SELECT * FROM tasks",
           "DROP TABLE tasks",
           "ALTER TABLE tasks_new RENAME TO tasks",
+          "PRAGMA foreign_keys = ON"
+        ],
+        "write"
+      );
+    }
+
+    const quoteCols = await c.execute("PRAGMA table_info(quotations)");
+    const quoteClientCol = quoteCols.rows.find((r) => r.name === "client_id");
+    if (quoteClientCol && Number(quoteClientCol.notnull) === 1) {
+      await c.batch(
+        [
+          "PRAGMA foreign_keys = OFF",
+          `CREATE TABLE quotations_new (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            quotation_number TEXT NOT NULL UNIQUE,
+            client_id INTEGER REFERENCES clients(id) ON DELETE SET NULL,
+            created_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+            quotation_date TEXT NOT NULL,
+            validity_date TEXT NOT NULL,
+            items_json TEXT NOT NULL,
+            subtotal REAL NOT NULL,
+            tax_rate REAL NOT NULL DEFAULT 18,
+            tax_amount REAL NOT NULL,
+            discount REAL NOT NULL DEFAULT 0,
+            grand_total REAL NOT NULL,
+            terms TEXT DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'Draft'
+              CHECK(status IN ('Draft', 'Sent', 'Viewed', 'Accepted', 'Rejected', 'Expired')),
+            admin_verified INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL DEFAULT (datetime('now')),
+            updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+          )`,
+          "INSERT INTO quotations_new SELECT * FROM quotations",
+          "DROP TABLE quotations",
+          "ALTER TABLE quotations_new RENAME TO quotations",
           "PRAGMA foreign_keys = ON"
         ],
         "write"

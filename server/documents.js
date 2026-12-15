@@ -68,15 +68,24 @@ function buildPdfBuffer(docType, record, client) {
       .text(`Phone: ${COMPANY.phone}`)
       .text(`Email: ${COMPANY.email}`);
 
+    const billClient = client || {
+      client_name: "General / Prospective Client",
+      client_code: "STANDALONE",
+      company_name: "Standalone Quotation",
+      address: "",
+      phone: "—",
+      email: "—"
+    };
+
     doc.fillColor("#121620").fontSize(10).font("Helvetica-Bold").text("BILL TO", 320, startY);
     doc
       .fillColor("#555B68")
       .fontSize(9)
       .font("Helvetica")
-      .text(`${client.client_name} (${client.client_code})`, 320, startY + 15)
-      .text(client.company_name)
-      .text(client.address || "")
-      .text(`Phone: ${client.phone} | ${client.email}`);
+      .text(`${billClient.client_name} (${billClient.client_code})`, 320, startY + 15)
+      .text(billClient.company_name)
+      .text(billClient.address || "")
+      .text(`Phone: ${billClient.phone} | ${billClient.email}`);
 
     // Meta Bar
     const metaY = startY + 86;
@@ -218,7 +227,9 @@ async function buildDocxBuffer(docType, record, client) {
           new Paragraph({
             children: [
               new TextRun({ text: "Bill To: ", bold: true }),
-              new TextRun(`${client.client_name} (${client.client_code}) — ${client.company_name}, ${client.address || ""} | ${client.phone} | ${client.email}`)
+              new TextRun(
+                `${(client && client.client_name) || "General / Prospective Client"} (${(client && client.client_code) || "STANDALONE"}) — ${(client && client.company_name) || "Standalone Quotation"}, ${(client && client.address) || ""} | ${(client && client.phone) || "—"} | ${(client && client.email) || "—"}`
+              )
             ]
           }),
           new Paragraph({ text: "" }),
