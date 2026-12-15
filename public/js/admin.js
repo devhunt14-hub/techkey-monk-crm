@@ -2667,7 +2667,7 @@
             ${inv ? `<div style="font-size:0.9rem;color:var(--color-text-muted);">Total Invoice Amount: <strong>${TKM.formatINR(inv.grand_total)}</strong></div>` : ""}
             <div class="form-group">
               <label>Paid Amount (INR)</label>
-              <input type="number" step="0.01" min="0" id="fi-paid" placeholder="Enter paid amount" required>
+              <input type="number" step="0.01" min="0" id="fi-paid" value="0" placeholder="Enter paid amount (0 or more)" required>
             </div>
             <div class="form-group">
               <label>Payment Notes (Optional)</label>
@@ -2680,7 +2680,8 @@
         document.getElementById("final-invoice-form").addEventListener("submit", (e) => {
           e.preventDefault();
           TKM.safeRun(async () => {
-            const paidAmount = Number(document.getElementById("fi-paid").value);
+            const rawPaid = document.getElementById("fi-paid").value.trim();
+            const paidAmount = rawPaid === "" ? 0 : Number(rawPaid);
             const paymentNotes = document.getElementById("fi-notes").value.trim();
             const res = await TKM.request(`/api/billing/invoices/${invId}/convert-final`, {
               method: "POST",
