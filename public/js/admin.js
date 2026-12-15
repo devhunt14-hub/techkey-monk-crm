@@ -2657,16 +2657,44 @@
     );
 
     TKM.els.contentArea.querySelectorAll("[data-final]").forEach((btn) =>
-      btn.addEventListener("click", () =>
-        TKM.safeRun(async () => {
-          const res = await TKM.request(`/api/billing/invoices/${btn.dataset.final}/convert-final`, {
-            method: "POST",
-            body: JSON.stringify({ paymentNotes: "Payment confirmed by Admin" })
+      btn.addEventListener("click", () => {
+        const invId = Number(btn.dataset.final);
+        const inv = cache.invoices.find((x) => x.id === invId);
+        TKM.openModal(
+          `Convert to Invoice${inv ? ` — ${inv.invoice_number}` : ""}`,
+          `
+          <form id="final-invoice-form" class="stack-form">
+            ${inv ? `<div style="font-size:0.9rem;color:var(--color-text-muted);">Total Invoice Amount: <strong>${TKM.formatINR(inv.grand_total)}</strong></div>` : ""}
+            <div class="form-group">
+              <label>Paid Amount (INR)</label>
+              <input type="number" step="0.01" min="0" id="fi-paid" placeholder="Enter paid amount" required>
+            </div>
+            <div class="form-group">
+              <label>Payment Notes (Optional)</label>
+              <input id="fi-notes" placeholder="e.g. Advance received via UPI / Bank Transfer">
+            </div>
+            <button type="submit" class="btn btn-primary btn-full">Generate Invoice</button>
+          </form>`
+        );
+        document.getElementById("fi-paid").focus();
+        document.getElementById("final-invoice-form").addEventListener("submit", (e) => {
+          e.preventDefault();
+          TKM.safeRun(async () => {
+            const paidAmount = Number(document.getElementById("fi-paid").value);
+            const paymentNotes = document.getElementById("fi-notes").value.trim();
+            const res = await TKM.request(`/api/billing/invoices/${invId}/convert-final`, {
+              method: "POST",
+              body: JSON.stringify({
+                paidAmount,
+                paymentNotes: paymentNotes || undefined
+              })
+            });
+            TKM.closeModal();
+            TKM.toast(`Invoice ${res.invoiceNumber} issued!`);
+            await loadAll();
           });
-          TKM.toast(`Final Tax Invoice ${res.invoiceNumber} issued!`);
-          await loadAll();
-        })
-      )
+        });
+      })
     );
   }
 

@@ -343,9 +343,12 @@ router.post("/invoices/:id/convert-final", requireRole("ADMIN"), (req, res) => {
   }
 
   const { paidAmount, paymentNotes } = req.body || {};
+  if (paidAmount === undefined || paidAmount === null || paidAmount === "" || Number.isNaN(Number(paidAmount)) || Number(paidAmount) < 0) {
+    return res.status(400).json({ error: "Please enter a valid Paid Amount (0 or greater)." });
+  }
   const finalNum = nextCode("TKM-INV-2026", "invoices");
   const today = new Date().toISOString().slice(0, 10);
-  const paid = paidAmount !== undefined ? Number(paidAmount) : proforma.grand_total;
+  const paid = Number(paidAmount);
   const finalStatus = paid >= proforma.grand_total ? "Paid" : paid > 0 ? "Partially Paid" : "Pending Payment";
   const now = db.nowSql();
 
@@ -379,8 +382,8 @@ router.post("/invoices/:id/convert-final", requireRole("ADMIN"), (req, res) => {
   });
 
   db.updateById("invoices", proforma.id, {
-    status: "Paid",
-    paid_amount: proforma.grand_total,
+    status: finalStatus,
+    paid_amount: paid,
     updated_at: now
   });
 
