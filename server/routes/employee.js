@@ -670,7 +670,7 @@ function validateAttendanceGps(req, office, employeeId) {
   const lat = Number(latitude);
   const lng = Number(longitude);
   const acc = Number(accuracy);
-  const isMobile = isMobileUserAgent(req.headers["user-agent"]);
+  const isMobile = isMobileRequest(req);
   const maxAccuracy = isMobile ? MAX_MOBILE_GPS_ACCURACY_METERS : MAX_DESKTOP_GPS_ACCURACY_METERS;
 
   if (
