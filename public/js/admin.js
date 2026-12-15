@@ -2185,20 +2185,23 @@
         </div>
         <div class="table-wrap task-table-scroll">
           <table class="data-table task-table-single">
-            <thead><tr><th>Invoice #</th><th>Type</th><th>Client</th><th>Total</th><th>Paid</th><th>Status</th><th>Actions</th></tr></thead>
+            <thead><tr><th>Invoice #</th><th>Type</th><th>Client</th><th>Total</th><th>Paid</th><th>Remaining</th><th>Status</th><th>Actions</th></tr></thead>
             <tbody>
               ${
                 cache.invoices.length === 0
-                  ? `<tr><td colspan="7">No invoices generated yet.</td></tr>`
+                  ? `<tr><td colspan="8">No invoices generated yet.</td></tr>`
                   : cache.invoices
                       .map(
-                        (inv) => `
+                        (inv) => {
+                          const remaining = Math.max(0, +(Number(inv.grand_total || 0) - Number(inv.paid_amount || 0)).toFixed(2));
+                          return `
                   <tr>
                     <td><strong>${TKM.esc(inv.invoice_number)}</strong>${inv.hsn_code ? `<br><small style="color:var(--color-text-muted)">HSN: ${TKM.esc(inv.hsn_code)}</small>` : ""}</td>
                     <td><span class="badge badge-gray">${TKM.esc(inv.invoice_type)}</span></td>
                     <td><div class="task-cell-ellipsis" title="${TKM.esc(inv.company_name)}">${TKM.esc(inv.company_name)}</div></td>
                     <td><strong>${TKM.formatINR(inv.grand_total)}</strong></td>
                     <td>${TKM.formatINR(inv.paid_amount)}</td>
+                    <td><strong style="color:${remaining > 0 ? "var(--color-danger, #d92d20)" : "var(--color-success, #067647)"}">${TKM.formatINR(remaining)}</strong></td>
                     <td>${TKM.statusBadge(inv.status)}</td>
                     <td>
                       <div class="table-actions-inline">
@@ -2209,7 +2212,8 @@
                         <button type="button" class="table-icon-btn is-danger" data-del-inv="${inv.id}" data-tooltip="Delete" title="Delete" aria-label="Delete">${TKM.icons.trash}</button>
                       </div>
                     </td>
-                  </tr>`
+                  </tr>`;
+                        }
                       )
                       .join("")
               }
@@ -2669,6 +2673,7 @@
               <label>Paid Amount (INR)</label>
               <input type="number" step="0.01" min="0" id="fi-paid" value="0" placeholder="Enter paid amount (0 or more)" required>
             </div>
+            ${inv ? `<div style="font-size:0.9rem;color:var(--color-text-muted);">Remaining Amount: <strong id="fi-remaining">${TKM.formatINR(inv.grand_total)}</strong></div>` : ""}
             <div class="form-group">
               <label>Payment Notes (Optional)</label>
               <input id="fi-notes" placeholder="e.g. Advance received via UPI / Bank Transfer">
@@ -2676,7 +2681,16 @@
             <button type="submit" class="btn btn-primary btn-full">Generate Invoice</button>
           </form>`
         );
-        document.getElementById("fi-paid").focus();
+        const fiPaidEl = document.getElementById("fi-paid");
+        const fiRemEl = document.getElementById("fi-remaining");
+        if (fiPaidEl && fiRemEl && inv) {
+          fiPaidEl.addEventListener("input", () => {
+            const paidVal = Number(fiPaidEl.value || 0);
+            const remVal = Math.max(0, +(Number(inv.grand_total || 0) - paidVal).toFixed(2));
+            fiRemEl.textContent = TKM.formatINR(remVal);
+          });
+        }
+        fiPaidEl.focus();
         document.getElementById("final-invoice-form").addEventListener("submit", (e) => {
           e.preventDefault();
           TKM.safeRun(async () => {

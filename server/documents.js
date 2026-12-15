@@ -307,7 +307,7 @@ function buildPdfBuffer(docType, record, client) {
 
     const addTotalRow = (label, value, bold = false, color = "#121620") => {
       doc.fillColor(color).font(bold ? fontBold : fontRegular).fontSize(bold ? 10.5 : 9.5);
-      doc.text(label, 330, y, { width: 100, align: "left" });
+      doc.text(label, 315, y, { width: 115, align: "left" });
       doc.text(value, 430, y, { width: 112, align: "right" });
       y += 18;
     };
@@ -321,8 +321,11 @@ function buildPdfBuffer(docType, record, client) {
     }
     addTotalRow("Total Price", formatCurrency(record.grand_total), true, "#F33A3A");
 
-    if (typeof record.paid_amount === "number" && record.paid_amount > 0) {
-      addTotalRow("Paid Amount", formatCurrency(record.paid_amount), false, "#067647");
+    if (record.paid_amount !== undefined && record.paid_amount !== null) {
+      const paidAmt = Number(record.paid_amount || 0);
+      const remainingAmt = Math.max(0, +(Number(record.grand_total || 0) - paidAmt).toFixed(2));
+      addTotalRow("Paid Amount", formatCurrency(paidAmt), false, "#067647");
+      addTotalRow("Remaining Amount", formatCurrency(remainingAmt), true, remainingAmt > 0 ? "#F33A3A" : "#067647");
     }
 
     // Terms & Conditions (Numbered S.No one by one)
@@ -492,6 +495,30 @@ async function buildDocxBuffer(docType, record, client) {
             alignment: AlignmentType.RIGHT,
             children: [new TextRun({ text: `Total Price: ${formatCurrency(record.grand_total)}`, bold: true, font: "Poppins", size: 24, color: "F33A3A" })]
           }),
+          ...(record.paid_amount !== undefined && record.paid_amount !== null
+            ? (() => {
+                const paidAmt = Number(record.paid_amount || 0);
+                const remainingAmt = Math.max(0, +(Number(record.grand_total || 0) - paidAmt).toFixed(2));
+                return [
+                  new Paragraph({
+                    alignment: AlignmentType.RIGHT,
+                    children: [new TextRun({ text: `Paid Amount: ${formatCurrency(paidAmt)}`, font: "Poppins", size: 20, color: "067647" })]
+                  }),
+                  new Paragraph({
+                    alignment: AlignmentType.RIGHT,
+                    children: [
+                      new TextRun({
+                        text: `Remaining Amount: ${formatCurrency(remainingAmt)}`,
+                        bold: true,
+                        font: "Poppins",
+                        size: 22,
+                        color: remainingAmt > 0 ? "F33A3A" : "067647"
+                      })
+                    ]
+                  })
+                ];
+              })()
+            : []),
           new Paragraph({ text: "" }),
           new Paragraph({
             children: [new TextRun({ text: "Terms & Conditions:", bold: true, font: "Poppins" })]
