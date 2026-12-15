@@ -13,6 +13,7 @@ const TABLES = [
   "services",
   "projects",
   "completion_logs",
+  "project_feedback",
   "tasks",
   "task_history",
   "attendance",
@@ -135,6 +136,17 @@ const SCHEMA_STATEMENTS = [
     status TEXT NOT NULL
       CHECK(status IN ('Not Started', 'Assigned', 'In Progress', 'Under Review', 'Client Review', 'Completed', 'On Hold')),
     additional_notes TEXT DEFAULT '',
+    asset_video_link TEXT DEFAULT '',
+    asset_photo_url TEXT DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`,
+  `CREATE TABLE IF NOT EXISTS project_feedback (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    completion_log_id INTEGER REFERENCES completion_logs(id) ON DELETE CASCADE,
+    client_id INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+    comment_text TEXT DEFAULT '',
+    voice_data TEXT DEFAULT '',
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
   )`,
   `CREATE TABLE IF NOT EXISTS tasks (
@@ -149,6 +161,8 @@ const SCHEMA_STATEMENTS = [
       CHECK(status IN ('Pending', 'Accepted', 'Rejected', 'In Progress', 'Completed', 'Cancelled')),
     progress_percent INTEGER NOT NULL DEFAULT 0,
     submission_link TEXT DEFAULT '',
+    asset_video_link TEXT DEFAULT '',
+    asset_photo_url TEXT DEFAULT '',
     completion_notes TEXT DEFAULT '',
     due_date TEXT DEFAULT '',
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
@@ -339,6 +353,23 @@ async function ensureSchema() {
     }
 
     const taskCols = await c.execute("PRAGMA table_info(tasks)");
+    const taskColNames = taskCols.rows.map((r) => r.name);
+    if (!taskColNames.includes("asset_video_link")) {
+      await c.execute("ALTER TABLE tasks ADD COLUMN asset_video_link TEXT DEFAULT ''");
+    }
+    if (!taskColNames.includes("asset_photo_url")) {
+      await c.execute("ALTER TABLE tasks ADD COLUMN asset_photo_url TEXT DEFAULT ''");
+    }
+
+    const logCols = await c.execute("PRAGMA table_info(completion_logs)");
+    const logColNames = logCols.rows.map((r) => r.name);
+    if (!logColNames.includes("asset_video_link")) {
+      await c.execute("ALTER TABLE completion_logs ADD COLUMN asset_video_link TEXT DEFAULT ''");
+    }
+    if (!logColNames.includes("asset_photo_url")) {
+      await c.execute("ALTER TABLE completion_logs ADD COLUMN asset_photo_url TEXT DEFAULT ''");
+    }
+
     const projIdCol = taskCols.rows.find((r) => r.name === "project_id");
     if (projIdCol && Number(projIdCol.notnull) === 1) {
       await c.batch(

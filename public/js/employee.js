@@ -15,8 +15,11 @@
   let timerInterval = null;
   let breakTimerInterval = null;
   let heartbeatInterval = null;
+  let heartbeatWorker = null;
   let sleepWatcherInterval = null;
   let lastTickMs = Date.now();
+  let lastPerfMs = performance.now();
+  let monitorsBound = false;
 
   function isMobileClient() {
     return /Mobile|Android|iPhone|iPad|iPod|Opera Mini|IEMobile|WPDesktop/i.test(navigator.userAgent);
@@ -47,6 +50,10 @@
       clearInterval(heartbeatInterval);
       heartbeatInterval = null;
     }
+    if (heartbeatWorker) {
+      heartbeatWorker.terminate();
+      heartbeatWorker = null;
+    }
     if (sleepWatcherInterval) {
       clearInterval(sleepWatcherInterval);
       sleepWatcherInterval = null;
@@ -56,6 +63,7 @@
   function startSessionMonitors(punchInIso) {
     clearWorkTimer();
     lastTickMs = Date.now();
+    lastPerfMs = performance.now();
 
     const update = () => {
       const el = document.getElementById("emp-live-timer");
@@ -69,15 +77,33 @@
     update();
     timerInterval = setInterval(update, 1000);
 
-    // Heartbeat every 15s
-    heartbeatInterval = setInterval(() => {
+    const sendHeartbeat = () => {
       TKM.request("/api/employee/attendance/heartbeat", { method: "POST" }).catch(() => {});
-    }, 15000);
+    };
 
-    // Sleep / System Suspend detection (if gap > 45s between 5s ticks)
-    sleepWatcherInterval = setInterval(async () => {
-      const now = Date.now();
-      if (now - lastTickMs > 45000) {
+    // Unthrottled Web Worker heartbeat every 20s so background tabs never falsely trigger System Off
+    try {
+      const workerBlob = new Blob(
+        ['setInterval(() => postMessage("tick"), 20000);'],
+        { type: "application/javascript" }
+      );
+      const workerUrl = URL.createObjectURL(workerBlob);
+      heartbeatWorker = new Worker(workerUrl);
+      URL.revokeObjectURL(workerUrl);
+      heartbeatWorker.onmessage = sendHeartbeat;
+    } catch {
+      heartbeatInterval = setInterval(sendHeartbeat, 20000);
+    }
+
+    const checkRealSleep = async () => {
+      const nowWall = Date.now();
+      const nowPerf = performance.now();
+      const wallDelta = nowWall - lastTickMs;
+      const perfDelta = nowPerf - lastPerfMs;
+      lastTickMs = nowWall;
+      lastPerfMs = nowPerf;
+      // Only trigger when OS wall clock jumps >= 30s ahead of monotonic performance clock (true device sleep/hibernate/lock)
+      if (wallDelta - perfDelta > 30000) {
         clearWorkTimer();
         await TKM.request("/api/employee/attendance/incident", {
           method: "POST",
@@ -85,8 +111,26 @@
         }).catch(() => {});
         await loadData();
       }
-      lastTickMs = now;
-    }, 5000);
+    };
+
+    if (!monitorsBound) {
+      monitorsBound = true;
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "visible" && heartbeatWorker) {
+          sendHeartbeat();
+          checkRealSleep();
+        }
+      });
+      window.addEventListener("focus", () => {
+        if (heartbeatWorker) sendHeartbeat();
+      });
+      window.addEventListener("online", () => {
+        if (heartbeatWorker) sendHeartbeat();
+      });
+    }
+
+    // Check every 10s for real OS sleep/suspend (clock jump vs monotonic clock)
+    sleepWatcherInterval = setInterval(checkRealSleep, 10000);
   }
 
   function getGpsCoords() {
@@ -629,9 +673,37 @@
     }
   }
 
+  function isDigitalMarketingContext(projectId) {
+    const p = cache && cache.profile ? cache.profile : {};
+    if (/marketing/i.test(p.department || "") || /marketing/i.test(p.designation || "")) {
+      return true;
+    }
+    if (projectId && cache && Array.isArray(cache.projects)) {
+      const proj = cache.projects.find((x) => Number(x.id) === Number(projectId));
+      if (proj && /marketing/i.test(proj.category || "")) return true;
+    }
+    return false;
+  }
+
+  function bindPhotoFileToInput(fileInputId, urlInputId) {
+    const fileEl = document.getElementById(fileInputId);
+    const urlEl = document.getElementById(urlInputId);
+    if (!fileEl || !urlEl) return;
+    fileEl.addEventListener("change", () => {
+      const file = fileEl.files && fileEl.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        urlEl.value = String(reader.result || "");
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
   function openTaskUpdateModal(taskId) {
     const t = cache.tasks.find((item) => item.id === taskId);
     if (!t) return;
+    const showDmAssets = isDigitalMarketingContext(t.project_id);
     TKM.openModal(
       `Update Task: ${t.title}`,
       `
@@ -644,6 +716,20 @@
           <label>Submission / Work Link</label>
           <input type="url" id="tu-link" value="${TKM.esc(t.submission_link || "")}" placeholder="https://...">
         </div>
+        ${
+          showDmAssets
+            ? `
+          <div class="form-group">
+            <label>Video Asset (Google Drive Link)</label>
+            <input type="url" id="tu-video-link" value="${TKM.esc(t.asset_video_link || "")}" placeholder="https://drive.google.com/...">
+          </div>
+          <div class="form-group">
+            <label>Photo Asset (Link or Upload Image)</label>
+            <input type="text" id="tu-photo-url" value="${TKM.esc(t.asset_photo_url || "")}" placeholder="https://... or choose file below">
+            <input type="file" id="tu-photo-file" accept="image/*" style="margin-top:0.4rem;padding:0.35rem;">
+          </div>`
+            : ""
+        }
         <div class="form-group">
           <label>Completion Notes / Comments</label>
           <textarea id="tu-notes" rows="3">${TKM.esc(t.completion_notes || "")}</textarea>
@@ -655,13 +741,24 @@
       </form>`
     );
 
+    if (showDmAssets) bindPhotoFileToInput("tu-photo-file", "tu-photo-url");
+
+    const getAssetPayload = () =>
+      showDmAssets
+        ? {
+            assetVideoLink: document.getElementById("tu-video-link").value.trim(),
+            assetPhotoUrl: document.getElementById("tu-photo-url").value.trim()
+          }
+        : {};
+
     document.getElementById("task-update-form").addEventListener("submit", async (e) => {
       e.preventDefault();
       await taskAction(taskId, {
         action: "progress",
         progressPercent: Number(document.getElementById("tu-progress").value),
         submissionLink: document.getElementById("tu-link").value,
-        completionNotes: document.getElementById("tu-notes").value
+        completionNotes: document.getElementById("tu-notes").value,
+        ...getAssetPayload()
       });
       TKM.closeModal();
     });
@@ -670,15 +767,18 @@
       await taskAction(taskId, {
         action: "submit",
         submissionLink: document.getElementById("tu-link").value,
-        completionNotes: document.getElementById("tu-notes").value
+        completionNotes: document.getElementById("tu-notes").value,
+        ...getAssetPayload()
       });
       TKM.closeModal();
     });
   }
 
   function renderCompletionLogs() {
-    const { projects, recentLogs } = cache;
+    const { projects, recentLogs, projectFeedback = [] } = cache;
     const today = new Date().toISOString().slice(0, 10);
+    const firstProjId = projects[0] ? projects[0].id : null;
+    const initialShowDm = isDigitalMarketingContext(firstProjId);
 
     TKM.els.contentArea.innerHTML = `
       <div class="card">
@@ -735,6 +835,20 @@
             <label>Additional Notes</label>
             <input type="text" id="cl-notes" placeholder="Optional client notes">
           </div>
+          <div class="form-group full" id="cl-dm-assets" ${initialShowDm ? "" : "hidden"} style="border-top:1px solid var(--color-border);padding-top:0.75rem;">
+            <strong style="font-size:0.85rem;display:block;margin-bottom:0.5rem;">Upload Assets (Digital Marketing)</strong>
+            <div class="form-grid">
+              <div class="form-group">
+                <label>Video (Google Drive Link)</label>
+                <input type="url" id="cl-video-link" placeholder="https://drive.google.com/...">
+              </div>
+              <div class="form-group">
+                <label>Photo (Link or Upload Image)</label>
+                <input type="text" id="cl-photo-url" placeholder="https://... or choose file below">
+                <input type="file" id="cl-photo-file" accept="image/*" style="margin-top:0.4rem;padding:0.35rem;">
+              </div>
+            </div>
+          </div>
           <div class="form-group full">
             <button type="submit" class="btn btn-primary" ${projects.length === 0 ? "disabled" : ""}>
               Publish Completion Log to Client Portal
@@ -747,7 +861,7 @@
         <div class="card-header"><h3>Your Submitted Logs</h3></div>
         <div class="table-wrap task-table-scroll">
           <table class="data-table task-table-single">
-            <thead><tr><th>Project</th><th>Work Completed</th><th>Link</th><th>Status</th><th>Date</th></tr></thead>
+            <thead><tr><th>Project</th><th>Work Completed</th><th>Link / Assets</th><th>Status</th><th>Date</th></tr></thead>
             <tbody>
               ${
                 recentLogs.length === 0
@@ -758,7 +872,11 @@
                 <tr>
                   <td><strong>${TKM.esc(l.project_name)}</strong></td>
                   <td>${TKM.esc(l.work_completed)}</td>
-                  <td>${l.project_link ? `<a href="${TKM.esc(l.project_link)}" target="_blank" style="color:var(--color-accent);">Open &nearr;</a>` : "—"}</td>
+                  <td>
+                    ${l.project_link ? `<a href="${TKM.esc(l.project_link)}" target="_blank" style="color:var(--color-accent);">Project &nearr;</a>` : "—"}
+                    ${l.asset_video_link ? `<br><a href="${TKM.esc(l.asset_video_link)}" target="_blank" style="color:var(--color-accent);font-size:0.8rem;">Video Drive &nearr;</a>` : ""}
+                    ${l.asset_photo_url ? `<br><a href="${TKM.esc(l.asset_photo_url)}" target="_blank" style="color:var(--color-accent);font-size:0.8rem;">Photo Asset &nearr;</a>` : ""}
+                  </td>
                   <td>${TKM.statusBadge(l.status)}</td>
                   <td>${TKM.esc(l.completion_date)}</td>
                 </tr>`
@@ -769,12 +887,46 @@
           </table>
         </div>
       </div>
+
+      <div class="card">
+        <div class="card-header"><h3>Client Project Feedback (${projectFeedback.length})</h3></div>
+        ${
+          projectFeedback.length === 0
+            ? `<p style="font-size:0.85rem;color:var(--color-text-muted);">No client feedback received yet.</p>`
+            : `<ul class="timeline-list">
+              ${projectFeedback
+                .map(
+                  (fb) => `
+                <li class="timeline-item">
+                  <div style="display:flex;justify-content:space-between;gap:0.5rem;">
+                    <strong>${TKM.esc(fb.project_name)} — ${TKM.esc(fb.client_name)}</strong>
+                    <small style="color:var(--color-text-muted);">${TKM.esc(fb.created_at || "")}</small>
+                  </div>
+                  ${fb.comment_text ? `<p style="margin:0.25rem 0;font-size:0.86rem;">${TKM.esc(fb.comment_text)}</p>` : ""}
+                  ${fb.voice_data ? `<audio controls src="${TKM.esc(fb.voice_data)}" style="margin-top:0.35rem;max-width:100%;height:34px;"></audio>` : ""}
+                </li>`
+                )
+                .join("")}
+            </ul>`
+        }
+      </div>
     `;
+
+    bindPhotoFileToInput("cl-photo-file", "cl-photo-url");
+    const clProjectSelect = document.getElementById("cl-project");
+    if (clProjectSelect) {
+      clProjectSelect.addEventListener("change", () => {
+        const dmBox = document.getElementById("cl-dm-assets");
+        if (dmBox) dmBox.hidden = !isDigitalMarketingContext(clProjectSelect.value);
+      });
+    }
 
     const form = document.getElementById("completion-log-form");
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
       try {
+        const dmBox = document.getElementById("cl-dm-assets");
+        const includeDm = dmBox && !dmBox.hidden;
         const res = await TKM.request("/api/employee/completion-logs", {
           method: "POST",
           body: JSON.stringify({
@@ -785,7 +937,9 @@
             projectLink: document.getElementById("cl-link").value,
             progressPercent: Number(document.getElementById("cl-progress").value),
             workDescription: document.getElementById("cl-desc").value,
-            additionalNotes: document.getElementById("cl-notes").value
+            additionalNotes: document.getElementById("cl-notes").value,
+            assetVideoLink: includeDm ? document.getElementById("cl-video-link").value.trim() : "",
+            assetPhotoUrl: includeDm ? document.getElementById("cl-photo-url").value.trim() : ""
           })
         });
         if (res && res.log) {

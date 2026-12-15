@@ -9,6 +9,7 @@ const TABLE_NAMES = [
   "services",
   "projects",
   "completion_logs",
+  "project_feedback",
   "tasks",
   "task_history",
   "attendance",
@@ -84,7 +85,8 @@ const CASCADE_RULES = {
   clients: {
     cascade: [
       { table: "quotations", field: "client_id" },
-      { table: "invoices", field: "client_id" }
+      { table: "invoices", field: "client_id" },
+      { table: "project_feedback", field: "client_id" }
     ],
     setNull: [{ table: "projects", field: "client_id" }]
   },
@@ -103,7 +105,10 @@ const CASCADE_RULES = {
     ]
   },
   projects: {
-    cascade: [{ table: "completion_logs", field: "project_id" }],
+    cascade: [
+      { table: "completion_logs", field: "project_id" },
+      { table: "project_feedback", field: "project_id" }
+    ],
     setNull: [{ table: "tasks", field: "project_id" }]
   },
   tasks: {

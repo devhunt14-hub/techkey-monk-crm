@@ -24,7 +24,7 @@ function checkStaleActiveSession(employeeId) {
 
   const refTime = active.last_heartbeat_at || active.punch_in_at;
   const elapsedMs = Date.now() - new Date(refTime).getTime();
-  if (elapsedMs > 90000) {
+  if (elapsedMs > 15 * 60 * 1000) {
     const existingLock = db.find(
       "attendance_incidents",
       (i) => i.employee_id === employeeId && i.status === "LOCKED"
@@ -265,6 +265,19 @@ router.get("/dashboard", (req, res) => {
       .sort((a, b) => b.id - a.id)[0] || null;
 
   const breakCheck = completeBreakIfElapsed(emp.id, bufferSettings);
+  const projectFeedback = db
+    .all("project_feedback", (fb) => projectMap.has(Number(fb.project_id)))
+    .sort((a, b) => b.id - a.id)
+    .slice(0, 20)
+    .map((fb) => {
+      const p = projectMap.get(Number(fb.project_id));
+      const c = clientMap.get(Number(fb.client_id));
+      return {
+        ...fb,
+        project_name: p ? p.project_name : "Project",
+        client_name: c ? c.company_name || c.client_name : "Client"
+      };
+    });
 
   res.json({
     profile,
@@ -279,6 +292,7 @@ router.get("/dashboard", (req, res) => {
       daysPresent: monthlyMinutes.days
     },
     recentLogs,
+    projectFeedback,
     officeGeofence: office,
     bufferSettings,
     bufferRules,
@@ -363,7 +377,7 @@ router.post("/tasks", (req, res) => {
 });
 
 router.post("/tasks/:id/respond", (req, res) => {
-  const { action, progressPercent, submissionLink, completionNotes } = req.body || {};
+  const { action, progressPercent, submissionLink, completionNotes, assetVideoLink, assetPhotoUrl } = req.body || {};
   const task = db.find(
     "tasks",
     (t) => t.id === Number(req.params.id) && t.assigned_to_employee_id === req.user.employeeId
@@ -416,6 +430,8 @@ router.post("/tasks/:id/respond", (req, res) => {
     status: nextStatus,
     progress_percent: nextProgress,
     submission_link: submissionLink !== undefined ? submissionLink : task.submission_link,
+    asset_video_link: assetVideoLink !== undefined ? String(assetVideoLink || "").trim() : task.asset_video_link || "",
+    asset_photo_url: assetPhotoUrl !== undefined ? String(assetPhotoUrl || "").trim() : task.asset_photo_url || "",
     completion_notes: completionNotes !== undefined ? completionNotes : task.completion_notes,
     updated_at: db.nowSql()
   });
@@ -454,7 +470,9 @@ router.post("/completion-logs", (req, res) => {
     completionDate,
     status,
     progressPercent,
-    additionalNotes
+    additionalNotes,
+    assetVideoLink,
+    assetPhotoUrl
   } = req.body || {};
 
   const cleanWork = String(workCompleted || "").trim();
@@ -516,7 +534,9 @@ router.post("/completion-logs", (req, res) => {
     project_link: nextLink,
     completion_date: effectiveDate,
     status,
-    additional_notes: String(additionalNotes ?? "").trim()
+    additional_notes: String(additionalNotes ?? "").trim(),
+    asset_video_link: String(assetVideoLink ?? "").trim(),
+    asset_photo_url: String(assetPhotoUrl ?? "").trim()
   });
 
   db.updateById("projects", project.id, {

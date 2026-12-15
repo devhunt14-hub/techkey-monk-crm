@@ -36,7 +36,10 @@ router.get("/dashboard", (req, res) => {
           employee_name: emp ? emp.full_name : null
         };
       });
-    return { ...p, completion_logs };
+    const feedback = db
+      .all("project_feedback", (fb) => Number(fb.project_id) === Number(p.id))
+      .sort((a, b) => b.id - a.id);
+    return { ...p, completion_logs, feedback };
   });
 
   const quotations = db
@@ -91,6 +94,58 @@ router.post("/quotations/:id/respond", (req, res) => {
   }
 
   res.json({ ok: true, status: decision });
+});
+
+router.post("/projects/:id/feedback", (req, res) => {
+  const project = db.find(
+    "projects",
+    (p) => p.id === Number(req.params.id) && p.client_id === req.user.clientId
+  );
+  if (!project) return res.status(404).json({ error: "Project not found." });
+
+  const { completionLogId, commentText, voiceData } = req.body || {};
+  const cleanComment = String(commentText || "").trim();
+  const cleanVoice = String(voiceData || "").trim();
+  if (!cleanComment && !cleanVoice) {
+    return res.status(400).json({ error: "Please enter a comment or attach a voice message." });
+  }
+  if (cleanVoice && !cleanVoice.startsWith("data:audio/")) {
+    return res.status(400).json({ error: "Invalid voice message format." });
+  }
+
+  const fbRes = db.insert("project_feedback", {
+    project_id: project.id,
+    completion_log_id: completionLogId ? Number(completionLogId) : null,
+    client_id: req.user.clientId,
+    comment_text: cleanComment,
+    voice_data: cleanVoice
+  });
+
+  if (project.assigned_employee_id) {
+    const emp = db.getById("employees", project.assigned_employee_id);
+    if (emp) {
+      createNotification(
+        emp.user_id,
+        "Client Feedback Received",
+        `${req.user.companyName || "Client"} sent feedback on "${project.project_name}".`,
+        "project"
+      );
+    }
+  }
+
+  db.all("users", (u) => u.role === "ADMIN").forEach((a) =>
+    createNotification(
+      a.id,
+      "Client Project Feedback",
+      `${req.user.companyName || "Client"} commented on "${project.project_name}".`,
+      "project"
+    )
+  );
+
+  recordAudit(req.user, "CLIENT_PROJECT_FEEDBACK", "project", project.id, cleanComment.slice(0, 120) || "Voice feedback");
+  broadcastEvent("project_updated", { projectId: project.id });
+
+  res.status(201).json({ ok: true, id: fbRes.lastInsertRowid, feedback: fbRes.row });
 });
 
 module.exports = router;

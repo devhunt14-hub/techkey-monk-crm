@@ -106,10 +106,61 @@
                           }
                         </div>
                         ${log.additional_notes ? `<div style="font-size:0.76rem;font-style:italic;margin-top:0.15rem;">Note: ${TKM.esc(log.additional_notes)}</div>` : ""}
+                        ${
+                          log.asset_video_link || log.asset_photo_url
+                            ? `<div style="font-size:0.78rem;margin-top:0.35rem;display:flex;gap:0.75rem;flex-wrap:wrap;align-items:center;">
+                                ${log.asset_video_link ? `<a href="${TKM.esc(/^https?:\/\//i.test(log.asset_video_link) ? log.asset_video_link : `https://${log.asset_video_link}`)}" target="_blank" rel="noopener noreferrer" style="color:var(--color-accent);font-weight:600;">Video Asset (Drive) &nearr;</a>` : ""}
+                                ${
+                                  log.asset_photo_url
+                                    ? log.asset_photo_url.startsWith("data:image/")
+                                      ? `<a href="${TKM.esc(log.asset_photo_url)}" target="_blank" rel="noopener noreferrer" style="color:var(--color-accent);font-weight:600;">View Photo Asset &nearr;</a>`
+                                      : `<a href="${TKM.esc(/^https?:\/\//i.test(log.asset_photo_url) ? log.asset_photo_url : `https://${log.asset_photo_url}`)}" target="_blank" rel="noopener noreferrer" style="color:var(--color-accent);font-weight:600;">Photo Asset &nearr;</a>`
+                                    : ""
+                                }
+                              </div>`
+                            : ""
+                        }
                       </li>`
                       )
                       .join("")}
                     </ul>`
+              }
+            </div>
+
+            <div style="border-top:1px solid var(--color-border);padding-top:0.85rem;margin-top:0.5rem;">
+              <strong style="font-size:0.84rem;display:block;margin-bottom:0.5rem;">Project Feedback (Comment &amp; Voice Message)</strong>
+              <form class="client-feedback-form stack-form" data-fb-project="${p.id}" style="gap:0.55rem;">
+                <div class="form-group">
+                  <textarea class="cfb-comment" rows="2" placeholder="Write your comment or command about the log updates..."></textarea>
+                </div>
+                <div style="display:flex;gap:0.5rem;flex-wrap:wrap;align-items:center;">
+                  <button type="button" class="btn btn-dark btn-sm cfb-record-btn">Record Voice</button>
+                  <label class="btn btn-outline btn-sm" style="cursor:pointer;margin:0;">
+                    Upload Audio
+                    <input type="file" class="cfb-audio-file" accept="audio/*" hidden>
+                  </label>
+                  <button type="button" class="btn btn-sm cfb-clear-voice" hidden>Clear Voice</button>
+                  <span class="cfb-voice-status" style="font-size:0.78rem;color:var(--color-text-muted);"></span>
+                </div>
+                <audio class="cfb-audio-preview" controls hidden style="width:100%;height:34px;"></audio>
+                <input type="hidden" class="cfb-voice-data">
+                <button type="submit" class="btn btn-primary btn-sm">Send Feedback</button>
+              </form>
+              ${
+                Array.isArray(p.feedback) && p.feedback.length > 0
+                  ? `<ul class="timeline-list" style="margin-top:0.75rem;">
+                    ${p.feedback
+                      .map(
+                        (fb) => `
+                      <li class="timeline-item">
+                        <div style="font-size:0.72rem;color:var(--color-text-muted);">${TKM.esc(fb.created_at || "")}</div>
+                        ${fb.comment_text ? `<p style="font-size:0.82rem;margin:0.2rem 0;">${TKM.esc(fb.comment_text)}</p>` : ""}
+                        ${fb.voice_data ? `<audio controls src="${TKM.esc(fb.voice_data)}" style="margin-top:0.25rem;max-width:100%;height:34px;"></audio>` : ""}
+                      </li>`
+                      )
+                      .join("")}
+                    </ul>`
+                  : ""
               }
             </div>
           </div>`
@@ -118,6 +169,93 @@
         }
       </div>
     `;
+
+    TKM.els.contentArea.querySelectorAll(".client-feedback-form").forEach((form) => {
+      const projId = Number(form.dataset.fbProject);
+      const recordBtn = form.querySelector(".cfb-record-btn");
+      const fileInput = form.querySelector(".cfb-audio-file");
+      const clearBtn = form.querySelector(".cfb-clear-voice");
+      const statusEl = form.querySelector(".cfb-voice-status");
+      const audioPreview = form.querySelector(".cfb-audio-preview");
+      const voiceInput = form.querySelector(".cfb-voice-data");
+      let mediaRecorder = null;
+      let chunks = [];
+
+      const setVoiceData = (dataUrl, label) => {
+        voiceInput.value = dataUrl || "";
+        if (dataUrl) {
+          audioPreview.src = dataUrl;
+          audioPreview.hidden = false;
+          clearBtn.hidden = false;
+          statusEl.textContent = label || "Voice attached";
+        } else {
+          audioPreview.src = "";
+          audioPreview.hidden = true;
+          clearBtn.hidden = true;
+          statusEl.textContent = "";
+        }
+      };
+
+      clearBtn.addEventListener("click", () => setVoiceData("", ""));
+
+      fileInput.addEventListener("change", () => {
+        const file = fileInput.files && fileInput.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => setVoiceData(String(reader.result || ""), `Audio attached (${file.name})`);
+        reader.readAsDataURL(file);
+      });
+
+      recordBtn.addEventListener("click", async () => {
+        if (mediaRecorder && mediaRecorder.state === "recording") {
+          mediaRecorder.stop();
+          recordBtn.textContent = "Record Voice";
+          return;
+        }
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          TKM.toast("Voice recording is not supported in this browser. Use Upload Audio instead.");
+          return;
+        }
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          chunks = [];
+          mediaRecorder = new MediaRecorder(stream);
+          mediaRecorder.ondataavailable = (ev) => {
+            if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+          };
+          mediaRecorder.onstop = () => {
+            stream.getTracks().forEach((t) => t.stop());
+            const blob = new Blob(chunks, { type: mediaRecorder.mimeType || "audio/webm" });
+            const reader = new FileReader();
+            reader.onload = () => setVoiceData(String(reader.result || ""), "Voice message recorded");
+            reader.readAsDataURL(blob);
+          };
+          mediaRecorder.start();
+          recordBtn.textContent = "Stop Recording";
+          statusEl.textContent = "Recording...";
+        } catch (err) {
+          TKM.toast(`Microphone error: ${err.message}`);
+        }
+      });
+
+      form.addEventListener("submit", (e) => {
+        e.preventDefault();
+        TKM.safeRun(async () => {
+          const commentText = form.querySelector(".cfb-comment").value.trim();
+          const voiceData = voiceInput.value.trim();
+          if (!commentText && !voiceData) {
+            TKM.toast("Please enter a comment or record/attach a voice message.");
+            return;
+          }
+          await TKM.request(`/api/client/projects/${projId}/feedback`, {
+            method: "POST",
+            body: JSON.stringify({ commentText, voiceData })
+          });
+          TKM.toast("Feedback sent to team!");
+          await loadData();
+        });
+      });
+    });
 
     TKM.els.contentArea.querySelectorAll("[data-client-scroll]").forEach((card) => {
       card.addEventListener("click", () => {
