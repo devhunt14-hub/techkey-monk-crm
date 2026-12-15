@@ -71,24 +71,29 @@ function getTodayBreakState(employeeId, bufferSettings) {
   const { dateStr } = getIstParts();
   const raw = db.getSetting(getBreakSettingKey(employeeId, dateStr));
   const morningLimit = Number(bufferSettings.morningBreakMinutes ?? 15);
+  const lunchLimit = Number(bufferSettings.lunchBreakMinutes ?? 45);
   const eveningLimit = Number(bufferSettings.eveningBreakMinutes ?? 15);
   const defaults = {
     date: dateStr,
     morningTaken: false,
     morningMinutesUsed: 0,
+    lunchTaken: false,
+    lunchMinutesUsed: 0,
     eveningTaken: false,
     eveningMinutesUsed: 0,
     morningClaimedToEvening: false,
-    eveningAllowedMinutes: eveningLimit,
     morningAllowedMinutes: morningLimit,
+    lunchAllowedMinutes: lunchLimit,
+    eveningAllowedMinutes: eveningLimit,
     activeBreakType: null,
     activeBreakStart: null
   };
   if (!raw) return defaults;
   try {
     const parsed = { ...defaults, ...JSON.parse(raw) };
-    parsed.eveningAllowedMinutes = parsed.morningClaimedToEvening ? morningLimit + eveningLimit : eveningLimit;
     parsed.morningAllowedMinutes = parsed.morningClaimedToEvening ? 0 : morningLimit;
+    parsed.lunchAllowedMinutes = lunchLimit;
+    parsed.eveningAllowedMinutes = parsed.morningClaimedToEvening ? morningLimit + eveningLimit : eveningLimit;
     return parsed;
   } catch {
     return defaults;
@@ -106,7 +111,11 @@ function completeBreakIfElapsed(employeeId, bufferSettings) {
     return { active: false, remainingSeconds: 0, state };
   }
   const allowedMins =
-    state.activeBreakType === "morning" ? Number(state.morningAllowedMinutes ?? 15) : Number(state.eveningAllowedMinutes ?? 15);
+    state.activeBreakType === "morning"
+      ? Number(state.morningAllowedMinutes ?? 15)
+      : state.activeBreakType === "lunch"
+        ? Number(state.lunchAllowedMinutes ?? 45)
+        : Number(state.eveningAllowedMinutes ?? 15);
   const elapsedMs = Math.max(0, Date.now() - new Date(state.activeBreakStart).getTime());
   const allowedMs = allowedMins * 60000;
   if (elapsedMs >= allowedMs) {
@@ -114,6 +123,9 @@ function completeBreakIfElapsed(employeeId, bufferSettings) {
     if (state.activeBreakType === "morning") {
       state.morningTaken = true;
       state.morningMinutesUsed += mins;
+    } else if (state.activeBreakType === "lunch") {
+      state.lunchTaken = true;
+      state.lunchMinutesUsed += mins;
     } else {
       state.eveningTaken = true;
       state.eveningMinutesUsed += mins;
@@ -856,8 +868,8 @@ router.post("/breaks/claim-evening", (req, res) => {
 
 router.post("/breaks/start", (req, res) => {
   const { type } = req.body || {};
-  if (!["morning", "evening"].includes(type)) {
-    return res.status(400).json({ error: "Break type must be morning or evening." });
+  if (!["morning", "lunch", "evening"].includes(type)) {
+    return res.status(400).json({ error: "Break type must be morning, lunch, or evening." });
   }
   const bufferSettings = getBufferSettings();
   const state = getTodayBreakState(req.user.employeeId, bufferSettings);
@@ -869,6 +881,9 @@ router.post("/breaks/start", (req, res) => {
   }
   if (type === "morning" && state.morningTaken) {
     return res.status(400).json({ error: "Morning break already completed today." });
+  }
+  if (type === "lunch" && state.lunchTaken) {
+    return res.status(400).json({ error: "Lunch break already completed today." });
   }
   if (type === "evening" && state.eveningTaken) {
     return res.status(400).json({ error: "Evening break already completed today." });
@@ -914,6 +929,9 @@ router.post("/breaks/end", (req, res) => {
   if (state.activeBreakType === "morning") {
     state.morningTaken = true;
     state.morningMinutesUsed += mins;
+  } else if (state.activeBreakType === "lunch") {
+    state.lunchTaken = true;
+    state.lunchMinutesUsed += mins;
   } else {
     state.eveningTaken = true;
     state.eveningMinutesUsed += mins;

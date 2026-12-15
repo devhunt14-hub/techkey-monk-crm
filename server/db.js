@@ -293,8 +293,9 @@ const DEFAULT_BUFFER = {
   punchInBufferMinutes: 15,
   punchOutBufferMinutes: 0,
   morningBreakMinutes: 15,
+  lunchBreakMinutes: 45,
   eveningBreakMinutes: 15,
-  breakBufferMinutes: 30,
+  breakBufferMinutes: 75,
   workingDaysPerWeek: 6,
   consecutiveLatePenaltyDays: 3,
   blockPunchAfterShiftEnd: true

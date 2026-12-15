@@ -1726,8 +1726,9 @@
       punchInBufferMinutes: 15,
       punchOutBufferMinutes: 0,
       morningBreakMinutes: 15,
+      lunchBreakMinutes: 45,
       eveningBreakMinutes: 15,
-      breakBufferMinutes: 30,
+      breakBufferMinutes: 75,
       workingDaysPerWeek: 6,
       consecutiveLatePenaltyDays: 3
     };
@@ -1749,7 +1750,7 @@
         <div class="card-header">
           <div>
             <h3>Buffer Timings &amp; Break Configuration</h3>
-            <small style="color:var(--color-text-muted);">Shift 09:30 AM – 06:30 PM (no punch-in after 6:30 PM). Buffer 09:30–09:45 AM; late punch-in deducts from 09:30 AM. 3 consecutive late days = half-day deduction. Breaks: 15m AM + 15m PM (30m total).</small>
+            <small style="color:var(--color-text-muted);">Shift 09:30 AM – 06:30 PM (no punch-in after 6:30 PM). Buffer 09:30–09:45 AM; late punch-in deducts from 09:30 AM. 3 consecutive late days = half-day deduction. Breaks: 15m AM + 45m Lunch + 15m PM.</small>
           </div>
         </div>
         <form id="buffer-form" class="form-grid">
@@ -1758,6 +1759,7 @@
           <div class="form-group"><label>Punch-In Buffer (mins)</label><input type="number" id="bf-in" min="0" max="180" value="${Number(b.punchInBufferMinutes ?? 15)}" required></div>
           <div class="form-group"><label>Consecutive Late Days (Half-Day Penalty)</label><input type="number" id="bf-streak" min="1" max="31" value="${Number(b.consecutiveLatePenaltyDays ?? 3)}" required></div>
           <div class="form-group"><label>Morning Break (mins)</label><input type="number" id="bf-mbreak" min="0" max="120" value="${Number(b.morningBreakMinutes ?? 15)}" required></div>
+          <div class="form-group"><label>Lunch Break (mins)</label><input type="number" id="bf-lbreak" min="0" max="180" value="${Number(b.lunchBreakMinutes ?? 45)}" required></div>
           <div class="form-group"><label>Evening Break (mins)</label><input type="number" id="bf-ebreak" min="0" max="120" value="${Number(b.eveningBreakMinutes ?? 15)}" required></div>
           <div class="form-group"><label>Working Days / Week (Sunday Holiday)</label><input type="number" id="bf-wdays" min="1" max="7" value="${Number(b.workingDaysPerWeek ?? 6)}" required></div>
           <div class="form-group"><label>Punch-Out Buffer (mins)</label><input type="number" id="bf-out" min="0" max="180" value="${Number(b.punchOutBufferMinutes ?? 0)}" required></div>
@@ -1931,6 +1933,7 @@
       e.preventDefault();
       TKM.safeRun(async () => {
         const mBreak = Number(document.getElementById("bf-mbreak").value);
+        const lBreak = Number(document.getElementById("bf-lbreak").value);
         const eBreak = Number(document.getElementById("bf-ebreak").value);
         await TKM.request("/api/admin/settings/buffer", {
           method: "PUT",
@@ -1940,8 +1943,9 @@
             punchInBufferMinutes: Number(document.getElementById("bf-in").value),
             punchOutBufferMinutes: Number(document.getElementById("bf-out").value),
             morningBreakMinutes: mBreak,
+            lunchBreakMinutes: lBreak,
             eveningBreakMinutes: eBreak,
-            breakBufferMinutes: mBreak + eBreak,
+            breakBufferMinutes: mBreak + lBreak + eBreak,
             workingDaysPerWeek: Number(document.getElementById("bf-wdays").value),
             consecutiveLatePenaltyDays: Number(document.getElementById("bf-streak").value)
           })

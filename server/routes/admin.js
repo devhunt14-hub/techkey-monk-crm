@@ -1066,6 +1066,7 @@ router.put("/settings/buffer", (req, res) => {
     punchInBufferMinutes,
     punchOutBufferMinutes,
     morningBreakMinutes,
+    lunchBreakMinutes,
     eveningBreakMinutes,
     breakBufferMinutes,
     workingDaysPerWeek,
@@ -1074,6 +1075,7 @@ router.put("/settings/buffer", (req, res) => {
   } = req.body || {};
 
   const mBreak = Math.max(0, Math.min(120, Number(morningBreakMinutes ?? 15)));
+  const lBreak = Math.max(0, Math.min(180, Number(lunchBreakMinutes ?? 45)));
   const eBreak = Math.max(0, Math.min(120, Number(eveningBreakMinutes ?? 15)));
   const updated = {
     shiftStartTime: String(shiftStartTime || "09:30"),
@@ -1081,8 +1083,9 @@ router.put("/settings/buffer", (req, res) => {
     punchInBufferMinutes: Math.max(0, Math.min(180, Number(punchInBufferMinutes ?? 15))),
     punchOutBufferMinutes: Math.max(0, Math.min(180, Number(punchOutBufferMinutes ?? 0))),
     morningBreakMinutes: mBreak,
+    lunchBreakMinutes: lBreak,
     eveningBreakMinutes: eBreak,
-    breakBufferMinutes: Number(breakBufferMinutes ?? mBreak + eBreak),
+    breakBufferMinutes: Number(breakBufferMinutes ?? mBreak + lBreak + eBreak),
     workingDaysPerWeek: Math.max(1, Math.min(7, Number(workingDaysPerWeek ?? 6))),
     consecutiveLatePenaltyDays: Math.max(1, Math.min(31, Number(consecutiveLatePenaltyDays ?? 3))),
     blockPunchAfterShiftEnd: blockPunchAfterShiftEnd !== false
@@ -1094,7 +1097,7 @@ router.put("/settings/buffer", (req, res) => {
     "BUFFER_TIMINGS_UPDATED",
     "settings",
     "attendance_buffer",
-    `Shift ${updated.shiftStartTime}-${updated.shiftEndTime}, InBuffer ${updated.punchInBufferMinutes}m, Breaks ${updated.morningBreakMinutes}m+${updated.eveningBreakMinutes}m`
+    `Shift ${updated.shiftStartTime}-${updated.shiftEndTime}, InBuffer ${updated.punchInBufferMinutes}m, Breaks ${updated.morningBreakMinutes}m+${updated.lunchBreakMinutes}m+${updated.eveningBreakMinutes}m`
   );
   broadcastEvent("attendance_updated", { summary: "Buffer timings updated" });
   res.json({ ok: true, bufferSettings: updated });

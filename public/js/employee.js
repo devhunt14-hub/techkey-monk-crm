@@ -3,6 +3,7 @@
 
   const TABS = [
     { id: "overview", label: "Dashboard & Timer" },
+    { id: "breaks", label: "Breaks" },
     { id: "tasks", label: "My Tasks" },
     { id: "logs", label: "Project Completion Logs" },
     { id: "profile", label: "My Profile" }
@@ -147,9 +148,55 @@
       `Employee Workspace — ${TABS.find((t) => t.id === activeTab).label}`;
 
     if (activeTab === "overview") renderOverview();
+    else if (activeTab === "breaks") renderBreaks();
     else if (activeTab === "tasks") renderTasks();
     else if (activeTab === "logs") renderCompletionLogs();
     else renderProfile();
+  }
+
+  function formatMmSs(totalSeconds) {
+    const s = Math.max(0, Math.floor(totalSeconds));
+    const mm = String(Math.floor(s / 60)).padStart(2, "0");
+    const ss = String(s % 60).padStart(2, "0");
+    return `${mm}:${ss}`;
+  }
+
+  function startBreakCountdownMonitor() {
+    const tb = cache.todayBreak;
+    if (!tb || !tb.activeBreakType || !tb.activeBreakStart) return;
+    const allowedMins =
+      tb.activeBreakType === "morning"
+        ? Number(tb.morningAllowedMinutes ?? 15)
+        : tb.activeBreakType === "lunch"
+          ? Number(tb.lunchAllowedMinutes ?? 45)
+          : Number(tb.eveningAllowedMinutes ?? 15);
+    const endMs = new Date(tb.activeBreakStart).getTime() + allowedMins * 60000;
+
+    const tick = () => {
+      const remSec = Math.max(0, Math.ceil((endMs - Date.now()) / 1000));
+      const formatted = formatMmSs(remSec);
+      const activeTimerEl = document.getElementById(`break-rem-${tb.activeBreakType}`);
+      if (activeTimerEl) activeTimerEl.textContent = formatted;
+      const cdEl = document.getElementById("break-countdown");
+      if (cdEl) cdEl.textContent = formatted;
+      const pBtn = document.getElementById("punch-in-btn");
+      if (pBtn && remSec > 0) {
+        pBtn.disabled = true;
+        pBtn.textContent = `Break (${formatted})`;
+      }
+      if (remSec <= 0) {
+        clearInterval(breakTimerInterval);
+        breakTimerInterval = null;
+        TKM.request("/api/employee/breaks/end", { method: "POST" })
+          .catch(() => {})
+          .finally(() => {
+            TKM.toast("Break finished. Punch-In is now active.");
+            loadData();
+          });
+      }
+    };
+    tick();
+    breakTimerInterval = setInterval(tick, 1000);
   }
 
   function renderOverview() {
@@ -200,7 +247,7 @@
             </p>
             ${
               cache.bufferSettings
-                ? `<p style="font-size:0.78rem;color:var(--color-canvas-soft);margin-top:0.2rem;">Shift: ${TKM.esc(cache.bufferSettings.shiftStartTime || "09:30")} – ${TKM.esc(cache.bufferSettings.shiftEndTime || "18:30")} (No punch-in after 6:30 PM) &bull; Buffer: ${Number(cache.bufferSettings.punchInBufferMinutes ?? 15)}m &bull; Breaks: ${Number(cache.bufferSettings.morningBreakMinutes ?? 15)}m AM + ${Number(cache.bufferSettings.eveningBreakMinutes ?? 15)}m PM</p>`
+                ? `<p style="font-size:0.78rem;color:var(--color-canvas-soft);margin-top:0.2rem;">Shift: ${TKM.esc(cache.bufferSettings.shiftStartTime || "09:30")} – ${TKM.esc(cache.bufferSettings.shiftEndTime || "18:30")} (No punch-in after 6:30 PM) &bull; Buffer: ${Number(cache.bufferSettings.punchInBufferMinutes ?? 15)}m &bull; Breaks: ${Number(cache.bufferSettings.morningBreakMinutes ?? 15)}m AM + ${Number(cache.bufferSettings.lunchBreakMinutes ?? 45)}m Lunch + ${Number(cache.bufferSettings.eveningBreakMinutes ?? 15)}m PM</p>`
                 : ""
             }
           </div>
@@ -224,40 +271,6 @@
           </div>
         </div>`
       }
-
-      <div class="card">
-        <div class="card-header">
-          <div>
-            <h3>Daily Break Tracker (30m Total)</h3>
-            <small style="color:var(--color-text-muted);">15m Morning + 15m Evening. Starting a break punches you out and activates Punch-In after the break timer. Skip Morning break to claim a 30m Evening break.</small>
-          </div>
-          ${
-            cache.todayBreak && !cache.todayBreak.morningTaken && !cache.todayBreak.morningClaimedToEvening && !cache.todayBreak.activeBreakType
-              ? `<button type="button" class="btn btn-outline btn-sm" id="claim-evening-break-btn">Claim Morning Break to Evening (30m)</button>`
-              : cache.todayBreak && cache.todayBreak.morningClaimedToEvening
-                ? `<span class="badge badge-green">30m Evening Break Claimed</span>`
-                : ""
-          }
-        </div>
-        <div style="display:flex;gap:0.75rem;flex-wrap:wrap;align-items:center;">
-          ${(() => {
-            const tb = cache.todayBreak || { morningAllowedMinutes: 15, eveningAllowedMinutes: 15 };
-            if (tb.activeBreakType) {
-              return `<span class="badge badge-amber">Active ${TKM.esc(tb.activeBreakType)} break: <strong id="break-countdown">--:--</strong></span>
-                      <button type="button" class="btn btn-outline btn-sm" id="end-break-btn">End Break Early</button>`;
-            }
-            const mBtn = tb.morningClaimedToEvening
-              ? `<span class="badge badge-gray">Morning: Claimed to Evening (0m)</span>`
-              : tb.morningTaken
-                ? `<span class="badge badge-green">Morning: Used (${tb.morningMinutesUsed}m)</span>`
-                : `<button type="button" class="btn btn-dark btn-sm" data-start-break="morning">Start Morning Break (${tb.morningAllowedMinutes}m)</button>`;
-            const eBtn = tb.eveningTaken
-              ? `<span class="badge badge-green">Evening: Used (${tb.eveningMinutesUsed}m)</span>`
-              : `<button type="button" class="btn btn-dark btn-sm" data-start-break="evening">Start Evening Break (${tb.eveningAllowedMinutes}m)</button>`;
-            return `${mBtn} ${eBtn}`;
-          })()}
-        </div>
-      </div>
 
       <div class="kpi-grid">
         <button type="button" class="kpi-card is-clickable" data-nav-tab="tasks"><span>Assigned Tasks</span><strong>${assigned}</strong></button>
@@ -320,6 +333,111 @@
     if (punchInBtn) punchInBtn.addEventListener("click", () => handlePunch("punch-in"));
     const punchOutBtn = document.getElementById("punch-out-btn");
     if (punchOutBtn) punchOutBtn.addEventListener("click", () => handlePunch("punch-out"));
+    startBreakCountdownMonitor();
+  }
+
+  function renderBreaks() {
+    const tb = cache.todayBreak || {
+      morningAllowedMinutes: 15,
+      lunchAllowedMinutes: 45,
+      eveningAllowedMinutes: 15,
+      morningTaken: false,
+      lunchTaken: false,
+      eveningTaken: false,
+      morningClaimedToEvening: false,
+      activeBreakType: null,
+      activeBreakStart: null
+    };
+
+    const breaks = [
+      {
+        key: "morning",
+        title: "Morning Break",
+        subtitle: "15 minutes",
+        allowedMins: Number(tb.morningAllowedMinutes ?? 15),
+        taken: Boolean(tb.morningTaken),
+        usedMins: Number(tb.morningMinutesUsed || 0),
+        claimed: Boolean(tb.morningClaimedToEvening)
+      },
+      {
+        key: "lunch",
+        title: "Lunch Break",
+        subtitle: "45 minutes (Anytime)",
+        allowedMins: Number(tb.lunchAllowedMinutes ?? 45),
+        taken: Boolean(tb.lunchTaken),
+        usedMins: Number(tb.lunchMinutesUsed || 0),
+        claimed: false
+      },
+      {
+        key: "evening",
+        title: "Evening Break",
+        subtitle: tb.morningClaimedToEvening ? "30 minutes (Morning claimed)" : "15 minutes",
+        allowedMins: Number(tb.eveningAllowedMinutes ?? 15),
+        taken: Boolean(tb.eveningTaken),
+        usedMins: Number(tb.eveningMinutesUsed || 0),
+        claimed: false
+      }
+    ];
+
+    TKM.els.contentArea.innerHTML = `
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3>Breaks &amp; Remaining Timers</h3>
+            <small style="color:var(--color-text-muted);">Starting any break automatically punches out your active session and activates Punch-In once the break timer completes.</small>
+          </div>
+          ${
+            !tb.morningTaken && !tb.morningClaimedToEvening && !tb.activeBreakType
+              ? `<button type="button" class="btn btn-outline btn-sm" id="claim-evening-break-btn">Claim Morning Break to Evening (30m)</button>`
+              : tb.morningClaimedToEvening
+                ? `<span class="badge badge-green">Morning Claimed to Evening (30m)</span>`
+                : ""
+          }
+        </div>
+
+        <div class="emp-cards-grid">
+          ${breaks
+            .map((b) => {
+              const isActive = tb.activeBreakType === b.key;
+              const initialRemaining = b.claimed || b.taken ? "00:00" : formatMmSs(b.allowedMins * 60);
+              return `
+            <div class="emp-card">
+              <div class="emp-card-head" style="justify-content:space-between;">
+                <div class="emp-card-meta">
+                  <strong>${TKM.esc(b.title)}</strong>
+                  <small>${TKM.esc(b.subtitle)}</small>
+                </div>
+                ${
+                  isActive
+                    ? `<span class="badge badge-amber">Active</span>`
+                    : b.claimed
+                      ? `<span class="badge badge-gray">Claimed</span>`
+                      : b.taken
+                        ? `<span class="badge badge-green">Completed</span>`
+                        : `<span class="badge badge-dark">Available</span>`
+                }
+              </div>
+              <div>
+                <span style="font-size:0.72rem;text-transform:uppercase;letter-spacing:0.06em;color:var(--color-text-muted);font-weight:700;display:block;">Remaining Time</span>
+                <strong id="break-rem-${b.key}" style="font-size:1.65rem;color:var(--color-text-main);">${initialRemaining}</strong>
+              </div>
+              <div class="emp-card-footer">
+                ${
+                  isActive
+                    ? `<button type="button" class="btn btn-primary btn-sm btn-full" id="end-break-btn">End Break Early</button>`
+                    : b.claimed
+                      ? `<small style="color:var(--color-text-muted);">Moved to Evening Break</small>`
+                      : b.taken
+                        ? `<small style="color:var(--color-text-muted);">Used ${b.usedMins} min(s) today</small>`
+                        : `<button type="button" class="btn btn-dark btn-sm btn-full" data-start-break="${b.key}" ${tb.activeBreakType ? "disabled" : ""}>Start ${TKM.esc(b.title)}</button>`
+                }
+              </div>
+            </div>`;
+            })
+            .join("")}
+        </div>
+      </div>
+    `;
 
     const claimBreakBtn = document.getElementById("claim-evening-break-btn");
     if (claimBreakBtn) {
@@ -356,36 +474,7 @@
       );
     }
 
-    const tb = cache.todayBreak;
-    if (tb && tb.activeBreakType && tb.activeBreakStart) {
-      const allowedMins =
-        tb.activeBreakType === "morning" ? Number(tb.morningAllowedMinutes ?? 15) : Number(tb.eveningAllowedMinutes ?? 15);
-      const endMs = new Date(tb.activeBreakStart).getTime() + allowedMins * 60000;
-      const updateBreakCountdown = () => {
-        const remSec = Math.max(0, Math.ceil((endMs - Date.now()) / 1000));
-        const mm = String(Math.floor(remSec / 60)).padStart(2, "0");
-        const ss = String(remSec % 60).padStart(2, "0");
-        const cdEl = document.getElementById("break-countdown");
-        const pBtn = document.getElementById("punch-in-btn");
-        if (cdEl) cdEl.textContent = `${mm}:${ss}`;
-        if (pBtn && remSec > 0) {
-          pBtn.disabled = true;
-          pBtn.textContent = `Break (${mm}:${ss})`;
-        }
-        if (remSec <= 0) {
-          clearInterval(breakTimerInterval);
-          breakTimerInterval = null;
-          TKM.request("/api/employee/breaks/end", { method: "POST" })
-            .catch(() => {})
-            .finally(() => {
-              TKM.toast("Break finished. Punch-In is now active.");
-              loadData();
-            });
-        }
-      };
-      updateBreakCountdown();
-      breakTimerInterval = setInterval(updateBreakCountdown, 1000);
-    }
+    startBreakCountdownMonitor();
   }
 
   function renderTasks() {
