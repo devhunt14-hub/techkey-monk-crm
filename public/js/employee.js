@@ -133,18 +133,61 @@
     sleepWatcherInterval = setInterval(checkRealSleep, 10000);
   }
 
-  function getGpsCoords() {
+  function requestSinglePosition() {
     return new Promise((resolve, reject) => {
       if (!navigator.geolocation) {
-        reject(new Error("Geolocation is not supported by this browser."));
+        reject(new Error("GPS unavailable: Geolocation is not supported by this browser."));
+        return;
+      }
+      if (!window.isSecureContext) {
+        reject(new Error("GPS requires a secure HTTPS connection on mobile and desktop browsers."));
         return;
       }
       navigator.geolocation.getCurrentPosition(
-        (pos) => resolve({ latitude: pos.coords.latitude, longitude: pos.coords.longitude }),
-        (err) => reject(new Error(`GPS access denied or unavailable (${err.message}).`)),
-        { enableHighAccuracy: true, timeout: 10000 }
+        (pos) =>
+          resolve({
+            latitude: pos.coords.latitude,
+            longitude: pos.coords.longitude,
+            accuracy: pos.coords.accuracy,
+            timestamp: pos.timestamp || Date.now()
+          }),
+        (err) => {
+          if (err && err.code === 1) {
+            reject(new Error("Location permission denied. Please enable location access in browser settings and try again."));
+          } else if (err && err.code === 2) {
+            reject(new Error("GPS unavailable. Please turn on device location/GPS and try again."));
+          } else if (err && err.code === 3) {
+            reject(new Error("Location detection timed out. Please move to an area with clearer GPS signal and try again."));
+          } else {
+            reject(new Error(`GPS access denied or unavailable (${err ? err.message : "Unknown error"}).`));
+          }
+        },
+        { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }
       );
     });
+  }
+
+  async function getGpsCoords() {
+    const MAX_ATTEMPTS = 3;
+    const MAX_ACCURACY_METERS = 50;
+    let lastCoords = null;
+
+    for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
+      const coords = await requestSinglePosition();
+      lastCoords = coords;
+      if (typeof coords.accuracy === "number" && Number.isFinite(coords.accuracy) && coords.accuracy <= MAX_ACCURACY_METERS) {
+        return coords;
+      }
+      if (attempt < MAX_ATTEMPTS) {
+        TKM.toast(`Improving GPS accuracy (${Math.round(coords.accuracy || 0)}m)... Retrying (${attempt}/${MAX_ATTEMPTS})`);
+        await new Promise((r) => setTimeout(r, 1500));
+      }
+    }
+
+    const reportedAcc = lastCoords && typeof lastCoords.accuracy === "number" ? `${Math.round(lastCoords.accuracy)}m` : "unknown";
+    throw new Error(
+      `Insufficient GPS accuracy (${reportedAcc}; must be within ${MAX_ACCURACY_METERS}m). Enable High-Accuracy GPS and try again.`
+    );
   }
 
   async function handlePunch(type) {

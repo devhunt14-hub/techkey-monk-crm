@@ -46,6 +46,6 @@ module.exports = {
     address: "No-59/1, Second Floor, RKR Complex, BKR Road, New Siddhapudur, Coimbatore 641044",
     latitude: 11.0168,
     longitude: 76.9558,
-    radiusMeters: 250
+    radiusMeters: 100
   }
 };

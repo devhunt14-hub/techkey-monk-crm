@@ -585,6 +585,126 @@ router.post("/completion-logs", (req, res) => {
   res.status(201).json({ ok: true, logId: logRes.lastInsertRowid, log: { ...logRes.row, project_name: project.project_name } });
 });
 
+const MAX_GPS_ACCURACY_METERS = 50;
+
+function validateAttendanceGps(req, office, employeeId) {
+  const { latitude, longitude, accuracy, timestamp } = req.body || {};
+  const lat = Number(latitude);
+  const lng = Number(longitude);
+  const acc = Number(accuracy);
+
+  if (
+    typeof latitude !== "number" ||
+    typeof longitude !== "number" ||
+    !Number.isFinite(lat) ||
+    !Number.isFinite(lng) ||
+    lat < -90 ||
+    lat > 90 ||
+    lng < -180 ||
+    lng > 180
+  ) {
+    return { ok: false, status: 400, error: "Valid GPS latitude and longitude are required." };
+  }
+
+  if (
+    accuracy === undefined ||
+    accuracy === null ||
+    !Number.isFinite(acc) ||
+    acc <= 0
+  ) {
+    return { ok: false, status: 400, error: "Valid GPS accuracy reading is required." };
+  }
+
+  if (acc > MAX_GPS_ACCURACY_METERS) {
+    return {
+      ok: false,
+      status: 400,
+      error: `Insufficient GPS accuracy (${Math.round(acc)}m; must be within ${MAX_GPS_ACCURACY_METERS}m). Enable high-accuracy GPS and try again.`
+    };
+  }
+
+  const nowIso = new Date().toISOString();
+  const distance = haversineMeters(lat, lng, office.latitude, office.longitude);
+  const geoPayload = {
+    latitude: lat,
+    longitude: lng,
+    accuracy: Math.round(acc),
+    distanceMeters: Math.round(distance),
+    clientTimestamp: timestamp || null,
+    at: nowIso,
+    ua: String(req.headers["user-agent"] || "").slice(0, 120)
+  };
+  const geoEnc = encryptField(JSON.stringify(geoPayload));
+
+  // Basic suspicious location detection: (0,0) null-island or impossible travel speed (> 150 km/h from recent punch)
+  let suspiciousReason = null;
+  if (Math.abs(lat) < 0.0001 && Math.abs(lng) < 0.0001) {
+    suspiciousReason = "Suspicious null-island (0,0) GPS coordinates detected.";
+  } else {
+    const recentAtt = db
+      .all("attendance", (a) => a.employee_id === employeeId && typeof a.punch_in_lat === "number" && typeof a.punch_in_lng === "number")
+      .sort((a, b) => b.id - a.id)[0];
+    if (recentAtt) {
+      const refIso = recentAtt.punch_out_at || recentAtt.punch_in_at;
+      const refLat = recentAtt.punch_out_lat ?? recentAtt.punch_in_lat;
+      const refLng = recentAtt.punch_out_lng ?? recentAtt.punch_in_lng;
+      const elapsedHours = Math.max(1 / 3600, (Date.now() - new Date(refIso).getTime()) / 3600000);
+      if (elapsedHours < 1 && typeof refLat === "number" && typeof refLng === "number") {
+        const jumpMeters = haversineMeters(lat, lng, refLat, refLng);
+        const speedKmh = (jumpMeters / 1000) / elapsedHours;
+        if (jumpMeters > 5000 && speedKmh > 150) {
+          suspiciousReason = `Suspicious location jump (${Math.round(jumpMeters)}m in ${Math.round(elapsedHours * 60)} min).`;
+        }
+      }
+    }
+  }
+
+  if (suspiciousReason) {
+    db.insert("attendance_incidents", {
+      employee_id: employeeId,
+      attendance_id: null,
+      incident_type: "SUSPICIOUS_ACTIVITY",
+      detected_at: nowIso,
+      resumed_at: "",
+      employee_reason: suspiciousReason,
+      inactive_minutes: 0,
+      geo_enc: geoEnc,
+      status: "LOCKED"
+    });
+    broadcastEvent("attendance_updated", { employeeId, action: "suspicious-location" });
+    return {
+      ok: false,
+      status: 403,
+      error: `${suspiciousReason} Attendance blocked and flagged for review.`
+    };
+  }
+
+  if (distance > office.radiusMeters) {
+    db.insert("attendance_incidents", {
+      employee_id: employeeId,
+      attendance_id: null,
+      incident_type: "LOCATION_EXCESS",
+      detected_at: nowIso,
+      resumed_at: "",
+      employee_reason: `Blocked attendance ${Math.round(distance)}m outside office radius (${office.radiusMeters}m, accuracy ${Math.round(acc)}m)`,
+      inactive_minutes: 0,
+      geo_enc: geoEnc,
+      status: "LOGGED"
+    });
+    broadcastEvent("attendance_updated", { employeeId, action: "location-excess" });
+
+    return {
+      ok: false,
+      status: 403,
+      error: `Outside authorized office geofence (${Math.round(distance)}m away; permitted radius is ${office.radiusMeters}m).`,
+      distanceMeters: Math.round(distance),
+      permittedRadius: office.radiusMeters
+    };
+  }
+
+  return { ok: true, latitude: lat, longitude: lng, accuracy: Math.round(acc), distance, geoEnc, nowIso };
+}
+
 router.post("/attendance/punch-in", (req, res) => {
   const bufferSettings = getBufferSettings();
   if (isAfterShiftEnd(bufferSettings)) {
@@ -611,43 +731,15 @@ router.post("/attendance/punch-in", (req, res) => {
     });
   }
 
-  const { latitude, longitude } = req.body || {};
-  if (typeof latitude !== "number" || typeof longitude !== "number") {
-    return res.status(400).json({ error: "Valid GPS latitude and longitude are required." });
-  }
-
   const office = getOfficeSettings();
-  const distance = haversineMeters(latitude, longitude, office.latitude, office.longitude);
-  const geoEnc = encryptField(
-    JSON.stringify({
-      latitude,
-      longitude,
-      distanceMeters: Math.round(distance),
-      at: new Date().toISOString(),
-      ua: String(req.headers["user-agent"] || "").slice(0, 120)
-    })
-  );
-
-  if (distance > office.radiusMeters) {
-    db.insert("attendance_incidents", {
-      employee_id: req.user.employeeId,
-      attendance_id: null,
-      incident_type: "LOCATION_EXCESS",
-      detected_at: new Date().toISOString(),
-      resumed_at: "",
-      employee_reason: `Blocked punch-in ${Math.round(distance)}m outside office radius (${office.radiusMeters}m)`,
-      inactive_minutes: 0,
-      geo_enc: geoEnc,
-      status: "LOGGED"
-    });
-    broadcastEvent("attendance_updated", { employeeId: req.user.employeeId, action: "location-excess" });
-
-    return res.status(403).json({
-      error: `Outside authorized office geofence (${Math.round(distance)}m away; permitted radius is ${office.radiusMeters}m). Encrypted location attempt logged.`,
-      distanceMeters: Math.round(distance),
-      permittedRadius: office.radiusMeters
+  const gps = validateAttendanceGps(req, office, req.user.employeeId);
+  if (!gps.ok) {
+    return res.status(gps.status).json({
+      error: gps.error,
+      ...(gps.distanceMeters !== undefined ? { distanceMeters: gps.distanceMeters, permittedRadius: gps.permittedRadius } : {})
     });
   }
+  const { latitude, longitude, accuracy, distance, geoEnc, nowIso } = gps;
 
   const todayStr = new Date().toISOString().slice(0, 10);
   const active = db.find(
@@ -659,7 +751,6 @@ router.post("/attendance/punch-in", (req, res) => {
     return res.status(400).json({ error: "You are already punched in for today." });
   }
 
-  const nowIso = new Date().toISOString();
   const result = db.insert("attendance", {
     employee_id: req.user.employeeId,
     work_date: todayStr,
@@ -681,7 +772,7 @@ router.post("/attendance/punch-in", (req, res) => {
     "ATTENDANCE_PUNCH_IN",
     "attendance",
     result.lastInsertRowid,
-    `Punched in (${Math.round(distance)}m from office, encrypted)`
+    `Punched in (${Math.round(distance)}m from office, accuracy ${accuracy}m, encrypted)`
   );
   broadcastEvent("attendance_updated", { employeeId: req.user.employeeId, action: "punch-in" });
 
@@ -754,25 +845,17 @@ router.post("/attendance/unlock-repunch", (req, res) => {
     });
   }
 
-  const { reason, latitude, longitude } = req.body || {};
+  const { reason } = req.body || {};
   if (!reason || String(reason).trim().length < 3) {
     return res.status(400).json({ error: "Please provide a clear reason before re-punching in." });
   }
-  if (typeof latitude !== "number" || typeof longitude !== "number") {
-    return res.status(400).json({ error: "Valid GPS latitude and longitude are required." });
-  }
 
   const office = getOfficeSettings();
-  const distance = haversineMeters(latitude, longitude, office.latitude, office.longitude);
-  const geoEnc = encryptField(
-    JSON.stringify({ latitude, longitude, distanceMeters: Math.round(distance), at: new Date().toISOString() })
-  );
-
-  if (distance > office.radiusMeters) {
-    return res.status(403).json({
-      error: `Outside authorized office geofence (${Math.round(distance)}m away; permitted radius is ${office.radiusMeters}m).`
-    });
+  const gps = validateAttendanceGps(req, office, req.user.employeeId);
+  if (!gps.ok) {
+    return res.status(gps.status).json({ error: gps.error });
   }
+  const { latitude, longitude, distance, geoEnc } = gps;
 
   const locked = db
     .all("attendance_incidents", (i) => i.employee_id === req.user.employeeId && i.status === "LOCKED")
@@ -822,19 +905,15 @@ router.post("/attendance/unlock-repunch", (req, res) => {
 });
 
 router.post("/attendance/punch-out", (req, res) => {
-  const { latitude, longitude } = req.body || {};
-  if (typeof latitude !== "number" || typeof longitude !== "number") {
-    return res.status(400).json({ error: "Valid GPS latitude and longitude are required." });
-  }
-
   const office = getOfficeSettings();
-  const distance = haversineMeters(latitude, longitude, office.latitude, office.longitude);
-  if (distance > office.radiusMeters) {
-    return res.status(403).json({
-      error: `Outside authorized office geofence (${Math.round(distance)}m away; permitted radius is ${office.radiusMeters}m).`,
-      distanceMeters: Math.round(distance)
+  const gps = validateAttendanceGps(req, office, req.user.employeeId);
+  if (!gps.ok) {
+    return res.status(gps.status).json({
+      error: gps.error,
+      ...(gps.distanceMeters !== undefined ? { distanceMeters: gps.distanceMeters, permittedRadius: gps.permittedRadius } : {})
     });
   }
+  const { latitude, longitude, accuracy, distance } = gps;
 
   const active = db
     .all("attendance", (a) => a.employee_id === req.user.employeeId && a.status === "Active")
