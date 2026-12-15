@@ -764,8 +764,11 @@
           <form id="edit-emp-form" class="form-grid">
             <div class="form-group"><label>Employee ID</label><input id="ee-empid" value="${TKM.esc(e.emp_id)}" required></div>
             <div class="form-group"><label>Full Name</label><input id="ee-name" value="${TKM.esc(e.full_name)}" required></div>
-            <div class="form-group"><label>Phone</label><input id="ee-phone" value="${TKM.esc(e.phone)}" required></div>
-            <div class="form-group"><label>Email</label><input type="email" id="ee-email" value="${TKM.esc(e.email)}" required></div>
+            <div class="form-group"><label>Phone Number</label><input id="ee-phone" value="${TKM.esc(e.phone)}" required></div>
+            <div class="form-group"><label>Emergency Contact</label><input id="ee-emergency" value="${TKM.esc(e.emergency_contact || "")}" placeholder="e.g. Name - Phone" required></div>
+            <div class="form-group"><label>Email ID</label><input type="email" id="ee-email" value="${TKM.esc(e.email)}" required></div>
+            <div class="form-group"><label>Address</label><input id="ee-address" value="${TKM.esc(e.address || "")}" placeholder="Full residential address" required></div>
+            <div class="form-group"><label>Blood Group</label><input id="ee-blood" value="${TKM.esc(e.blood_group || "")}" required></div>
             <div class="form-group"><label>Designation</label><input id="ee-desig" value="${TKM.esc(e.designation)}" required></div>
             <div class="form-group full">
               <label>Department (Service Slicer)</label>
@@ -779,8 +782,6 @@
             <div class="form-group"><label>Aadhaar Number (Encrypted)</label><input id="ee-aadhaar" value="${TKM.esc(e.aadhaar || "")}" required></div>
             <div class="form-group"><label>PAN Number (Encrypted)</label><input id="ee-pan" value="${TKM.esc(e.pan || "")}" required></div>
             <div class="form-group"><label>Monthly Salary (INR)</label><input type="number" id="ee-salary" min="0" value="${TKM.esc(e.salary || 0)}" required></div>
-            <div class="form-group"><label>Blood Group</label><input id="ee-blood" value="${TKM.esc(e.blood_group || "")}" required></div>
-            <div class="form-group"><label>Emergency Contact</label><input id="ee-emergency" value="${TKM.esc(e.emergency_contact || "")}" placeholder="e.g. Name - Phone" required></div>
             <div class="form-group"><label>LinkedIn URL (Optional)</label><input type="url" id="ee-linkedin" value="${TKM.esc(sl.linkedin || "")}"></div>
             <div class="form-group"><label>Instagram URL (Optional)</label><input type="url" id="ee-instagram" value="${TKM.esc(sl.instagram || "")}"></div>
             <div class="form-group"><label>Facebook URL (Optional)</label><input type="url" id="ee-facebook" value="${TKM.esc(sl.facebook || "")}"></div>
@@ -829,6 +830,7 @@
                 salary: document.getElementById("ee-salary").value,
                 bloodGroup: document.getElementById("ee-blood").value,
                 emergencyContact: document.getElementById("ee-emergency").value.trim(),
+                address: document.getElementById("ee-address").value.trim(),
                 photoUrl: document.getElementById("ee-photo").value.trim(),
                 socialLinks: {
                   linkedin: document.getElementById("ee-linkedin").value.trim(),
@@ -866,8 +868,11 @@
         <form id="new-emp-form" class="form-grid">
           <div class="form-group"><label>Employee ID</label><input id="ne-empid" placeholder="e.g. TKM-EMP-0001" required></div>
           <div class="form-group"><label>Full Name</label><input id="ne-name" required></div>
-          <div class="form-group"><label>Phone</label><input id="ne-phone" required></div>
-          <div class="form-group"><label>Email</label><input type="email" id="ne-email" required></div>
+          <div class="form-group"><label>Phone Number</label><input id="ne-phone" required></div>
+          <div class="form-group"><label>Emergency Contact</label><input id="ne-emergency" placeholder="e.g. Name - Phone" required></div>
+          <div class="form-group"><label>Email ID</label><input type="email" id="ne-email" required></div>
+          <div class="form-group"><label>Address</label><input id="ne-address" placeholder="Full residential address" required></div>
+          <div class="form-group"><label>Blood Group</label><input id="ne-blood" required></div>
           <div class="form-group"><label>Designation</label><input id="ne-desig" required></div>
           <div class="form-group full">
             <label>Department (Service Slicer)</label>
@@ -877,8 +882,6 @@
           <div class="form-group"><label>Aadhaar Number (Encrypted)</label><input id="ne-aadhaar" required></div>
           <div class="form-group"><label>PAN Number (Encrypted)</label><input id="ne-pan" required></div>
           <div class="form-group"><label>Monthly Salary (INR)</label><input type="number" id="ne-salary" min="0" required></div>
-          <div class="form-group"><label>Blood Group</label><input id="ne-blood" required></div>
-          <div class="form-group"><label>Emergency Contact</label><input id="ne-emergency" placeholder="e.g. Name - Phone" required></div>
           <div class="form-group"><label>LinkedIn URL (Optional)</label><input type="url" id="ne-linkedin" placeholder="https://linkedin.com/in/..."></div>
           <div class="form-group"><label>Instagram URL (Optional)</label><input type="url" id="ne-instagram" placeholder="https://instagram.com/..."></div>
           <div class="form-group"><label>Facebook URL (Optional)</label><input type="url" id="ne-facebook" placeholder="https://facebook.com/..."></div>
@@ -925,6 +928,7 @@
             salary: document.getElementById("ne-salary").value,
             bloodGroup: document.getElementById("ne-blood").value,
             emergencyContact: document.getElementById("ne-emergency").value.trim(),
+            address: document.getElementById("ne-address").value.trim(),
             photoUrl: document.getElementById("ne-photo").value.trim(),
             socialLinks: {
               linkedin: document.getElementById("ne-linkedin").value.trim(),
@@ -955,6 +959,7 @@
               salary: empPayload.salary,
               blood_group: empPayload.bloodGroup,
               emergency_contact: empPayload.emergencyContact,
+              address: empPayload.address,
               photo_url: empPayload.photoUrl,
               social_links: empPayload.socialLinks,
               completed_tasks: 0,
@@ -999,6 +1004,7 @@
         <div class="emp-profile-field"><span>Phone</span><strong>${TKM.esc(e.phone || "—")}</strong></div>
         <div class="emp-profile-field"><span>Email</span><strong>${TKM.esc(e.email || "—")}</strong></div>
         <div class="emp-profile-field"><span>Emergency Contact</span><strong>${TKM.esc(e.emergency_contact || "—")}</strong></div>
+        <div class="emp-profile-field"><span>Address</span><strong>${TKM.esc(e.address || "—")}</strong></div>
         <div class="emp-profile-field"><span>Blood Group</span><strong>${TKM.esc(e.blood_group || "—")}</strong></div>
         <div class="emp-profile-field"><span>Aadhaar Number</span><strong>${TKM.esc(e.aadhaar || "—")}</strong></div>
         <div class="emp-profile-field"><span>PAN Number</span><strong>${TKM.esc(e.pan || "—")}</strong></div>

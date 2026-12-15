@@ -276,6 +276,7 @@ router.get("/employees", (req, res) => {
         pan: decryptField(e.pan_enc),
         salary: decryptField(e.salary_enc),
         emergency_contact: e.emergency_contact || "",
+        address: e.address || "",
         social_links: JSON.parse(e.social_links || "{}")
       };
     })
@@ -310,6 +311,7 @@ router.post("/employees", (req, res) => {
     salary,
     bloodGroup,
     emergencyContact,
+    address,
     photoUrl,
     socialLinks,
     joiningDate,
@@ -333,7 +335,8 @@ router.post("/employees", (req, res) => {
     salary === undefined ||
     salary === "" ||
     !String(bloodGroup || "").trim() ||
-    !String(emergencyContact || "").trim()
+    !String(emergencyContact || "").trim() ||
+    !String(address || "").trim()
   ) {
     return res.status(400).json({ error: "All employee details are required (except social media links)." });
   }
@@ -362,6 +365,7 @@ router.post("/employees", (req, res) => {
       salary_enc: encryptField(salary || "0"),
       blood_group: (bloodGroup || "").trim(),
       emergency_contact: String(emergencyContact || "").trim(),
+      address: String(address || "").trim(),
       social_links: JSON.stringify(socialLinks || {}),
       photo_url: cleanPhoto,
       joining_date: joiningDate || new Date().toISOString().slice(0, 10),
@@ -397,6 +401,7 @@ router.put("/employees/:id", (req, res) => {
     salary,
     bloodGroup,
     emergencyContact,
+    address,
     photoUrl,
     socialLinks,
     joiningDate,
@@ -418,7 +423,8 @@ router.put("/employees/:id", (req, res) => {
     salary === undefined ||
     salary === "" ||
     !String(bloodGroup || "").trim() ||
-    !String(emergencyContact || "").trim()
+    !String(emergencyContact || "").trim() ||
+    !String(address || "").trim()
   ) {
     return res.status(400).json({ error: "All employee details are required (except social media links)." });
   }
@@ -436,6 +442,8 @@ router.put("/employees/:id", (req, res) => {
       blood_group: (bloodGroup ?? emp.blood_group).trim(),
       emergency_contact:
         emergencyContact !== undefined ? String(emergencyContact).trim() : (emp.emergency_contact || ""),
+      address:
+        address !== undefined ? String(address).trim() : (emp.address || ""),
       photo_url: cleanPhoto !== undefined ? cleanPhoto : (emp.photo_url || ""),
       social_links: JSON.stringify(socialLinks || JSON.parse(emp.social_links || "{}")),
       joining_date: joiningDate || emp.joining_date,

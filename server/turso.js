@@ -78,6 +78,7 @@ const SCHEMA_STATEMENTS = [
     salary_enc TEXT DEFAULT '',
     blood_group TEXT DEFAULT '',
     emergency_contact TEXT DEFAULT '',
+    address TEXT DEFAULT '',
     social_links TEXT DEFAULT '{}',
     photo_url TEXT DEFAULT '',
     joining_date TEXT NOT NULL,
@@ -273,6 +274,9 @@ async function ensureSchema() {
     const colNames = empCols.rows.map((r) => r.name);
     if (!colNames.includes("emergency_contact")) {
       await c.execute("ALTER TABLE employees ADD COLUMN emergency_contact TEXT DEFAULT ''");
+    }
+    if (!colNames.includes("address")) {
+      await c.execute("ALTER TABLE employees ADD COLUMN address TEXT DEFAULT ''");
     }
 
     // Migrate projects.client_id and tasks.project_id to nullable if previously NOT NULL
