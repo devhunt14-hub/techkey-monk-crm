@@ -203,6 +203,62 @@ router.patch("/profile/photo", (req, res) => {
   res.json({ ok: true, photoUrl: clean });
 });
 
+router.post("/tasks", (req, res) => {
+  const { projectId, title, description, priority, dueDate } = req.body || {};
+  const cleanTitle = String(title || "").trim();
+  if (!cleanTitle) {
+    return res.status(400).json({ error: "Task title is required." });
+  }
+
+  let validProjectId = null;
+  if (projectId !== undefined && projectId !== null && projectId !== "") {
+    const proj = db.getById("projects", Number(projectId));
+    if (!proj) return res.status(404).json({ error: "Project not found." });
+    validProjectId = proj.id;
+  }
+
+  const validPriorities = ["Low", "Medium", "High", "Urgent"];
+  const nextPriority = validPriorities.includes(priority) ? priority : "Medium";
+
+  const tRes = db.insert("tasks", {
+    project_id: validProjectId,
+    assigned_to_employee_id: req.user.employeeId,
+    assigned_by_user_id: req.user.id,
+    title: cleanTitle,
+    description: String(description || "").trim(),
+    priority: nextPriority,
+    status: "Accepted",
+    progress_percent: 0,
+    submission_link: "",
+    completion_notes: "",
+    due_date: String(dueDate || "").trim(),
+    updated_at: db.nowSql()
+  });
+
+  db.insert("task_history", {
+    task_id: tRes.lastInsertRowid,
+    action: "EMPLOYEE_CREATED",
+    from_employee_id: null,
+    to_employee_id: req.user.employeeId,
+    performed_by_user_id: req.user.id,
+    note: "Task created by employee"
+  });
+
+  const admins = db.all("users", (u) => u.role === "ADMIN");
+  admins.forEach((a) =>
+    createNotification(
+      a.id,
+      "Employee Created Task",
+      `${req.user.full_name} created task "${cleanTitle}".`,
+      "task"
+    )
+  );
+
+  recordAudit(req.user, "TASK_CREATED", "task", tRes.lastInsertRowid, cleanTitle);
+  broadcastEvent("task_updated", { taskId: tRes.lastInsertRowid });
+  res.status(201).json({ ok: true, id: tRes.lastInsertRowid });
+});
+
 router.post("/tasks/:id/respond", (req, res) => {
   const { action, progressPercent, submissionLink, completionNotes } = req.body || {};
   const task = db.find(

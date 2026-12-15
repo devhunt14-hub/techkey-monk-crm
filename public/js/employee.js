@@ -285,7 +285,10 @@
     const { tasks } = cache;
     TKM.els.contentArea.innerHTML = `
       <div class="card">
-        <div class="card-header"><h3>Assigned Tasks</h3></div>
+        <div class="card-header">
+          <h3>Assigned Tasks</h3>
+          <button type="button" class="btn btn-primary btn-sm" id="emp-create-task-btn">+ Create Task</button>
+        </div>
         <div class="table-wrap task-table-scroll">
           <table class="data-table task-table-single">
             <thead>
@@ -345,6 +348,53 @@
     TKM.els.contentArea.querySelectorAll("[data-task-update]").forEach((btn) =>
       btn.addEventListener("click", () => openTaskUpdateModal(Number(btn.dataset.taskUpdate)))
     );
+
+    document.getElementById("emp-create-task-btn").addEventListener("click", () => {
+      const projects = cache.projects || [];
+      TKM.openModal(
+        "Create Task",
+        `
+        <form id="emp-create-task-form" class="form-grid">
+          <div class="form-group"><label>Project (Optional)</label>
+            <select id="et-proj">
+              <option value="">No Project (Standalone Task)</option>
+              ${projects.map((p) => `<option value="${p.id}">${TKM.esc(p.project_name)}</option>`).join("")}
+            </select>
+          </div>
+          <div class="form-group"><label>Priority</label>
+            <select id="et-priority">
+              <option>Low</option>
+              <option selected>Medium</option>
+              <option>High</option>
+              <option>Urgent</option>
+            </select>
+          </div>
+          <div class="form-group full"><label>Task Title</label><input id="et-title" required></div>
+          <div class="form-group"><label>Due Date</label><input type="date" id="et-due"></div>
+          <div class="form-group full"><label>Description</label><textarea id="et-desc" rows="3" placeholder="Describe the task..."></textarea></div>
+          <div class="form-group full"><button type="submit" class="btn btn-primary btn-full">Create Task</button></div>
+        </form>`
+      );
+      document.getElementById("emp-create-task-form").addEventListener("submit", (e) => {
+        e.preventDefault();
+        TKM.safeRun(async () => {
+          const projVal = document.getElementById("et-proj").value;
+          await TKM.request("/api/employee/tasks", {
+            method: "POST",
+            body: JSON.stringify({
+              projectId: projVal ? Number(projVal) : null,
+              priority: document.getElementById("et-priority").value,
+              title: document.getElementById("et-title").value,
+              dueDate: document.getElementById("et-due").value,
+              description: document.getElementById("et-desc").value
+            })
+          });
+          TKM.closeModal();
+          TKM.toast("Task created.");
+          await loadData();
+        });
+      });
+    });
   }
 
   function openAskTransferModal(taskId) {
