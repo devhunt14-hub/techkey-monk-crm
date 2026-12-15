@@ -159,6 +159,23 @@
     return `₹${Number(num || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   }
 
+  function formatLocalTime(ts) {
+    if (!ts) return "";
+    const raw = String(ts).trim();
+    const iso = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/.test(raw)
+      ? `${raw.replace(" ", "T")}Z`
+      : raw;
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return raw;
+    return d.toLocaleString("en-IN", {
+      day: "2-digit",
+      month: "short",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: true
+    });
+  }
+
   function statusBadge(status) {
     const s = String(status || "");
     if (["Completed", "Paid", "Accepted"].includes(s)) return `<span class="badge badge-green">${esc(s)}</span>`;
@@ -695,6 +712,7 @@
     request,
     esc,
     formatINR,
+    formatLocalTime,
     statusBadge,
     renderSocialIcons,
     safeRun,

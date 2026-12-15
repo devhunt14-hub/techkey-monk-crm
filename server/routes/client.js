@@ -130,7 +130,8 @@ router.post("/projects/:id/feedback", (req, res) => {
     seen_at: "",
     employee_reply: "",
     replied_at: "",
-    replied_by_employee_id: null
+    replied_by_employee_id: null,
+    created_at: new Date().toISOString()
   });
 
   if (project.assigned_employee_id) {

@@ -946,8 +946,8 @@
                   <div style="display:flex;justify-content:space-between;gap:0.5rem;align-items:center;">
                     <strong>${TKM.esc(fb.project_name)} — ${TKM.esc(fb.client_name)}</strong>
                     <div style="display:flex;align-items:center;gap:0.45rem;">
-                      <span style="font-weight:700;font-size:0.8rem;color:#0099FF;">&#10003;&#10003; Seen</span>
-                      <small style="color:var(--color-text-muted);">${TKM.esc(fb.created_at || "")}</small>
+                      <span style="font-weight:700;font-size:0.8rem;color:#0099FF;">&#10003;&#10003; Seen${fb.seen_at ? ` (${TKM.esc(TKM.formatLocalTime(fb.seen_at))})` : ""}</span>
+                      <small style="color:var(--color-text-muted);">${TKM.esc(TKM.formatLocalTime(fb.created_at))}</small>
                     </div>
                   </div>
                   ${fb.comment_text ? `<p style="margin:0.25rem 0;font-size:0.86rem;">${TKM.esc(fb.comment_text)}</p>` : ""}

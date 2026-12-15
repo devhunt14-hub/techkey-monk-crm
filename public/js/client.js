@@ -153,8 +153,8 @@
                       <li class="timeline-item">
                         <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;">
                           <div style="font-size:0.72rem;color:var(--color-text-muted);">
-                            ${TKM.esc(fb.created_at || "")}
-                            <span title="${isSeen ? `Seen by team${fb.seen_at ? ` at ${fb.seen_at}` : ""}` : "Sent (not seen yet)"}" style="margin-left:0.4rem;font-weight:700;font-size:0.82rem;letter-spacing:-0.08em;color:${isSeen ? "#0099FF" : "#98A2B3"};">${isSeen ? "&#10003;&#10003;" : "&#10003;"}</span>
+                            ${TKM.esc(TKM.formatLocalTime(fb.created_at))}
+                            <span title="${isSeen ? `Seen by team${fb.seen_at ? ` at ${TKM.formatLocalTime(fb.seen_at)}` : ""}` : "Sent (not seen yet)"}" style="margin-left:0.4rem;font-weight:700;font-size:0.82rem;letter-spacing:-0.08em;color:${isSeen ? "#0099FF" : "#98A2B3"};">${isSeen ? "&#10003;&#10003;" : "&#10003;"}</span>
                           </div>
                           ${
                             !isSeen
@@ -171,6 +171,7 @@
                           fb.employee_reply
                             ? `<div style="margin-top:0.4rem;padding:0.45rem 0.65rem;border-radius:6px;background:var(--color-bg-subtle, #f2f4f7);border-left:3px solid #0099FF;font-size:0.8rem;">
                                 <strong>${TKM.esc(fb.replied_by_name || "Team")} replied:</strong> ${TKM.esc(fb.employee_reply)}
+                                ${fb.replied_at ? `<div style="font-size:0.68rem;color:var(--color-text-muted);margin-top:0.15rem;">${TKM.esc(TKM.formatLocalTime(fb.replied_at))}</div>` : ""}
                               </div>`
                             : ""
                         }
