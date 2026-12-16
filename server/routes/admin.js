@@ -626,6 +626,14 @@ router.delete("/employees/:id", (req, res) => {
   const emp = db.getById("employees", Number(req.params.id));
   if (!emp) return res.status(404).json({ error: "Employee not found." });
 
+  // Clean up employee-specific settings caches (breaks, heartbeat, leaves)
+  const breakPrefix = `emp_break:${emp.id}:`;
+  const hbKey = `emp_heartbeat:${emp.id}`;
+  db.all("settings", (s) => String(s.key || "").startsWith(breakPrefix) || s.key === hbKey)
+    .forEach((s) => db.deleteSetting(s.key));
+  const remainingLeaves = getEmployeeLeaves().filter((l) => Number(l.employeeId) !== emp.id);
+  setEmployeeLeaves(remainingLeaves);
+
   db.removeById("users", emp.user_id);
   recordAudit(req.user, "EMPLOYEE_DELETED", "employee", emp.id, `${emp.full_name} (${emp.emp_id})`);
   broadcastEvent("employee_updated", { employeeId: emp.id });

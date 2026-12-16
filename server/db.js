@@ -227,6 +227,14 @@ const db = {
     markDirty("settings");
   },
 
+  deleteSetting(key) {
+    const idx = tables.settings.findIndex((r) => r.key === key);
+    if (idx === -1) return { changes: 0 };
+    tables.settings.splice(idx, 1);
+    markDirty("settings");
+    return { changes: 1 };
+  },
+
   consumeDirtyTables() {
     const list = Array.from(dirtyTables);
     dirtyTables.clear();
