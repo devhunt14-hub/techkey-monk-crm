@@ -294,6 +294,12 @@
     const pending = tasks.filter((t) => t.status === "Pending").length;
     const completed = tasks.filter((t) => t.status === "Completed").length;
     const assignedProjects = projects.length;
+    const acceptedProjects = projects.filter((p) =>
+      ["Accepted", "In Progress", "Under Review", "Client Review"].includes(p.status)
+    ).length;
+    const pendingProjects = projects.filter((p) =>
+      ["Pending", "Not Started", "Assigned", "On Hold"].includes(p.status)
+    ).length;
     const completedProjects = projects.filter((p) => p.status === "Completed").length;
     const isPunchedIn = todayAttendance && todayAttendance.status === "Active";
 
@@ -366,6 +372,8 @@
         <button type="button" class="kpi-card is-accent is-clickable" data-nav-tab="tasks"><span>Pending Tasks</span><strong>${pending}</strong></button>
         <button type="button" class="kpi-card is-clickable" data-nav-tab="tasks"><span>Completed Tasks</span><strong>${completed}</strong></button>
         <button type="button" class="kpi-card is-clickable" data-nav-tab="logs"><span>Assigned Projects</span><strong>${assignedProjects}</strong></button>
+        <button type="button" class="kpi-card is-clickable" data-nav-tab="logs"><span>Accepted Projects</span><strong>${acceptedProjects}</strong></button>
+        <button type="button" class="kpi-card is-accent is-clickable" data-nav-tab="logs"><span>Pending Projects</span><strong>${pendingProjects}</strong></button>
         <button type="button" class="kpi-card is-clickable" data-nav-tab="logs"><span>Completed Projects</span><strong>${completedProjects}</strong></button>
       </div>
 
