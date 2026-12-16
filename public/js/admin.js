@@ -1061,10 +1061,79 @@
 
   async function openEmployeeActivityModal(empId) {
     const data = await TKM.request(`/api/admin/employees/${empId}/activity`);
-    const { employee, summary, attendance, incidents } = data;
-    const total = Math.max(1, summary.activeMinutes + summary.inactiveMinutes);
-    const activePct = Math.round((summary.activeMinutes / total) * 100);
-    const inactivePct = 100 - activePct;
+    const {
+      employee,
+      todayDate,
+      todaySummary = { activeMinutes: 0, inactiveMinutes: 0, incidentInactiveMinutes: 0, breakMinutes: 0 },
+      summary,
+      todayAttendance = [],
+      previousAttendance = [],
+      todayBreaks = [],
+      previousBreaks = [],
+      todayIncidents = [],
+      previousIncidents = []
+    } = data;
+
+    const formatMins = (mins) => `${(Number(mins || 0) / 60).toFixed(2)}h (${Number(mins || 0)}m)`;
+    const capPct = (activeM, inactiveM) => {
+      const t = activeM + inactiveM;
+      if (t <= 0) return { activePct: 100, inactivePct: 0 };
+      const a = Math.round((activeM / t) * 100);
+      return { activePct: a, inactivePct: 100 - a };
+    };
+    const todayBar = capPct(todaySummary.activeMinutes, todaySummary.inactiveMinutes);
+    const allBar = capPct(summary.activeMinutes, summary.inactiveMinutes);
+
+    const renderAttendanceRows = (list, emptyText) =>
+      list.length === 0
+        ? `<p style="font-size:0.82rem;color:var(--color-text-muted);">${emptyText}</p>`
+        : list
+            .map(
+              (a) => `
+          <div style="border-left:4px solid #10B981;background:#ECFDF5;padding:0.55rem 0.8rem;border-radius:8px;font-size:0.82rem;display:flex;justify-content:space-between;align-items:center;gap:0.5rem;flex-wrap:wrap;">
+            <div>
+              <strong>${TKM.esc(a.work_date)}</strong> &bull; ${new Date(a.punch_in_at).toLocaleTimeString()} – ${a.punch_out_at ? new Date(a.punch_out_at).toLocaleTimeString() : "Active"}
+            </div>
+            <span class="badge ${a.status === "Active" ? "badge-blue" : "badge-green"}">${a.total_minutes}m (${TKM.esc(a.status)})</span>
+          </div>`
+            )
+            .join("");
+
+    const renderBreakRows = (list, emptyText) =>
+      list.length === 0
+        ? `<p style="font-size:0.82rem;color:var(--color-text-muted);">${emptyText}</p>`
+        : list
+            .map((b) => {
+              const label = b.type ? b.type.charAt(0).toUpperCase() + b.type.slice(1) : "Break";
+              const timeWindow = b.startAt
+                ? `${new Date(b.startAt).toLocaleTimeString()} – ${b.endAt ? new Date(b.endAt).toLocaleTimeString() : "Active Now"}`
+                : "Time not recorded";
+              return `
+          <div style="border-left:4px solid #F59E0B;background:#FFFBEB;padding:0.55rem 0.8rem;border-radius:8px;font-size:0.82rem;display:flex;justify-content:space-between;align-items:center;gap:0.5rem;flex-wrap:wrap;">
+            <div>
+              <strong>${TKM.esc(b.date)}</strong> &bull; <strong>${TKM.esc(label)} Break</strong> &bull; ${TKM.esc(timeWindow)}
+            </div>
+            <span class="badge ${b.active ? "badge-blue" : "badge-gray"}">${b.minutes}m${b.active ? " (Running)" : ""}</span>
+          </div>`;
+            })
+            .join("");
+
+    const renderIncidentRows = (list, emptyText) =>
+      list.length === 0
+        ? `<p style="font-size:0.82rem;color:var(--color-text-muted);">${emptyText}</p>`
+        : list
+            .map(
+              (inc) => `
+          <div style="border-left:4px solid #F33A3A;background:#FEF2F2;padding:0.6rem 0.8rem;border-radius:8px;font-size:0.82rem;">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <strong style="color:#991B1B;">${TKM.esc(inc.incident_type)}</strong>
+              <span class="badge ${inc.status === "LOCKED" ? "badge-red" : "badge-gray"}">${TKM.esc(inc.status)}</span>
+            </div>
+            <div>Detected: ${new Date(inc.detected_at).toLocaleString()} ${inc.resumed_at ? `| Resumed: ${new Date(inc.resumed_at).toLocaleString()} (${inc.inactive_minutes}m inactive)` : ""}</div>
+            ${inc.employee_reason ? `<div><strong>Reason:</strong> ${TKM.esc(inc.employee_reason)}</div>` : ""}
+          </div>`
+            )
+            .join("");
 
     TKM.openModal(
       `Activity Capsule — ${employee.full_name} (${employee.emp_id})`,
@@ -1082,53 +1151,71 @@
         ${summary.hasLockedIncident ? `<span class="badge badge-red" style="margin-left:auto;">SYSTEM OFF / LOCKED</span>` : `<span class="badge badge-green" style="margin-left:auto;">NORMAL</span>`}
       </div>
 
-      <div style="margin-bottom:1.25rem;">
-        <div class="capsule-bar" title="Green = Active Hours, Red = Inactive / System Off">
-          <div class="capsule-seg-active" style="width:${summary.activeMinutes === 0 && summary.inactiveMinutes === 0 ? 100 : activePct}%"></div>
-          <div class="capsule-seg-inactive" style="width:${summary.activeMinutes === 0 && summary.inactiveMinutes === 0 ? 0 : inactivePct}%"></div>
+      <div style="background:var(--color-surface-soft, #F8FAFC);border:1px solid var(--color-border-light);border-radius:10px;padding:0.9rem;margin-bottom:1rem;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.45rem;">
+          <strong style="font-size:0.86rem;">Today's Summary (${TKM.esc(todayDate || "Today")})</strong>
+          <span style="font-size:0.76rem;color:var(--color-text-muted);">Breaks: ${todaySummary.breakMinutes}m &bull; System Off: ${todaySummary.incidentInactiveMinutes}m</span>
+        </div>
+        <div class="capsule-bar" title="Green = Active Hours Today, Red = Inactive (Breaks + System Off) Today">
+          <div class="capsule-seg-active" style="width:${todayBar.activePct}%"></div>
+          <div class="capsule-seg-inactive" style="width:${todayBar.inactivePct}%"></div>
         </div>
         <div class="capsule-legend">
-          <span><i class="legend-dot" style="background:#10B981;"></i>Active Hours: ${(summary.activeMinutes / 60).toFixed(2)}h (${summary.activeMinutes}m)</span>
-          <span><i class="legend-dot" style="background:#F33A3A;"></i>Inactive / System Off: ${(summary.inactiveMinutes / 60).toFixed(2)}h (${summary.inactiveMinutes}m)</span>
+          <span><i class="legend-dot" style="background:#10B981;"></i>Today Active: ${formatMins(todaySummary.activeMinutes)}</span>
+          <span><i class="legend-dot" style="background:#F33A3A;"></i>Today Inactive (Breaks + System Off): ${formatMins(todaySummary.inactiveMinutes)}</span>
         </div>
       </div>
 
-      <h4 style="font-size:0.85rem;margin-bottom:0.5rem;">System Off / Sleep / Incident History</h4>
-      <div style="display:flex;flex-direction:column;gap:0.5rem;margin-bottom:1rem;">
-        ${
-          incidents.length === 0
-            ? `<p style="font-size:0.82rem;color:var(--color-text-muted);">No system off or suspicious activity incidents recorded.</p>`
-            : incidents
-                .map(
-                  (inc) => `
-              <div style="border-left:4px solid #F33A3A;background:#FEF2F2;padding:0.6rem 0.8rem;border-radius:8px;font-size:0.82rem;">
-                <div style="display:flex;justify-content:space-between;align-items:center;">
-                  <strong style="color:#991B1B;">${TKM.esc(inc.incident_type)}</strong>
-                  <span class="badge ${inc.status === "LOCKED" ? "badge-red" : "badge-gray"}">${TKM.esc(inc.status)}</span>
-                </div>
-                <div>Detected: ${new Date(inc.detected_at).toLocaleString()} ${inc.resumed_at ? `| Resumed: ${new Date(inc.resumed_at).toLocaleString()} (${inc.inactive_minutes}m inactive)` : ""}</div>
-                ${inc.employee_reason ? `<div><strong>Reason:</strong> ${TKM.esc(inc.employee_reason)}</div>` : ""}
-              </div>`
-                )
-                .join("")
-        }
+      <h4 style="font-size:0.85rem;margin-bottom:0.45rem;">Today's Attendance Activity (${todayAttendance.length})</h4>
+      <div style="display:flex;flex-direction:column;gap:0.4rem;margin-bottom:0.95rem;">
+        ${renderAttendanceRows(todayAttendance, "No attendance sessions recorded today.")}
       </div>
 
-      <h4 style="font-size:0.85rem;margin-bottom:0.5rem;">Active Attendance Sessions</h4>
-      <div style="display:flex;flex-direction:column;gap:0.45rem;">
-        ${
-          attendance.length === 0
-            ? `<p style="font-size:0.82rem;color:var(--color-text-muted);">No attendance sessions yet.</p>`
-            : attendance
-                .slice(0, 8)
-                .map(
-                  (a) => `
-              <div style="border-left:4px solid #10B981;background:#ECFDF5;padding:0.55rem 0.8rem;border-radius:8px;font-size:0.82rem;">
-                <strong>${TKM.esc(a.work_date)}</strong> &bull; ${new Date(a.punch_in_at).toLocaleTimeString()} – ${a.punch_out_at ? new Date(a.punch_out_at).toLocaleTimeString() : "Active"} (${a.total_minutes}m)
-              </div>`
-                )
-                .join("")
-        }
+      <h4 style="font-size:0.85rem;margin-bottom:0.45rem;">Today's Breaks Taken (${todayBreaks.length})</h4>
+      <div style="display:flex;flex-direction:column;gap:0.4rem;margin-bottom:0.95rem;">
+        ${renderBreakRows(todayBreaks, "No breaks taken today.")}
+      </div>
+
+      ${
+        todayIncidents.length > 0
+          ? `
+        <h4 style="font-size:0.85rem;margin-bottom:0.45rem;">Today's Incidents (${todayIncidents.length})</h4>
+        <div style="display:flex;flex-direction:column;gap:0.45rem;margin-bottom:1rem;">
+          ${renderIncidentRows(todayIncidents, "")}
+        </div>`
+          : ""
+      }
+
+      <hr style="border:none;border-top:1px solid var(--color-border-light);margin:1rem 0;">
+
+      <div style="margin-bottom:1rem;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.45rem;">
+          <strong style="font-size:0.86rem;">Overall History Summary (All Time)</strong>
+          <span style="font-size:0.76rem;color:var(--color-text-muted);">Total Breaks: ${summary.breakMinutes || 0}m &bull; System Off: ${summary.incidentInactiveMinutes || 0}m</span>
+        </div>
+        <div class="capsule-bar" title="Green = Active Hours, Red = Inactive (Breaks + System Off)">
+          <div class="capsule-seg-active" style="width:${allBar.activePct}%"></div>
+          <div class="capsule-seg-inactive" style="width:${allBar.inactivePct}%"></div>
+        </div>
+        <div class="capsule-legend">
+          <span><i class="legend-dot" style="background:#10B981;"></i>Total Active Hours: ${formatMins(summary.activeMinutes)}</span>
+          <span><i class="legend-dot" style="background:#F33A3A;"></i>Total Inactive Hours: ${formatMins(summary.inactiveMinutes)}</span>
+        </div>
+      </div>
+
+      <h4 style="font-size:0.85rem;margin-bottom:0.45rem;">Previous Attendance History (${previousAttendance.length})</h4>
+      <div style="display:flex;flex-direction:column;gap:0.4rem;max-height:200px;overflow-y:auto;margin-bottom:0.95rem;">
+        ${renderAttendanceRows(previousAttendance, "No previous attendance history.")}
+      </div>
+
+      <h4 style="font-size:0.85rem;margin-bottom:0.45rem;">Previous Breaks History (${previousBreaks.length})</h4>
+      <div style="display:flex;flex-direction:column;gap:0.4rem;max-height:180px;overflow-y:auto;margin-bottom:0.95rem;">
+        ${renderBreakRows(previousBreaks, "No previous breaks recorded.")}
+      </div>
+
+      <h4 style="font-size:0.85rem;margin-bottom:0.45rem;">Previous System Off / Sleep / Incident History (${previousIncidents.length})</h4>
+      <div style="display:flex;flex-direction:column;gap:0.45rem;max-height:180px;overflow-y:auto;">
+        ${renderIncidentRows(previousIncidents, "No previous system off or suspicious activity incidents recorded.")}
       </div>`
     );
   }

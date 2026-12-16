@@ -109,7 +109,8 @@ function getTodayBreakState(employeeId, bufferSettings) {
     lunchAllowedMinutes: lunchLimit,
     eveningAllowedMinutes: eveningLimit,
     activeBreakType: null,
-    activeBreakStart: null
+    activeBreakStart: null,
+    breakLogs: []
   };
   if (!raw) return defaults;
   try {
@@ -143,6 +144,13 @@ function completeBreakIfElapsed(employeeId, bufferSettings) {
   const allowedMs = allowedMins * 60000;
   if (elapsedMs >= allowedMs) {
     const mins = Math.max(allowedMins, Math.round(elapsedMs / 60000));
+    if (!Array.isArray(state.breakLogs)) state.breakLogs = [];
+    state.breakLogs.push({
+      type: state.activeBreakType,
+      startAt: state.activeBreakStart,
+      endAt: new Date(new Date(state.activeBreakStart).getTime() + allowedMs).toISOString(),
+      minutes: mins
+    });
     if (state.activeBreakType === "morning") {
       state.morningTaken = true;
       state.morningMinutesUsed += mins;
@@ -1176,6 +1184,7 @@ router.post("/breaks/start", (req, res) => {
   state.activeBreakType = type;
   state.activeBreakStart = nowIso;
   saveTodayBreakState(req.user.employeeId, state);
+  broadcastEvent("attendance_updated", { employeeId: req.user.employeeId, action: "break-start" });
   res.json({ ok: true, todayBreak: state, punchedOut: autoPunchedOut });
 });
 
@@ -1186,6 +1195,13 @@ router.post("/breaks/end", (req, res) => {
     return res.status(400).json({ error: "No active break running." });
   }
   const mins = Math.max(1, Math.round((Date.now() - new Date(state.activeBreakStart).getTime()) / 60000));
+  if (!Array.isArray(state.breakLogs)) state.breakLogs = [];
+  state.breakLogs.push({
+    type: state.activeBreakType,
+    startAt: state.activeBreakStart,
+    endAt: new Date().toISOString(),
+    minutes: mins
+  });
   if (state.activeBreakType === "morning") {
     state.morningTaken = true;
     state.morningMinutesUsed += mins;
@@ -1199,6 +1215,7 @@ router.post("/breaks/end", (req, res) => {
   state.activeBreakType = null;
   state.activeBreakStart = null;
   saveTodayBreakState(req.user.employeeId, state);
+  broadcastEvent("attendance_updated", { employeeId: req.user.employeeId, action: "break-end" });
   res.json({ ok: true, todayBreak: state });
 });
 

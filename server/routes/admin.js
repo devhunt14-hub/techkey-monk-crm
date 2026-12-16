@@ -1,6 +1,6 @@
 const express = require("express");
 const { db, createNotification, recordAudit, getOfficeSettings, getBufferSettings, getCompanyLeaves, setCompanyLeaves, ALLOWED_UI_FONTS, nextCode } = require("../db");
-const { evaluateEmployeeDeductions } = require("../attendancePolicy");
+const { evaluateEmployeeDeductions, getIstParts } = require("../attendancePolicy");
 const { requireAuth, requireRole, hashPassword, encryptField, decryptField, getClientIp } = require("../security");
 const { broadcastEvent } = require("../events");
 
@@ -543,18 +543,113 @@ router.get("/employees/:id/activity", (req, res) => {
   const emp = db.getById("employees", Number(req.params.id));
   if (!emp) return res.status(404).json({ error: "Employee not found." });
 
-  const attendance = db
+  const todayIst = getIstParts().dateStr;
+  const todayUtc = new Date().toISOString().slice(0, 10);
+  const isTodayDate = (d) => d === todayIst || d === todayUtc;
+  const toIstDate = (iso) => (iso ? getIstParts(new Date(iso)).dateStr : "");
+
+  const allAttendance = db
     .all("attendance", (a) => a.employee_id === emp.id)
     .sort((a, b) => b.id - a.id)
-    .slice(0, 30);
+    .map((a) => {
+      const liveMins =
+        a.status === "Active" && a.punch_in_at
+          ? Math.max(1, Math.round((Date.now() - new Date(a.punch_in_at).getTime()) / 60000))
+          : Number(a.total_minutes || 0);
+      return {
+        ...a,
+        total_minutes: liveMins
+      };
+    });
 
-  const incidents = db
+  const todayAttendance = allAttendance.filter(
+    (a) => isTodayDate(a.work_date) || isTodayDate(toIstDate(a.punch_in_at))
+  );
+  const previousAttendance = allAttendance.filter(
+    (a) => !isTodayDate(a.work_date) && !isTodayDate(toIstDate(a.punch_in_at))
+  );
+
+  const allIncidents = db
     .all("attendance_incidents", (i) => i.employee_id === emp.id)
-    .sort((a, b) => b.id - a.id)
-    .slice(0, 50);
+    .sort((a, b) => b.id - a.id);
 
-  const activeMinutes = attendance.reduce((sum, a) => sum + Number(a.total_minutes || 0), 0);
-  const inactiveMinutes = incidents.reduce((sum, i) => sum + Number(i.inactive_minutes || 0), 0);
+  const todayIncidents = allIncidents.filter(
+    (i) => isTodayDate(String(i.detected_at || "").slice(0, 10)) || isTodayDate(toIstDate(i.detected_at))
+  );
+  const previousIncidents = allIncidents.filter(
+    (i) => !isTodayDate(String(i.detected_at || "").slice(0, 10)) && !isTodayDate(toIstDate(i.detected_at))
+  );
+
+  const breakPrefix = `emp_break:${emp.id}:`;
+  const breakRows = db.all("settings", (r) => String(r.key || "").startsWith(breakPrefix));
+  const allBreaks = [];
+
+  for (const row of breakRows) {
+    const dateFromKey = String(row.key || "").slice(breakPrefix.length);
+    let parsed = null;
+    try {
+      parsed = JSON.parse(row.value);
+    } catch {
+      continue;
+    }
+    if (!parsed || typeof parsed !== "object") continue;
+    const breakDate = parsed.date || dateFromKey;
+    const logs = Array.isArray(parsed.breakLogs) ? parsed.breakLogs : [];
+
+    if (logs.length > 0) {
+      for (const item of logs) {
+        allBreaks.push({
+          date: breakDate,
+          type: item.type || "break",
+          startAt: item.startAt || null,
+          endAt: item.endAt || null,
+          minutes: Number(item.minutes || 0),
+          active: false
+        });
+      }
+    } else {
+      if (Number(parsed.morningMinutesUsed || 0) > 0) {
+        allBreaks.push({ date: breakDate, type: "morning", startAt: null, endAt: null, minutes: Number(parsed.morningMinutesUsed), active: false });
+      }
+      if (Number(parsed.lunchMinutesUsed || 0) > 0) {
+        allBreaks.push({ date: breakDate, type: "lunch", startAt: null, endAt: null, minutes: Number(parsed.lunchMinutesUsed), active: false });
+      }
+      if (Number(parsed.eveningMinutesUsed || 0) > 0) {
+        allBreaks.push({ date: breakDate, type: "evening", startAt: null, endAt: null, minutes: Number(parsed.eveningMinutesUsed), active: false });
+      }
+    }
+
+    if (parsed.activeBreakType && parsed.activeBreakStart) {
+      const elapsedMins = Math.max(1, Math.round((Date.now() - new Date(parsed.activeBreakStart).getTime()) / 60000));
+      allBreaks.push({
+        date: breakDate,
+        type: parsed.activeBreakType,
+        startAt: parsed.activeBreakStart,
+        endAt: null,
+        minutes: elapsedMins,
+        active: true
+      });
+    }
+  }
+
+  allBreaks.sort((a, b) => {
+    const cmpDate = String(b.date || "").localeCompare(String(a.date || ""));
+    if (cmpDate !== 0) return cmpDate;
+    return String(b.startAt || "").localeCompare(String(a.startAt || ""));
+  });
+
+  const todayBreaks = allBreaks.filter((b) => isTodayDate(b.date));
+  const previousBreaks = allBreaks.filter((b) => !isTodayDate(b.date));
+
+  const todayActiveMinutes = todayAttendance.reduce((sum, a) => sum + Number(a.total_minutes || 0), 0);
+  const todayIncidentInactiveMinutes = todayIncidents.reduce((sum, i) => sum + Number(i.inactive_minutes || 0), 0);
+  const todayBreakMinutes = todayBreaks.reduce((sum, b) => sum + Number(b.minutes || 0), 0);
+  const todayInactiveMinutes = todayIncidentInactiveMinutes + todayBreakMinutes;
+
+  const activeMinutes = allAttendance.reduce((sum, a) => sum + Number(a.total_minutes || 0), 0);
+  const incidentInactiveMinutes = allIncidents.reduce((sum, i) => sum + Number(i.inactive_minutes || 0), 0);
+  const breakMinutes = allBreaks.reduce((sum, b) => sum + Number(b.minutes || 0), 0);
+  const inactiveMinutes = incidentInactiveMinutes + breakMinutes;
 
   res.json({
     employee: {
@@ -565,13 +660,28 @@ router.get("/employees/:id/activity", (req, res) => {
       department: emp.department,
       photo_url: emp.photo_url
     },
+    todayDate: todayIst,
+    todaySummary: {
+      activeMinutes: todayActiveMinutes,
+      inactiveMinutes: todayInactiveMinutes,
+      incidentInactiveMinutes: todayIncidentInactiveMinutes,
+      breakMinutes: todayBreakMinutes
+    },
     summary: {
       activeMinutes,
       inactiveMinutes,
-      hasLockedIncident: incidents.some((i) => i.status === "LOCKED")
+      incidentInactiveMinutes,
+      breakMinutes,
+      hasLockedIncident: allIncidents.some((i) => i.status === "LOCKED")
     },
-    attendance,
-    incidents
+    todayAttendance,
+    previousAttendance,
+    todayBreaks,
+    previousBreaks,
+    todayIncidents,
+    previousIncidents,
+    attendance: allAttendance,
+    incidents: allIncidents
   });
 });
 
