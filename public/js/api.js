@@ -27,7 +27,7 @@
   };
 
   function applyFont(fontName) {
-    const resolved = FONT_MAP[fontName] ? fontName : "Figtree";
+    const resolved = FONT_MAP[fontName] ? fontName : "Inter";
     document.documentElement.style.setProperty("--font-family-primary", FONT_MAP[resolved]);
     try {
       localStorage.setItem("tkm_ui_font", resolved);

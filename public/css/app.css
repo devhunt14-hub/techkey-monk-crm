@@ -15,7 +15,7 @@
   --color-text-muted: #828A99;
   --color-text-inverse: #FFFFFF;
 
-  --font-family-primary: 'Figtree', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-family-primary: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --radius-sm: 6px;
   --radius-md: 12px;
   --radius-lg: 20px;
@@ -39,6 +39,7 @@ html {
 
 body {
   font-family: var(--font-family-primary);
+  font-weight: 400;
   color: var(--color-text-body);
   background-color: var(--color-surface-light);
   line-height: 1.55;
@@ -433,7 +434,7 @@ button {
 
 .form-group label {
   font-size: 0.8rem;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--color-text-main);
 }
 
@@ -664,6 +665,7 @@ button {
 
 .topbar-title {
   font-size: 1.25rem;
+  font-weight: 700;
 }
 
 .topbar-right {
@@ -1148,6 +1150,7 @@ button {
   display: block;
   color: var(--color-text-main);
   font-size: 0.96rem;
+  font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1215,6 +1218,11 @@ button {
   padding: 0.85rem 0.9rem;
   border-bottom: 1px solid rgba(18, 22, 32, 0.06);
   vertical-align: middle;
+  font-weight: 400;
+}
+
+.data-table td strong {
+  font-weight: 600;
 }
 
 .data-table tr:last-child td {
