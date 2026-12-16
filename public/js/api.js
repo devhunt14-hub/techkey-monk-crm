@@ -232,17 +232,131 @@
     toastTimer = setTimeout(() => toastEl.classList.remove("is-visible"), 2800);
   }
 
+  function getModalDraftKey(form, title) {
+    if (!form) return null;
+    const formKey = form.id || form.getAttribute("name") || "modal-form";
+    const titleKey = String(title || document.getElementById("modal-title")?.textContent || "").trim();
+    return `tkm_draft:${formKey}:${titleKey}`;
+  }
+
+  function saveModalDraft(form, title) {
+    const key = getModalDraftKey(form, title);
+    if (!key) return false;
+    const data = {};
+    let count = 0;
+    form.querySelectorAll("input, select, textarea").forEach((el, idx) => {
+      if (el.type === "password" || el.type === "file" || el.type === "submit" || el.type === "button") return;
+      const fieldKey = el.id || el.name || `idx_${idx}`;
+      if (el.type === "checkbox" || el.type === "radio") {
+        data[fieldKey] = { checked: el.checked };
+      } else {
+        data[fieldKey] = { value: el.value };
+      }
+      count += 1;
+    });
+    if (count === 0) return false;
+    try {
+      localStorage.setItem(key, JSON.stringify(data));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function clearModalDraft(form, title) {
+    const key = getModalDraftKey(form, title);
+    if (!key) return;
+    try {
+      localStorage.removeItem(key);
+    } catch {
+      // ignore
+    }
+  }
+
+  function restoreModalDraft(form, title) {
+    const key = getModalDraftKey(form, title);
+    if (!key) return;
+    let raw = null;
+    try {
+      raw = localStorage.getItem(key);
+    } catch {
+      return;
+    }
+    if (!raw) return;
+    let data = null;
+    try {
+      data = JSON.parse(raw);
+    } catch {
+      return;
+    }
+    if (!data || typeof data !== "object") return;
+
+    let restored = 0;
+    form.querySelectorAll("input, select, textarea").forEach((el, idx) => {
+      if (el.type === "password" || el.type === "file" || el.type === "submit" || el.type === "button") return;
+      const fieldKey = el.id || el.name || `idx_${idx}`;
+      if (!(fieldKey in data)) return;
+      const saved = data[fieldKey];
+      if (el.type === "checkbox" || el.type === "radio") {
+        el.checked = Boolean(saved.checked);
+      } else if (saved.value !== undefined) {
+        el.value = saved.value;
+      }
+      restored += 1;
+    });
+
+    if (restored > 0) {
+      form.dataset.dirty = "1";
+      const banner = document.createElement("div");
+      banner.className = "modal-draft-banner";
+      banner.style.cssText =
+        "grid-column:1/-1;display:flex;justify-content:space-between;align-items:center;gap:0.5rem;padding:0.45rem 0.75rem;margin-bottom:0.5rem;border-radius:6px;background:rgba(243,58,58,0.08);border:1px solid rgba(243,58,58,0.25);font-size:0.78rem;";
+      banner.innerHTML = `<span><strong>Draft restored</strong> from your previous session.</span><button type="button" class="btn btn-sm discard-draft-btn" style="padding:0.18rem 0.55rem;font-size:0.72rem;">Discard Draft</button>`;
+      form.prepend(banner);
+      banner.querySelector(".discard-draft-btn").addEventListener("click", () => {
+        clearModalDraft(form, title);
+        banner.remove();
+        delete form.dataset.dirty;
+        form.reset();
+        toast("Draft discarded.");
+      });
+    }
+  }
+
   function openModal(title, html) {
     document.getElementById("modal-title").textContent = title;
-    document.getElementById("modal-body").innerHTML = html;
+    const modalBody = document.getElementById("modal-body");
+    modalBody.innerHTML = html;
     document.getElementById("app-modal").hidden = false;
+    const form = modalBody.querySelector("form");
+    if (form) {
+      restoreModalDraft(form, title);
+      const markDirty = () => {
+        form.dataset.dirty = "1";
+        saveModalDraft(form, title);
+      };
+      form.addEventListener("input", markDirty);
+      form.addEventListener("change", markDirty);
+      form.addEventListener("submit", () => {
+        delete form.dataset.dirty;
+        clearModalDraft(form, title);
+      });
+    }
   }
 
   function closeModal() {
     const modal = document.getElementById("app-modal");
     if (!modal) return;
+    const modalBody = document.getElementById("modal-body");
+    const form = modalBody ? modalBody.querySelector("form") : null;
+    const title = document.getElementById("modal-title")?.textContent || "";
+    if (form && form.dataset.dirty === "1") {
+      if (saveModalDraft(form, title)) {
+        toast("Saved as draft.");
+      }
+    }
     modal.hidden = true;
-    document.getElementById("modal-body").innerHTML = "";
+    if (modalBody) modalBody.innerHTML = "";
   }
 
   async function loadNotifications() {
@@ -654,7 +768,9 @@
 
     document.getElementById("modal-close-btn").addEventListener("click", closeModal);
     document.getElementById("app-modal").addEventListener("click", (e) => {
-      if (e.target.id === "app-modal") closeModal();
+      if (e.target.id === "app-modal" && !document.querySelector("#modal-body form")) {
+        closeModal();
+      }
     });
 
     syncUiFont();
