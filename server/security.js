@@ -117,6 +117,73 @@ function haversineMeters(lat1, lon1, lat2, lon2) {
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
+function normalizeIp(ip) {
+  let clean = String(ip || "").trim();
+  if (!clean) return "";
+  if (clean.startsWith("::ffff:")) clean = clean.slice(7);
+  if (clean === "::1") clean = "127.0.0.1";
+  return clean;
+}
+
+function getClientIp(req) {
+  const xff = req.headers["x-forwarded-for"];
+  if (xff) {
+    const first = String(xff).split(",")[0];
+    if (first && first.trim()) return normalizeIp(first);
+  }
+  const candidates = [
+    req.headers["x-vercel-forwarded-for"],
+    req.headers["cf-connecting-ip"],
+    req.headers["x-real-ip"],
+    req.ip,
+    req.socket && req.socket.remoteAddress
+  ];
+  for (const c of candidates) {
+    const n = normalizeIp(c);
+    if (n) return n;
+  }
+  return "";
+}
+
+function ipv4ToInt(ip) {
+  const parts = ip.split(".");
+  if (parts.length !== 4) return null;
+  let num = 0;
+  for (const part of parts) {
+    if (!/^\d+$/.test(part)) return null;
+    const oct = Number(part);
+    if (oct < 0 || oct > 255) return null;
+    num = (num << 8) + oct;
+  }
+  return num >>> 0;
+}
+
+function isIpInOfficeWifi(clientIp, allowedIps) {
+  const ip = normalizeIp(clientIp);
+  if (!ip || !Array.isArray(allowedIps) || allowedIps.length === 0) return false;
+  const ipInt = ipv4ToInt(ip);
+
+  for (const rawEntry of allowedIps) {
+    const entry = normalizeIp(rawEntry);
+    if (!entry) continue;
+    if (entry === ip) return true;
+
+    if (entry.includes("/") && ipInt !== null) {
+      const [netStr, prefixStr] = entry.split("/");
+      const netInt = ipv4ToInt(netStr);
+      const prefix = Number(prefixStr);
+      if (netInt !== null && Number.isInteger(prefix) && prefix >= 0 && prefix <= 32) {
+        const mask = prefix === 0 ? 0 : (~0 << (32 - prefix)) >>> 0;
+        if ((ipInt & mask) === (netInt & mask)) return true;
+      }
+    } else if (entry.endsWith(".*")) {
+      const prefix = entry.slice(0, -1);
+      if (ip.startsWith(prefix)) return true;
+    }
+  }
+  return false;
+}
+
 module.exports = {
   hashPassword,
   verifyPassword,
@@ -126,5 +193,7 @@ module.exports = {
   verifyToken,
   requireAuth,
   requireRole,
-  haversineMeters
+  haversineMeters,
+  getClientIp,
+  isIpInOfficeWifi
 };

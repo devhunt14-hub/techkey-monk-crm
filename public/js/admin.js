@@ -52,6 +52,7 @@
       tasks: tasks.tasks,
       attendance: attendance.records,
       officeGeofence: attendance.officeGeofence,
+      currentClientIp: attendance.currentClientIp || "",
       bufferSettings: attendance.bufferSettings || {},
       companyLeaves: attendance.companyLeaves || [],
       deductionSummary: attendance.deductionSummary || [],
@@ -1771,13 +1772,21 @@
       <div class="card">
         <div class="card-header">
           <div>
-            <h3>Office Geofence Settings</h3>
-            <small style="color:var(--color-text-muted);">Configure separate office coordinates for Mobile GPS and Laptop/Desktop Wi-Fi positioning.</small>
+            <h3>Office Geofence &amp; Wi-Fi Settings</h3>
+            <small style="color:var(--color-text-muted);">Configure authorized Office Wi-Fi Public IPs (when set, employees must be connected to Office Wi-Fi to punch in) and fallback GPS coordinates.</small>
           </div>
         </div>
         <form id="geofence-form" class="form-grid">
           <div class="form-group"><label>Office Name</label><input id="gf-name" value="${TKM.esc(g.name)}" required></div>
           <div class="form-group"><label>Permitted Radius (meters)</label><input type="number" id="gf-rad" value="${g.radiusMeters}" min="25" max="5000" required></div>
+          <div class="form-group full">
+            <label>Authorized Office Wi-Fi Public IPs / CIDRs (comma-separated)</label>
+            <div style="display:flex;gap:0.5rem;flex-wrap:wrap;align-items:center;">
+              <input type="text" id="gf-wifi-ips" style="flex:1 1 280px;" value="${TKM.esc((g.officeWifiIps || []).join(", "))}" placeholder="e.g. 49.205.112.10, 103.45.22.0/24 (leave empty to use GPS)">
+              <button type="button" class="btn btn-outline btn-sm" id="use-current-wifi-ip-btn">Use Current Wi-Fi IP (${TKM.esc(cache.currentClientIp || "—")})</button>
+            </div>
+            <small style="color:var(--color-text-muted);display:block;margin-top:0.25rem;">When one or more Office Wi-Fi IPs are saved, employees connected to the office Wi-Fi can punch in without GPS. Leave empty to use GPS geofence.</small>
+          </div>
           <div class="form-group"><label>Mobile Latitude</label><input type="number" step="any" id="gf-mlat" value="${mLat}" required></div>
           <div class="form-group"><label>Mobile Longitude</label><input type="number" step="any" id="gf-mlng" value="${mLng}" required></div>
           <div class="form-group"><label>Laptop / Desktop Latitude</label><input type="number" step="any" id="gf-dlat" value="${dLat}" required></div>
@@ -1855,6 +1864,26 @@
       </div>
     `;
 
+    const useCurrentWifiBtn = document.getElementById("use-current-wifi-ip-btn");
+    if (useCurrentWifiBtn) {
+      useCurrentWifiBtn.addEventListener("click", () => {
+        if (!cache.currentClientIp) {
+          TKM.toast("Current Wi-Fi IP could not be detected.");
+          return;
+        }
+        const input = document.getElementById("gf-wifi-ips");
+        const existing = input.value
+          .split(/[\n,;]+/)
+          .map((s) => s.trim())
+          .filter(Boolean);
+        if (!existing.includes(cache.currentClientIp)) {
+          existing.push(cache.currentClientIp);
+          input.value = existing.join(", ");
+        }
+        TKM.toast(`Added current Wi-Fi IP: ${cache.currentClientIp}`);
+      });
+    }
+
     document.getElementById("geofence-form").addEventListener("submit", (e) => {
       e.preventDefault();
       TKM.safeRun(async () => {
@@ -1862,6 +1891,7 @@
           name: document.getElementById("gf-name").value,
           address: g.address || "",
           radiusMeters: Number(document.getElementById("gf-rad").value),
+          officeWifiIps: document.getElementById("gf-wifi-ips").value,
           mobileLatitude: Number(document.getElementById("gf-mlat").value),
           mobileLongitude: Number(document.getElementById("gf-mlng").value),
           desktopLatitude: Number(document.getElementById("gf-dlat").value),

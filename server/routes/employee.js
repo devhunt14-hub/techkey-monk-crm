@@ -1,7 +1,7 @@
 const express = require("express");
 const { db, createNotification, recordAudit, getOfficeSettings, getBufferSettings } = require("../db");
 const { getIstParts, parseTimeMinutes } = require("../attendancePolicy");
-const { requireAuth, requireRole, decryptField, encryptField, haversineMeters } = require("../security");
+const { requireAuth, requireRole, decryptField, encryptField, haversineMeters, getClientIp, isIpInOfficeWifi } = require("../security");
 const { broadcastEvent } = require("../events");
 
 const router = express.Router();
@@ -278,6 +278,10 @@ router.get("/dashboard", (req, res) => {
     .filter(Boolean);
 
   const office = getOfficeSettings();
+  const officeWifiIps = Array.isArray(office.officeWifiIps) ? office.officeWifiIps : [];
+  const wifiGeofenceEnabled = officeWifiIps.length > 0;
+  const clientIp = getClientIp(req);
+  const wifiConnected = wifiGeofenceEnabled ? isIpInOfficeWifi(clientIp, officeWifiIps) : false;
   const bufferSettings = getBufferSettings();
   const bufferRules = db
     .all("buffer_rules", (r) => r.is_active === 1)
@@ -317,7 +321,12 @@ router.get("/dashboard", (req, res) => {
     },
     recentLogs,
     projectFeedback,
-    officeGeofence: office,
+    officeGeofence: {
+      ...office,
+      wifiGeofenceEnabled,
+      wifiConnected,
+      clientIp
+    },
     bufferSettings,
     bufferRules,
     lockedIncident,
@@ -679,6 +688,51 @@ const MAX_MOBILE_GPS_ACCURACY_METERS = 50;
 const MAX_DESKTOP_GPS_ACCURACY_METERS = 500;
 
 function validateAttendanceGps(req, office, employeeId) {
+  const officeWifiIps = Array.isArray(office && office.officeWifiIps) ? office.officeWifiIps : [];
+  if (officeWifiIps.length > 0) {
+    const clientIp = getClientIp(req);
+    const nowIso = new Date().toISOString();
+    const wifiPayload = {
+      mode: "OFFICE_WIFI",
+      ip: clientIp,
+      at: nowIso,
+      ua: String(req.headers["user-agent"] || "").slice(0, 120)
+    };
+    const geoEnc = encryptField(JSON.stringify(wifiPayload));
+
+    if (!isIpInOfficeWifi(clientIp, officeWifiIps)) {
+      db.insert("attendance_incidents", {
+        employee_id: employeeId,
+        attendance_id: null,
+        incident_type: "WIFI_OUTSIDE",
+        detected_at: nowIso,
+        resumed_at: "",
+        employee_reason: `Blocked attendance: not connected to authorized Office Wi-Fi (IP: ${clientIp || "unknown"})`,
+        inactive_minutes: 0,
+        geo_enc: geoEnc,
+        status: "LOGGED"
+      });
+      broadcastEvent("attendance_updated", { employeeId, action: "wifi-outside" });
+      return {
+        ok: false,
+        status: 403,
+        error: `Punch-in is only allowed when connected to the authorized Office Wi-Fi (your IP: ${clientIp || "unknown"}). Please connect to Office Wi-Fi and try again.`
+      };
+    }
+
+    return {
+      ok: true,
+      latitude: Number(office.latitude ?? office.desktopLatitude ?? 0),
+      longitude: Number(office.longitude ?? office.desktopLongitude ?? 0),
+      accuracy: 0,
+      distance: 0,
+      geoEnc,
+      nowIso,
+      mode: "OFFICE_WIFI",
+      clientIp
+    };
+  }
+
   const { latitude, longitude, accuracy, timestamp } = req.body || {};
   const lat = Number(latitude);
   const lng = Number(longitude);
@@ -843,7 +897,7 @@ router.post("/attendance/punch-in", (req, res) => {
       ...(gps.distanceMeters !== undefined ? { distanceMeters: gps.distanceMeters, permittedRadius: gps.permittedRadius } : {})
     });
   }
-  const { latitude, longitude, accuracy, distance, geoEnc, nowIso } = gps;
+  const { latitude, longitude, accuracy, distance, geoEnc, nowIso, mode, clientIp } = gps;
 
   const todayStr = new Date().toISOString().slice(0, 10);
   const active = db.find(
@@ -876,7 +930,9 @@ router.post("/attendance/punch-in", (req, res) => {
     "ATTENDANCE_PUNCH_IN",
     "attendance",
     result.lastInsertRowid,
-    `Punched in (${Math.round(distance)}m from office, accuracy ${accuracy}m, encrypted)`
+    mode === "OFFICE_WIFI"
+      ? `Punched in via Office Wi-Fi (${clientIp})`
+      : `Punched in (${Math.round(distance)}m from office, accuracy ${accuracy}m, encrypted)`
   );
   broadcastEvent("attendance_updated", { employeeId: req.user.employeeId, action: "punch-in" });
 
@@ -884,7 +940,8 @@ router.post("/attendance/punch-in", (req, res) => {
     ok: true,
     attendanceId: result.lastInsertRowid,
     punchInAt: nowIso,
-    distanceMeters: Math.round(distance)
+    distanceMeters: Math.round(distance),
+    mode: mode || "GPS"
   });
 });
 

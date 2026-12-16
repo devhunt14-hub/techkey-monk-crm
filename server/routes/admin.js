@@ -1,7 +1,7 @@
 const express = require("express");
 const { db, createNotification, recordAudit, getOfficeSettings, getBufferSettings, getCompanyLeaves, setCompanyLeaves, ALLOWED_UI_FONTS, nextCode } = require("../db");
 const { evaluateEmployeeDeductions } = require("../attendancePolicy");
-const { requireAuth, requireRole, hashPassword, encryptField, decryptField } = require("../security");
+const { requireAuth, requireRole, hashPassword, encryptField, decryptField, getClientIp } = require("../security");
 const { broadcastEvent } = require("../events");
 
 const router = express.Router();
@@ -52,7 +52,8 @@ router.get("/dashboard", (req, res) => {
       pendingQuotations,
       generatedInvoices: invoices.length
     },
-    officeGeofence: getOfficeSettings()
+    officeGeofence: getOfficeSettings(),
+    currentClientIp: getClientIp(req)
   });
 });
 
@@ -1019,6 +1020,7 @@ router.get("/attendance", (req, res) => {
   res.json({
     records,
     officeGeofence: getOfficeSettings(),
+    currentClientIp: getClientIp(req),
     bufferSettings,
     companyLeaves,
     deductionSummary,
@@ -1155,7 +1157,8 @@ router.put("/settings/geofence", (req, res) => {
     mobileLongitude,
     desktopLatitude,
     desktopLongitude,
-    radiusMeters
+    radiusMeters,
+    officeWifiIps
   } = req.body || {};
 
   const mLat = Number(mobileLatitude ?? latitude);
@@ -1173,6 +1176,14 @@ router.put("/settings/geofence", (req, res) => {
   ) {
     return res.status(400).json({ error: "Mobile coordinates, Desktop/Laptop coordinates, and radiusMeters must be valid numbers." });
   }
+
+  const rawIps = Array.isArray(officeWifiIps)
+    ? officeWifiIps
+    : String(officeWifiIps || "").split(/[\n,;]+/);
+  const normalizedWifiIps = Array.from(
+    new Set(rawIps.map((ip) => String(ip || "").trim()).filter(Boolean))
+  );
+
   const updated = {
     name: name || "Techkey Monk HQ",
     address: address || "",
@@ -1182,7 +1193,8 @@ router.put("/settings/geofence", (req, res) => {
     mobileLongitude: mLng,
     desktopLatitude: dLat,
     desktopLongitude: dLng,
-    radiusMeters: Math.max(25, Math.min(5000, rad))
+    radiusMeters: Math.max(25, Math.min(5000, rad)),
+    officeWifiIps: normalizedWifiIps
   };
   db.setSetting("office_geofence", JSON.stringify(updated));
   recordAudit(
@@ -1190,7 +1202,7 @@ router.put("/settings/geofence", (req, res) => {
     "GEOFENCE_UPDATED",
     "settings",
     "office_geofence",
-    `Mobile: ${mLat},${mLng} | Desktop: ${dLat},${dLng} (${updated.radiusMeters}m)`
+    `Mobile: ${mLat},${mLng} | Desktop: ${dLat},${dLng} (${updated.radiusMeters}m) | WiFi IPs: ${normalizedWifiIps.join(", ") || "None"}`
   );
   broadcastEvent("attendance_updated", { summary: "Office geofence configuration updated" });
   res.json({ ok: true, officeGeofence: updated });

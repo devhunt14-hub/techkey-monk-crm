@@ -193,15 +193,23 @@
 
   async function handlePunch(type) {
     try {
-      TKM.toast("Verifying office GPS location...");
-      const coords = await getGpsCoords();
+      const wifiMode = Boolean(cache && cache.officeGeofence && cache.officeGeofence.wifiGeofenceEnabled);
+      let payload = {};
+      if (wifiMode) {
+        TKM.toast("Verifying Office Wi-Fi...");
+      } else {
+        TKM.toast("Verifying office GPS location...");
+        payload = await getGpsCoords();
+      }
       const res = await TKM.request(`/api/employee/attendance/${type}`, {
         method: "POST",
-        body: JSON.stringify({ ...coords })
+        body: JSON.stringify(payload)
       });
       TKM.toast(
         type === "punch-in"
-          ? `Punched in (${res.distanceMeters}m from office)`
+          ? res.mode === "OFFICE_WIFI"
+            ? "Punched in (Office Wi-Fi verified)"
+            : `Punched in (${res.distanceMeters}m from office)`
           : `Punched out (${res.totalMinutes} mins recorded)`
       );
       await loadData();
@@ -212,8 +220,14 @@
 
   async function handleUnlockRepunch(reason) {
     try {
-      TKM.toast("Verifying GPS & unlocking punch-in...");
-      const coords = await getGpsCoords();
+      const wifiMode = Boolean(cache && cache.officeGeofence && cache.officeGeofence.wifiGeofenceEnabled);
+      let coords = {};
+      if (wifiMode) {
+        TKM.toast("Verifying Office Wi-Fi & unlocking punch-in...");
+      } else {
+        TKM.toast("Verifying GPS & unlocking punch-in...");
+        coords = await getGpsCoords();
+      }
       await TKM.request("/api/employee/attendance/unlock-repunch", {
         method: "POST",
         body: JSON.stringify({ reason, ...coords })
@@ -328,7 +342,19 @@
                 : todayAttendance
                   ? "Punched Out — Ready to Re-Punch In"
                   : "Ready to Punch In"
-            } <span style="font-size:0.74rem;font-weight:600;color:var(--color-canvas-soft);margin-left:0.35rem;">(${officeGeofence.radiusMeters}m GPS)</span></div>
+            } <span style="font-size:0.74rem;font-weight:600;color:${
+              officeGeofence.wifiGeofenceEnabled
+                ? officeGeofence.wifiConnected
+                  ? "#86EFAC"
+                  : "#FCA5A5"
+                : "var(--color-canvas-soft)"
+            };margin-left:0.35rem;">(${
+              officeGeofence.wifiGeofenceEnabled
+                ? officeGeofence.wifiConnected
+                  ? "Office Wi-Fi Connected"
+                  : "Connect to Office Wi-Fi"
+                : `${officeGeofence.radiusMeters}m GPS`
+            })</span></div>
             <p style="font-size:0.76rem;color:rgba(255,255,255,0.72);">
               ${TKM.esc(officeGeofence.name)} &bull; In: ${
                 todayAttendance ? new Date(todayAttendance.punch_in_at).toLocaleTimeString() : "--"

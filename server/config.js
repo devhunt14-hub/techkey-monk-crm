@@ -50,6 +50,7 @@ module.exports = {
     mobileLongitude: 77.0146456,
     desktopLatitude: 11.0519611,
     desktopLongitude: 77.0146456,
-    radiusMeters: 100
+    radiusMeters: 100,
+    officeWifiIps: []
   }
 };
