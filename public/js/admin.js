@@ -3017,6 +3017,8 @@
       if (adminAcctBtn && !adminAcctBtn.dataset.bound) {
         adminAcctBtn.dataset.bound = "1";
         adminAcctBtn.addEventListener("click", () => {
+          const dropdown = document.getElementById("font-settings-dropdown");
+          if (dropdown) dropdown.hidden = true;
           const curUser = TKM.state.user || {};
           openResetPasswordModal({
             title: "Reset Admin Username & Password",
