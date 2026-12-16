@@ -291,15 +291,13 @@
     const { tasks, projects = [], todayAttendance, monthlySummary, profile, officeGeofence, lockedIncident } = cache;
     const assigned = tasks.length;
     const accepted = tasks.filter((t) => t.status === "Accepted" || t.status === "In Progress").length;
-    const pending = tasks.filter((t) => t.status === "Pending").length;
+    const pending = tasks.filter((t) => t.status !== "Completed").length;
     const completed = tasks.filter((t) => t.status === "Completed").length;
     const assignedProjects = projects.length;
     const acceptedProjects = projects.filter((p) =>
       ["Accepted", "In Progress", "Under Review", "Client Review"].includes(p.status)
     ).length;
-    const pendingProjects = projects.filter((p) =>
-      ["Pending", "Not Started", "Assigned", "On Hold"].includes(p.status)
-    ).length;
+    const pendingProjects = projects.filter((p) => p.status !== "Completed").length;
     const completedProjects = projects.filter((p) => p.status === "Completed").length;
     const isPunchedIn = todayAttendance && todayAttendance.status === "Active";
 
