@@ -2565,9 +2565,9 @@
                 <span class="badge badge-dark" style="font-size:0.78rem;">${TKM.esc(displayQuoteNum)}</span>
               </div>
             </div>
-            <div style="display:flex;gap:0.75rem;flex-wrap:wrap;align-items:flex-end;">
-              <div class="form-group" style="margin:0;"><label>Issued Date</label><input type="date" id="qf-issued-date" value="${TKM.esc(isEdit ? q.quotation_date : todayStr)}" style="width:160px;max-width:100%;" required></div>
-              <div class="form-group" style="margin:0;"><label>Valid Date</label><input type="date" id="qf-valid-date" value="${TKM.esc(isEdit ? q.validity_date : validDefaultStr)}" style="width:160px;max-width:100%;" required></div>
+            <div class="form-grid" style="gap:0.65rem;">
+              <div class="form-group"><label>Issued Date</label><input type="date" id="qf-issued-date" value="${TKM.esc(isEdit ? q.quotation_date : todayStr)}" required></div>
+              <div class="form-group"><label>Valid Date</label><input type="date" id="qf-valid-date" value="${TKM.esc(isEdit ? q.validity_date : validDefaultStr)}" required></div>
             </div>
           </div>
 
@@ -2598,7 +2598,6 @@
                 : `<option value="Sent">Send Immediately</option><option value="Draft">Save as Draft</option>`
             }</select>
           </div>
-          <div class="form-group"><label>Client Name (Optional)</label><input id="qf-bill-name" value="${TKM.esc(billTo.clientName || "")}" placeholder="Optional"></div>
           <div class="form-group"><label>Company Name (Optional)</label><input id="qf-bill-company" value="${TKM.esc(billTo.companyName || "")}" placeholder="Optional"></div>
           <div class="form-group"><label>Phone Number (Optional)</label><input id="qf-bill-phone" value="${TKM.esc(billTo.phone || "")}" placeholder="Optional"></div>
           <div class="form-group"><label>Email (Optional)</label><input type="email" id="qf-bill-email" value="${TKM.esc(billTo.email || "")}" placeholder="Optional"></div>
@@ -2773,7 +2772,6 @@
 
       const fillBillToFromClient = (c) => {
         if (!c) return;
-        document.getElementById("qf-bill-name").value = c.client_name || "";
         document.getElementById("qf-bill-company").value = c.company_name || "";
         document.getElementById("qf-bill-phone").value = c.phone || "";
         document.getElementById("qf-bill-email").value = c.email || "";
@@ -2819,7 +2817,6 @@
           fillBillToFromClient(matched);
         } else {
           qfClientSelect.value = "";
-          document.getElementById("qf-bill-name").value = val;
         }
       });
 
@@ -2844,14 +2841,19 @@
               gst: document.getElementById("qf-from-gst").value.trim(),
               address: document.getElementById("qf-from-addr").value.trim()
             },
-            billTo: {
-              clientName: document.getElementById("qf-bill-name").value.trim(),
-              companyName: document.getElementById("qf-bill-company").value.trim(),
-              phone: document.getElementById("qf-bill-phone").value.trim(),
-              email: document.getElementById("qf-bill-email").value.trim(),
-              gst: document.getElementById("qf-bill-gst").value.trim(),
-              address: document.getElementById("qf-bill-addr").value.trim()
-            },
+            billTo: (() => {
+              const cid = document.getElementById("qf-client").value ? Number(document.getElementById("qf-client").value) : null;
+              const selectedClient = cid ? cache.clients.find((x) => x.id === cid) : null;
+              const typedClient = qfClientSearch.value.trim();
+              return {
+                clientName: selectedClient ? selectedClient.client_name || "" : typedClient || (isEdit ? billTo.clientName || "" : ""),
+                companyName: document.getElementById("qf-bill-company").value.trim(),
+                phone: document.getElementById("qf-bill-phone").value.trim(),
+                email: document.getElementById("qf-bill-email").value.trim(),
+                gst: document.getElementById("qf-bill-gst").value.trim(),
+                address: document.getElementById("qf-bill-addr").value.trim()
+              };
+            })(),
             cgstRate: Number(document.getElementById("qf-cgst").value || 0),
             sgstRate: Number(document.getElementById("qf-sgst").value || 0),
             gstRate: Number(document.getElementById("qf-gst").value || 0),
