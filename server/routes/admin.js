@@ -1213,6 +1213,22 @@ router.delete("/tasks/:id", (req, res) => {
 });
 
 // Attendance Monitoring & Geofence Config
+function getEmployeeLeaves() {
+  try {
+    const raw = db.getSetting("employee_leaves");
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function setEmployeeLeaves(list) {
+  const clean = Array.isArray(list) ? list : [];
+  db.setSetting("employee_leaves", JSON.stringify(clean));
+  return clean;
+}
+
 router.get("/attendance", (req, res) => {
   const allEmployees = db.all("employees");
   const empMap = new Map(allEmployees.map((e) => [e.id, e]));
@@ -1228,6 +1244,18 @@ router.get("/attendance", (req, res) => {
     .filter(Boolean);
   const bufferSettings = getBufferSettings();
   const companyLeaves = getCompanyLeaves();
+  const rawEmployeeLeaves = getEmployeeLeaves();
+  const employeeLeaves = rawEmployeeLeaves
+    .slice()
+    .sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")) || Number(b.id || 0) - Number(a.id || 0))
+    .map((l) => {
+      const e = empMap.get(Number(l.employeeId));
+      return {
+        ...l,
+        full_name: e ? e.full_name : "Unknown Employee",
+        emp_id: e ? e.emp_id : "—"
+      };
+    });
   const bufferRules = db.all("buffer_rules").sort((a, b) => b.id - a.id);
 
   const monthPrefix = new Date().toISOString().slice(0, 7);
@@ -1236,7 +1264,10 @@ router.get("/attendance", (req, res) => {
     const monthRecords = allAttendance.filter(
       (a) => Number(a.employee_id) === Number(e.id) && String(a.work_date || "").startsWith(monthPrefix)
     );
-    return evaluateEmployeeDeductions(empWithSalary, monthRecords, bufferSettings, companyLeaves);
+    const empLeaves = rawEmployeeLeaves
+      .filter((l) => Number(l.employeeId) === Number(e.id))
+      .map((l) => ({ date: l.date, reason: `${l.leaveType || "Leave"}${l.reason ? `: ${l.reason}` : ""}` }));
+    return evaluateEmployeeDeductions(empWithSalary, monthRecords, bufferSettings, [...companyLeaves, ...empLeaves]);
   });
 
   res.json({
@@ -1245,9 +1276,67 @@ router.get("/attendance", (req, res) => {
     currentClientIp: getClientIp(req),
     bufferSettings,
     companyLeaves,
+    employeeLeaves,
     deductionSummary,
     bufferRules
   });
+});
+
+router.post("/employee-leaves", (req, res) => {
+  const { employeeId, date, leaveType, reason } = req.body || {};
+  const emp = db.getById("employees", Number(employeeId));
+  if (!emp) {
+    return res.status(400).json({ error: "Please select a valid employee." });
+  }
+  if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(String(date).trim())) {
+    return res.status(400).json({ error: "Valid leave date (YYYY-MM-DD) is required." });
+  }
+  const cleanDate = String(date).trim();
+  const cleanType = String(leaveType || "Leave").trim() || "Leave";
+  const cleanReason = String(reason || "").trim();
+
+  const existing = getEmployeeLeaves().filter(
+    (l) => !(Number(l.employeeId) === emp.id && l.date === cleanDate)
+  );
+  const entry = {
+    id: Date.now(),
+    employeeId: emp.id,
+    date: cleanDate,
+    leaveType: cleanType,
+    reason: cleanReason,
+    markedBy: req.user.full_name || req.user.username || "Admin",
+    createdAt: new Date().toISOString()
+  };
+  const updated = setEmployeeLeaves([entry, ...existing]);
+
+  createNotification(
+    emp.user_id,
+    "Leave Marked by Admin",
+    `You have been marked on ${cleanType} for ${cleanDate}${cleanReason ? ` (${cleanReason})` : ""}.`,
+    "attendance"
+  );
+  recordAudit(
+    req.user,
+    "EMPLOYEE_LEAVE_MARKED",
+    "employee",
+    emp.id,
+    `${emp.full_name} (${emp.emp_id}) — ${cleanDate} [${cleanType}]${cleanReason ? ` (${cleanReason})` : ""}`
+  );
+  broadcastEvent("attendance_updated", { employeeId: emp.id, summary: `Leave marked for ${emp.full_name} on ${cleanDate}` });
+  res.status(201).json({ ok: true, employeeLeaves: updated });
+});
+
+router.delete("/employee-leaves/:id", (req, res) => {
+  const targetId = Number(req.params.id);
+  const current = getEmployeeLeaves();
+  const found = current.find((l) => Number(l.id) === targetId);
+  if (!found) {
+    return res.status(404).json({ error: "Employee leave record not found." });
+  }
+  const updated = setEmployeeLeaves(current.filter((l) => Number(l.id) !== targetId));
+  recordAudit(req.user, "EMPLOYEE_LEAVE_REMOVED", "employee", Number(found.employeeId), `Removed leave on ${found.date}`);
+  broadcastEvent("attendance_updated", { employeeId: Number(found.employeeId), summary: `Leave removed for ${found.date}` });
+  res.json({ ok: true, employeeLeaves: updated });
 });
 
 router.post("/company-leaves", (req, res) => {

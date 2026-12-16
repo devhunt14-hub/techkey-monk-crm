@@ -55,6 +55,7 @@
       currentClientIp: attendance.currentClientIp || "",
       bufferSettings: attendance.bufferSettings || {},
       companyLeaves: attendance.companyLeaves || [],
+      employeeLeaves: attendance.employeeLeaves || [],
       deductionSummary: attendance.deductionSummary || [],
       bufferRules: attendance.bufferRules || [],
       quotations: quotations.quotations,
@@ -1901,6 +1902,8 @@
   function renderAttendance() {
     const g = cache.officeGeofence;
     const leaves = cache.companyLeaves || [];
+    const empLeaves = cache.employeeLeaves || [];
+    const todayDateStr = new Date().toISOString().slice(0, 10);
     const mLat = g.mobileLatitude ?? g.latitude;
     const mLng = g.mobileLongitude ?? g.longitude;
     const dLat = g.desktopLatitude ?? g.latitude;
@@ -1961,6 +1964,64 @@
                     <td>
                       <div class="table-actions-inline">
                         <button type="button" class="table-icon-btn is-danger" data-del-leave="${TKM.esc(l.date)}" data-tooltip="Delete" title="Delete" aria-label="Delete">${TKM.icons.trash}</button>
+                      </div>
+                    </td>
+                  </tr>`
+                      )
+                      .join("")
+              }
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3>Mark Employee Leave (${empLeaves.length})</h3>
+            <small style="color:var(--color-text-muted);">Mark individual employee leave dates. Marked leave dates will not trigger late/salary deductions.</small>
+          </div>
+        </div>
+        <form id="employee-leave-form" class="form-grid" style="margin-bottom:1rem;">
+          <div class="form-group">
+            <label>Employee</label>
+            <select id="el-emp-id" required>
+              <option value="">Select Employee</option>
+              ${(cache.employees || []).map((e) => `<option value="${e.id}">${TKM.esc(e.full_name)} (${TKM.esc(e.emp_id)})</option>`).join("")}
+            </select>
+          </div>
+          <div class="form-group"><label>Leave Date</label><input type="date" id="el-leave-date" value="${TKM.esc(todayDateStr)}" required></div>
+          <div class="form-group">
+            <label>Leave Type</label>
+            <select id="el-leave-type" required>
+              <option value="Casual Leave">Casual Leave</option>
+              <option value="Sick Leave">Sick Leave</option>
+              <option value="Paid Leave">Paid Leave</option>
+              <option value="Unpaid Leave">Unpaid Leave</option>
+              <option value="Half Day Leave">Half Day Leave</option>
+            </select>
+          </div>
+          <div class="form-group"><label>Reason (Optional)</label><input type="text" id="el-leave-reason" placeholder="e.g. Personal, Medical, Family event"></div>
+          <div class="form-group full"><button type="submit" class="btn btn-dark btn-sm">+ Mark Employee Leave</button></div>
+        </form>
+        <div class="table-wrap task-table-scroll">
+          <table class="data-table task-table-single">
+            <thead><tr><th>Employee</th><th>Date</th><th>Leave Type</th><th>Reason</th><th>Actions</th></tr></thead>
+            <tbody>
+              ${
+                empLeaves.length === 0
+                  ? `<tr><td colspan="5">No employee leaves marked yet.</td></tr>`
+                  : empLeaves
+                      .map(
+                        (l) => `
+                  <tr>
+                    <td><strong>${TKM.esc(l.full_name)}</strong> <small style="color:var(--color-text-muted);">(${TKM.esc(l.emp_id)})</small></td>
+                    <td>${TKM.esc(l.date)}</td>
+                    <td><span class="badge badge-dark">${TKM.esc(l.leaveType || "Leave")}</span></td>
+                    <td>${TKM.esc(l.reason || "—")}</td>
+                    <td>
+                      <div class="table-actions-inline">
+                        <button type="button" class="table-icon-btn is-danger" data-del-emp-leave="${l.id}" data-tooltip="Remove Leave" title="Remove Leave" aria-label="Remove Leave">${TKM.icons.trash}</button>
                       </div>
                     </td>
                   </tr>`
@@ -2066,6 +2127,33 @@
         TKM.safeRun(async () => {
           await TKM.request(`/api/admin/company-leaves/${btn.dataset.delLeave}`, { method: "DELETE" });
           TKM.toast("Company leave removed.");
+          await loadAll();
+        })
+      )
+    );
+
+    document.getElementById("employee-leave-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      TKM.safeRun(async () => {
+        await TKM.request("/api/admin/employee-leaves", {
+          method: "POST",
+          body: JSON.stringify({
+            employeeId: Number(document.getElementById("el-emp-id").value),
+            date: document.getElementById("el-leave-date").value,
+            leaveType: document.getElementById("el-leave-type").value,
+            reason: document.getElementById("el-leave-reason").value
+          })
+        });
+        TKM.toast("Employee leave marked.");
+        await loadAll();
+      });
+    });
+
+    TKM.els.contentArea.querySelectorAll("[data-del-emp-leave]").forEach((btn) =>
+      btn.addEventListener("click", () =>
+        TKM.safeRun(async () => {
+          await TKM.request(`/api/admin/employee-leaves/${btn.dataset.delEmpLeave}`, { method: "DELETE" });
+          TKM.toast("Employee leave removed.");
           await loadAll();
         })
       )
