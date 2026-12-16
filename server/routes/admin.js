@@ -620,15 +620,34 @@ router.get("/employees/:id/activity", (req, res) => {
     }
 
     if (parsed.activeBreakType && parsed.activeBreakStart) {
-      const elapsedMins = Math.max(1, Math.round((Date.now() - new Date(parsed.activeBreakStart).getTime()) / 60000));
-      allBreaks.push({
-        date: breakDate,
-        type: parsed.activeBreakType,
-        startAt: parsed.activeBreakStart,
-        endAt: null,
-        minutes: elapsedMins,
-        active: true
-      });
+      const allowedMins =
+        parsed.activeBreakType === "morning"
+          ? Number(parsed.morningAllowedMinutes ?? 15)
+          : parsed.activeBreakType === "lunch"
+            ? Number(parsed.lunchAllowedMinutes ?? 45)
+            : Number(parsed.eveningAllowedMinutes ?? 15);
+      const startMs = new Date(parsed.activeBreakStart).getTime();
+      const elapsedMs = Math.max(0, Date.now() - startMs);
+      const allowedMs = allowedMins * 60000;
+      if (elapsedMs >= allowedMs) {
+        allBreaks.push({
+          date: breakDate,
+          type: parsed.activeBreakType,
+          startAt: parsed.activeBreakStart,
+          endAt: new Date(startMs + allowedMs).toISOString(),
+          minutes: allowedMins,
+          active: false
+        });
+      } else {
+        allBreaks.push({
+          date: breakDate,
+          type: parsed.activeBreakType,
+          startAt: parsed.activeBreakStart,
+          endAt: null,
+          minutes: Math.max(1, Math.round(elapsedMs / 60000)),
+          active: true
+        });
+      }
     }
   }
 

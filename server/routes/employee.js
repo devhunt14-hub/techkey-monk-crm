@@ -3,6 +3,7 @@ const { db, createNotification, recordAudit, getOfficeSettings, getBufferSetting
 const { getIstParts, parseTimeMinutes } = require("../attendancePolicy");
 const { requireAuth, requireRole, decryptField, encryptField, haversineMeters, getClientIp, isIpInOfficeWifi } = require("../security");
 const { broadcastEvent } = require("../events");
+const { syncDirtyToTurso } = require("../turso");
 
 const router = express.Router();
 router.use(requireAuth, requireRole("EMPLOYEE"));
@@ -180,7 +181,7 @@ function isAfterShiftEnd(bufferSettings) {
   return totalMinutes > shiftEndMins;
 }
 
-router.get("/dashboard", (req, res) => {
+router.get("/dashboard", async (req, res) => {
   checkStaleActiveSession(req.user.employeeId);
   const emp = db.getById("employees", req.user.employeeId);
   if (!emp) return res.status(404).json({ error: "Employee profile not found" });
@@ -300,6 +301,14 @@ router.get("/dashboard", (req, res) => {
       .sort((a, b) => b.id - a.id)[0] || null;
 
   const breakCheck = completeBreakIfElapsed(emp.id, bufferSettings);
+  if (breakCheck.autoEnded) {
+    try {
+      await syncDirtyToTurso(db);
+    } catch {
+      // ignore transient sync error on read
+    }
+    broadcastEvent("attendance_updated", { employeeId: emp.id, action: "break-auto-ended" });
+  }
   const authorizedProjectIds = getEmployeeAuthorizedProjectIds(emp.id);
   const projectFeedback = db
     .all("project_feedback", (fb) => authorizedProjectIds.has(Number(fb.project_id)))
@@ -1184,6 +1193,7 @@ router.post("/breaks/start", (req, res) => {
   state.activeBreakType = type;
   state.activeBreakStart = nowIso;
   saveTodayBreakState(req.user.employeeId, state);
+  recordAudit(req.user, "BREAK_STARTED", "attendance", req.user.employeeId, `Started ${type} break`);
   broadcastEvent("attendance_updated", { employeeId: req.user.employeeId, action: "break-start" });
   res.json({ ok: true, todayBreak: state, punchedOut: autoPunchedOut });
 });
@@ -1212,9 +1222,11 @@ router.post("/breaks/end", (req, res) => {
     state.eveningTaken = true;
     state.eveningMinutesUsed += mins;
   }
+  const breakType = state.activeBreakType;
   state.activeBreakType = null;
   state.activeBreakStart = null;
   saveTodayBreakState(req.user.employeeId, state);
+  recordAudit(req.user, "BREAK_ENDED", "attendance", req.user.employeeId, `Ended ${breakType} break (${mins}m)`);
   broadcastEvent("attendance_updated", { employeeId: req.user.employeeId, action: "break-end" });
   res.json({ ok: true, todayBreak: state });
 });
