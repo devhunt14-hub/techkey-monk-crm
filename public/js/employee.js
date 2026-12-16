@@ -288,11 +288,13 @@
   }
 
   function renderOverview() {
-    const { tasks, todayAttendance, monthlySummary, profile, officeGeofence, lockedIncident } = cache;
+    const { tasks, projects = [], todayAttendance, monthlySummary, profile, officeGeofence, lockedIncident } = cache;
     const assigned = tasks.length;
     const accepted = tasks.filter((t) => t.status === "Accepted" || t.status === "In Progress").length;
     const pending = tasks.filter((t) => t.status === "Pending").length;
     const completed = tasks.filter((t) => t.status === "Completed").length;
+    const assignedProjects = projects.length;
+    const completedProjects = projects.filter((p) => p.status === "Completed").length;
     const isPunchedIn = todayAttendance && todayAttendance.status === "Active";
 
     TKM.els.contentArea.innerHTML = `
@@ -363,6 +365,48 @@
         <button type="button" class="kpi-card is-clickable" data-nav-tab="tasks"><span>Accepted / Active</span><strong>${accepted}</strong></button>
         <button type="button" class="kpi-card is-accent is-clickable" data-nav-tab="tasks"><span>Pending Tasks</span><strong>${pending}</strong></button>
         <button type="button" class="kpi-card is-clickable" data-nav-tab="tasks"><span>Completed Tasks</span><strong>${completed}</strong></button>
+        <button type="button" class="kpi-card is-clickable" data-nav-tab="logs"><span>Assigned Projects</span><strong>${assignedProjects}</strong></button>
+        <button type="button" class="kpi-card is-clickable" data-nav-tab="logs"><span>Completed Projects</span><strong>${completedProjects}</strong></button>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h3>My Assigned Projects (${assignedProjects})</h3>
+          <button type="button" class="btn btn-dark btn-sm" data-nav-tab="logs">Log Project Work</button>
+        </div>
+        <div class="table-wrap task-table-scroll">
+          <table class="data-table task-table-single">
+            <thead>
+              <tr><th>Project</th><th>Category</th><th>Client</th><th>Progress</th><th>Status</th><th>Due Date</th><th>Live Link</th></tr>
+            </thead>
+            <tbody>
+              ${
+                projects.length === 0
+                  ? `<tr><td colspan="7">No projects assigned yet.</td></tr>`
+                  : projects
+                      .map((p) => {
+                        const pct = Math.max(0, Math.min(100, Number(p.progress_percent || 0)));
+                        const liveHref = p.live_link
+                          ? /^https?:\/\//i.test(p.live_link)
+                            ? p.live_link
+                            : `https://${p.live_link}`
+                          : "";
+                        return `
+                  <tr>
+                    <td><div class="task-cell-ellipsis" title="${TKM.esc(p.project_name)}"><strong>${TKM.esc(p.project_name)}</strong></div></td>
+                    <td>${TKM.esc(p.category || "—")}</td>
+                    <td><div class="task-cell-ellipsis" title="${TKM.esc(p.company_name || "Internal Project")}">${TKM.esc(p.company_name || "Internal Project")}</div></td>
+                    <td>${pct}%</td>
+                    <td>${TKM.statusBadge(p.status)}</td>
+                    <td>${TKM.esc(p.expected_completion_date || "—")}</td>
+                    <td>${liveHref ? `<a href="${TKM.esc(liveHref)}" target="_blank" rel="noopener noreferrer" style="color:var(--color-accent);">Open &nearr;</a>` : "—"}</td>
+                  </tr>`;
+                      })
+                      .join("")
+              }
+            </tbody>
+          </table>
+        </div>
       </div>
 
       <div class="card">
