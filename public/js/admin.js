@@ -1074,15 +1074,34 @@
       previousIncidents = []
     } = data;
 
-    const formatMins = (mins) => `${(Number(mins || 0) / 60).toFixed(2)}h (${Number(mins || 0)}m)`;
-    const capPct = (activeM, inactiveM) => {
-      const t = activeM + inactiveM;
-      if (t <= 0) return { activePct: 100, inactivePct: 0 };
-      const a = Math.round((activeM / t) * 100);
-      return { activePct: a, inactivePct: 100 - a };
+    const formatDuration = (mins) => {
+      const m = Math.max(0, Math.round(Number(mins || 0)));
+      if (m < 60) return `${m}m`;
+      const h = Math.floor(m / 60);
+      const rem = m % 60;
+      return rem === 0 ? `${h}hr` : `${h}.${String(rem).padStart(2, "0")}hr`;
     };
-    const todayBar = capPct(todaySummary.activeMinutes, todaySummary.inactiveMinutes);
-    const allBar = capPct(summary.activeMinutes, summary.inactiveMinutes);
+    const capPct = (activeM, breakM, incidentM) => {
+      const aM = Math.max(0, Number(activeM || 0));
+      const bM = Math.max(0, Number(breakM || 0));
+      const iM = Math.max(0, Number(incidentM || 0));
+      const t = aM + bM + iM;
+      if (t <= 0) return { activePct: 100, breakPct: 0, inactivePct: 0 };
+      const activePct = Math.round((aM / t) * 100);
+      const breakPct = Math.round((bM / t) * 100);
+      const inactivePct = Math.max(0, 100 - activePct - breakPct);
+      return { activePct, breakPct, inactivePct };
+    };
+    const todayBar = capPct(
+      todaySummary.activeMinutes,
+      todaySummary.breakMinutes,
+      todaySummary.incidentInactiveMinutes
+    );
+    const allBar = capPct(
+      summary.activeMinutes,
+      summary.breakMinutes,
+      summary.incidentInactiveMinutes
+    );
 
     const renderAttendanceRows = (list, emptyText) =>
       list.length === 0
@@ -1094,7 +1113,7 @@
             <div>
               <strong>${TKM.esc(a.work_date)}</strong> &bull; ${new Date(a.punch_in_at).toLocaleTimeString()} – ${a.punch_out_at ? new Date(a.punch_out_at).toLocaleTimeString() : "Active"}
             </div>
-            <span class="badge ${a.status === "Active" ? "badge-blue" : "badge-green"}">${a.total_minutes}m (${TKM.esc(a.status)})</span>
+            <span class="badge ${a.status === "Active" ? "badge-blue" : "badge-green"}">${formatDuration(a.total_minutes)} (${TKM.esc(a.status)})</span>
           </div>`
             )
             .join("");
@@ -1109,11 +1128,11 @@
                 ? `${new Date(b.startAt).toLocaleTimeString()} – ${b.endAt ? new Date(b.endAt).toLocaleTimeString() : "Active Now"}`
                 : "Time not recorded";
               return `
-          <div style="border-left:4px solid #F59E0B;background:#FFFBEB;padding:0.55rem 0.8rem;border-radius:8px;font-size:0.82rem;display:flex;justify-content:space-between;align-items:center;gap:0.5rem;flex-wrap:wrap;">
+          <div style="border-left:4px solid #F59E0B;background:#FEF9C3;padding:0.55rem 0.8rem;border-radius:8px;font-size:0.82rem;display:flex;justify-content:space-between;align-items:center;gap:0.5rem;flex-wrap:wrap;color:#713F12;">
             <div>
               <strong>${TKM.esc(b.date)}</strong> &bull; <strong>${TKM.esc(label)} Break</strong> &bull; ${TKM.esc(timeWindow)}
             </div>
-            <span class="badge ${b.active ? "badge-blue" : "badge-gray"}">${b.minutes}m${b.active ? " (Running)" : ""}</span>
+            <span class="badge" style="background:#FDE047;color:#713F12;">${formatDuration(b.minutes)}${b.active ? " (Running)" : ""}</span>
           </div>`;
             })
             .join("");
@@ -1129,7 +1148,7 @@
               <strong style="color:#991B1B;">${TKM.esc(inc.incident_type)}</strong>
               <span class="badge ${inc.status === "LOCKED" ? "badge-red" : "badge-gray"}">${TKM.esc(inc.status)}</span>
             </div>
-            <div>Detected: ${new Date(inc.detected_at).toLocaleString()} ${inc.resumed_at ? `| Resumed: ${new Date(inc.resumed_at).toLocaleString()} (${inc.inactive_minutes}m inactive)` : ""}</div>
+            <div>Detected: ${new Date(inc.detected_at).toLocaleString()} ${inc.resumed_at ? `| Resumed: ${new Date(inc.resumed_at).toLocaleString()} (${formatDuration(inc.inactive_minutes)} inactive)` : ""}</div>
             ${inc.employee_reason ? `<div><strong>Reason:</strong> ${TKM.esc(inc.employee_reason)}</div>` : ""}
           </div>`
             )
@@ -1154,15 +1173,17 @@
       <div style="background:var(--color-surface-soft, #F8FAFC);border:1px solid var(--color-border-light);border-radius:10px;padding:0.9rem;margin-bottom:1rem;">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.45rem;">
           <strong style="font-size:0.86rem;">Today's Summary (${TKM.esc(todayDate || "Today")})</strong>
-          <span style="font-size:0.76rem;color:var(--color-text-muted);">Breaks: ${todaySummary.breakMinutes}m &bull; System Off: ${todaySummary.incidentInactiveMinutes}m</span>
+          <span style="font-size:0.76rem;color:var(--color-text-muted);">Breaks: ${formatDuration(todaySummary.breakMinutes)} &bull; System Off: ${formatDuration(todaySummary.incidentInactiveMinutes)}</span>
         </div>
-        <div class="capsule-bar" title="Green = Active Hours Today, Red = Inactive (Breaks + System Off) Today">
+        <div class="capsule-bar" title="Green = Active Hours Today, Yellow = Breaks Today, Red = System Off Today">
           <div class="capsule-seg-active" style="width:${todayBar.activePct}%"></div>
+          <div style="width:${todayBar.breakPct}%;background:#F59E0B;"></div>
           <div class="capsule-seg-inactive" style="width:${todayBar.inactivePct}%"></div>
         </div>
         <div class="capsule-legend">
-          <span><i class="legend-dot" style="background:#10B981;"></i>Today Active: ${formatMins(todaySummary.activeMinutes)}</span>
-          <span><i class="legend-dot" style="background:#F33A3A;"></i>Today Inactive (Breaks + System Off): ${formatMins(todaySummary.inactiveMinutes)}</span>
+          <span><i class="legend-dot" style="background:#10B981;"></i>Today Active: ${formatDuration(todaySummary.activeMinutes)}</span>
+          <span><i class="legend-dot" style="background:#F59E0B;"></i>Today Breaks: ${formatDuration(todaySummary.breakMinutes)}</span>
+          <span><i class="legend-dot" style="background:#F33A3A;"></i>Today Inactive / System Off: ${formatDuration(todaySummary.incidentInactiveMinutes)}</span>
         </div>
       </div>
 
@@ -1191,15 +1212,17 @@
       <div style="margin-bottom:1rem;">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.45rem;">
           <strong style="font-size:0.86rem;">Overall History Summary (All Time)</strong>
-          <span style="font-size:0.76rem;color:var(--color-text-muted);">Total Breaks: ${summary.breakMinutes || 0}m &bull; System Off: ${summary.incidentInactiveMinutes || 0}m</span>
+          <span style="font-size:0.76rem;color:var(--color-text-muted);">Total Breaks: ${formatDuration(summary.breakMinutes || 0)} &bull; System Off: ${formatDuration(summary.incidentInactiveMinutes || 0)}</span>
         </div>
-        <div class="capsule-bar" title="Green = Active Hours, Red = Inactive (Breaks + System Off)">
+        <div class="capsule-bar" title="Green = Active Hours, Yellow = Breaks, Red = System Off">
           <div class="capsule-seg-active" style="width:${allBar.activePct}%"></div>
+          <div style="width:${allBar.breakPct}%;background:#F59E0B;"></div>
           <div class="capsule-seg-inactive" style="width:${allBar.inactivePct}%"></div>
         </div>
         <div class="capsule-legend">
-          <span><i class="legend-dot" style="background:#10B981;"></i>Total Active Hours: ${formatMins(summary.activeMinutes)}</span>
-          <span><i class="legend-dot" style="background:#F33A3A;"></i>Total Inactive Hours: ${formatMins(summary.inactiveMinutes)}</span>
+          <span><i class="legend-dot" style="background:#10B981;"></i>Total Active Hours: ${formatDuration(summary.activeMinutes)}</span>
+          <span><i class="legend-dot" style="background:#F59E0B;"></i>Total Breaks: ${formatDuration(summary.breakMinutes || 0)}</span>
+          <span><i class="legend-dot" style="background:#F33A3A;"></i>Total Inactive / System Off: ${formatDuration(summary.incidentInactiveMinutes || 0)}</span>
         </div>
       </div>
 

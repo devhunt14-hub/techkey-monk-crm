@@ -263,6 +263,16 @@
     return `${mm}:${ss}`;
   }
 
+  function formatTime12h(hhmm) {
+    const [hStr, mStr] = String(hhmm || "00:00").split(":");
+    const h24 = Number(hStr);
+    const m = Number(mStr);
+    if (!Number.isFinite(h24) || !Number.isFinite(m)) return String(hhmm || "");
+    const suffix = h24 >= 12 ? "PM" : "AM";
+    const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+    return `${String(h12).padStart(2, "0")}:${String(m).padStart(2, "0")}${suffix}`;
+  }
+
   function startBreakCountdownMonitor() {
     const tb = cache.todayBreak;
     if (!tb || !tb.activeBreakType || !tb.activeBreakStart) return;
@@ -364,7 +374,7 @@
                   : "--"
               }${
                 cache.bufferSettings
-                  ? ` &bull; Shift ${TKM.esc(cache.bufferSettings.shiftStartTime || "09:30")}–${TKM.esc(cache.bufferSettings.shiftEndTime || "18:30")}`
+                  ? ` &bull; Shift ${TKM.esc(formatTime12h(cache.bufferSettings.shiftStartTime || "09:30"))} - ${TKM.esc(formatTime12h(cache.bufferSettings.shiftEndTime || "18:30"))}`
                   : ""
               }
             </p>
