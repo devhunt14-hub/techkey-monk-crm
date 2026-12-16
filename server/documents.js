@@ -398,10 +398,10 @@ function buildPdfBuffer(docType, record, client) {
       y = doc.y + 4;
       doc.fillColor("#555B68").font(fontRegular).fontSize(8.5);
       const bankLines = [
+        bank.accountName && `Account Name: ${bank.accountName}`,
+        bank.accountNo && `Account Number: ${bank.accountNo}`,
         bank.bankName && `Bank Name: ${bank.bankName}`,
-        bank.accountNo && `Account No: ${bank.accountNo}`,
-        bank.ifsc && `IFSC: ${bank.ifsc}`,
-        bank.accountName && `Account Name: ${bank.accountName}`
+        bank.ifsc && `IFSC: ${bank.ifsc}`
       ].filter(Boolean);
       for (const bLine of bankLines) {
         const bH = doc.heightOfString(bLine, { width: 499 }) + 3;
@@ -612,17 +612,17 @@ async function buildDocxBuffer(docType, record, client) {
                 new Paragraph({
                   children: [new TextRun({ text: "Bank Details:", bold: true, font: "Poppins" })]
                 }),
+                ...(bank.accountName
+                  ? [new Paragraph({ children: [new TextRun({ text: `Account Name: ${bank.accountName}`, font: "Poppins", size: 20 })] })]
+                  : []),
+                ...(bank.accountNo
+                  ? [new Paragraph({ children: [new TextRun({ text: `Account Number: ${bank.accountNo}`, font: "Poppins", size: 20 })] })]
+                  : []),
                 ...(bank.bankName
                   ? [new Paragraph({ children: [new TextRun({ text: `Bank Name: ${bank.bankName}`, font: "Poppins", size: 20 })] })]
                   : []),
-                ...(bank.accountNo
-                  ? [new Paragraph({ children: [new TextRun({ text: `Account No: ${bank.accountNo}`, font: "Poppins", size: 20 })] })]
-                  : []),
                 ...(bank.ifsc
                   ? [new Paragraph({ children: [new TextRun({ text: `IFSC: ${bank.ifsc}`, font: "Poppins", size: 20 })] })]
-                  : []),
-                ...(bank.accountName
-                  ? [new Paragraph({ children: [new TextRun({ text: `Account Name: ${bank.accountName}`, font: "Poppins", size: 20 })] })]
                   : [])
               ]
             : [])

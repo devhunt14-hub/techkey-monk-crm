@@ -517,19 +517,27 @@
       lunchTaken: false,
       eveningTaken: false,
       morningClaimedToEvening: false,
+      eveningClaimedToMorning: false,
       activeBreakType: null,
       activeBreakStart: null
     };
+
+    const morningTotalMins = Number(tb.morningAllowedMinutes ?? 15);
+    const eveningTotalMins = Number(tb.eveningAllowedMinutes ?? 15);
+    const combinedMorningEveningMins = morningTotalMins + eveningTotalMins;
 
     const breaks = [
       {
         key: "morning",
         title: "Morning Break",
-        subtitle: "15 minutes",
-        allowedMins: Number(tb.morningAllowedMinutes ?? 15),
+        subtitle: tb.eveningClaimedToMorning
+          ? `${morningTotalMins} minutes (Evening claimed)`
+          : `${morningTotalMins} minutes`,
+        allowedMins: morningTotalMins,
         taken: Boolean(tb.morningTaken),
         usedMins: Number(tb.morningMinutesUsed || 0),
-        claimed: Boolean(tb.morningClaimedToEvening)
+        claimed: Boolean(tb.morningClaimedToEvening),
+        claimedTo: "Moved to Evening Break"
       },
       {
         key: "lunch",
@@ -538,16 +546,20 @@
         allowedMins: Number(tb.lunchAllowedMinutes ?? 45),
         taken: Boolean(tb.lunchTaken),
         usedMins: Number(tb.lunchMinutesUsed || 0),
-        claimed: false
+        claimed: false,
+        claimedTo: ""
       },
       {
         key: "evening",
         title: "Evening Break",
-        subtitle: tb.morningClaimedToEvening ? "30 minutes (Morning claimed)" : "15 minutes",
-        allowedMins: Number(tb.eveningAllowedMinutes ?? 15),
+        subtitle: tb.morningClaimedToEvening
+          ? `${eveningTotalMins} minutes (Morning claimed)`
+          : `${eveningTotalMins} minutes`,
+        allowedMins: eveningTotalMins,
         taken: Boolean(tb.eveningTaken),
         usedMins: Number(tb.eveningMinutesUsed || 0),
-        claimed: false
+        claimed: Boolean(tb.eveningClaimedToMorning),
+        claimedTo: "Moved to Morning Break"
       }
     ];
 
@@ -558,13 +570,25 @@
             <h3>Breaks &amp; Remaining Timers</h3>
             <small style="color:var(--color-text-muted);">Starting any break automatically punches out your active session and activates Punch-In once the break timer completes.</small>
           </div>
-          ${
-            !tb.morningTaken && !tb.morningClaimedToEvening && !tb.activeBreakType
-              ? `<button type="button" class="btn btn-outline btn-sm" id="claim-evening-break-btn">Claim Morning Break to Evening (30m)</button>`
-              : tb.morningClaimedToEvening
-                ? `<span class="badge badge-green">Morning Claimed to Evening (30m)</span>`
+          <div style="display:flex;gap:0.45rem;flex-wrap:wrap;align-items:center;">
+            ${
+              !tb.morningTaken && !tb.morningClaimedToEvening && !tb.eveningClaimedToMorning && !tb.activeBreakType
+                ? `<button type="button" class="btn btn-outline btn-sm" id="claim-evening-break-btn">Claim Morning Break to Evening (${combinedMorningEveningMins}m)</button>`
                 : ""
-          }
+            }
+            ${
+              !tb.eveningTaken && !tb.eveningClaimedToMorning && !tb.morningClaimedToEvening && !tb.activeBreakType
+                ? `<button type="button" class="btn btn-outline btn-sm" id="claim-morning-break-btn">Claim Evening Break to Morning (${combinedMorningEveningMins}m)</button>`
+                : ""
+            }
+            ${
+              tb.morningClaimedToEvening
+                ? `<span class="badge badge-green">Morning Claimed to Evening (${eveningTotalMins}m)</span>`
+                : tb.eveningClaimedToMorning
+                  ? `<span class="badge badge-green">Evening Claimed to Morning (${morningTotalMins}m)</span>`
+                  : ""
+            }
+          </div>
         </div>
 
         <div class="emp-cards-grid">
@@ -598,7 +622,7 @@
                   isActive
                     ? `<button type="button" class="btn btn-primary btn-sm btn-full" id="end-break-btn">End Break Early</button>`
                     : b.claimed
-                      ? `<small style="color:var(--color-text-muted);">Moved to Evening Break</small>`
+                      ? `<small style="color:var(--color-text-muted);">${TKM.esc(b.claimedTo || "Moved")}</small>`
                       : b.taken
                         ? `<small style="color:var(--color-text-muted);">Used ${b.usedMins} min(s) today</small>`
                         : `<button type="button" class="btn btn-dark btn-sm btn-full" data-start-break="${b.key}" ${tb.activeBreakType ? "disabled" : ""}>Start ${TKM.esc(b.title)}</button>`
@@ -615,8 +639,21 @@
     if (claimBreakBtn) {
       claimBreakBtn.addEventListener("click", () =>
         TKM.safeRun(async () => {
-          await TKM.request("/api/employee/breaks/claim-evening", { method: "POST" });
-          TKM.toast("Morning 15m break claimed to Evening (30m available).");
+          const res = await TKM.request("/api/employee/breaks/claim-evening", { method: "POST" });
+          const total = res?.todayBreak?.eveningAllowedMinutes || combinedMorningEveningMins;
+          TKM.toast(`Morning break claimed to Evening (${total}m available).`);
+          await loadData();
+        })
+      );
+    }
+
+    const claimMorningBreakBtn = document.getElementById("claim-morning-break-btn");
+    if (claimMorningBreakBtn) {
+      claimMorningBreakBtn.addEventListener("click", () =>
+        TKM.safeRun(async () => {
+          const res = await TKM.request("/api/employee/breaks/claim-morning", { method: "POST" });
+          const total = res?.todayBreak?.morningAllowedMinutes || combinedMorningEveningMins;
+          TKM.toast(`Evening break claimed to Morning (${total}m available).`);
           await loadData();
         })
       );
@@ -1050,15 +1087,23 @@
                   ${fb.comment_text ? `<p style="margin:0.25rem 0;font-size:0.86rem;">${TKM.esc(fb.comment_text)}</p>` : ""}
                   ${fb.voice_data ? `<audio controls src="${TKM.esc(fb.voice_data)}" style="margin-top:0.35rem;max-width:100%;height:34px;"></audio>` : ""}
                   ${
-                    fb.employee_reply
+                    fb.employee_reply || fb.employee_reply_voice
                       ? `<div style="margin-top:0.45rem;padding:0.45rem 0.65rem;border-radius:6px;background:var(--color-bg-subtle, #f2f4f7);border-left:3px solid #0099FF;font-size:0.82rem;">
-                          <strong>Your Reply:</strong> ${TKM.esc(fb.employee_reply)}
+                          ${fb.employee_reply ? `<div><strong>Your Reply:</strong> ${TKM.esc(fb.employee_reply)}</div>` : `<div><strong>Your Voice Reply:</strong></div>`}
+                          ${fb.employee_reply_voice ? `<audio controls src="${TKM.esc(fb.employee_reply_voice)}" style="margin-top:0.35rem;max-width:100%;height:34px;"></audio>` : ""}
                         </div>`
                       : ""
                   }
-                  <form class="emp-fb-reply-form" data-reply-fb="${fb.id}" style="display:flex;gap:0.45rem;margin-top:0.5rem;">
-                    <input type="text" class="emp-fb-reply-input" placeholder="${fb.employee_reply ? "Update your reply..." : "Reply to client feedback..."}" style="flex:1;" required>
-                    <button type="submit" class="btn btn-dark btn-sm">Reply</button>
+                  <form class="emp-fb-reply-form" data-reply-fb="${fb.id}" style="display:flex;flex-direction:column;gap:0.45rem;margin-top:0.5rem;">
+                    <div style="display:flex;gap:0.45rem;flex-wrap:wrap;align-items:center;">
+                      <input type="text" class="emp-fb-reply-input" placeholder="${fb.employee_reply || fb.employee_reply_voice ? "Update your reply..." : "Reply to client feedback..."}" style="flex:1;min-width:180px;">
+                      <button type="button" class="btn btn-outline btn-sm emp-fb-record-btn">Record Voice</button>
+                      <button type="button" class="btn btn-sm emp-fb-clear-voice" hidden>Clear Voice</button>
+                      <button type="submit" class="btn btn-dark btn-sm">Reply</button>
+                    </div>
+                    <span class="emp-fb-voice-status" style="font-size:0.76rem;color:var(--color-text-muted);"></span>
+                    <audio class="emp-fb-audio-preview" controls hidden style="width:100%;height:34px;"></audio>
+                    <input type="hidden" class="emp-fb-voice-data">
                   </form>
                 </li>`
                 )
@@ -1069,15 +1114,80 @@
     `;
 
     TKM.els.contentArea.querySelectorAll(".emp-fb-reply-form").forEach((replyForm) => {
+      const recordBtn = replyForm.querySelector(".emp-fb-record-btn");
+      const clearBtn = replyForm.querySelector(".emp-fb-clear-voice");
+      const statusEl = replyForm.querySelector(".emp-fb-voice-status");
+      const audioPreview = replyForm.querySelector(".emp-fb-audio-preview");
+      const voiceInput = replyForm.querySelector(".emp-fb-voice-data");
+      let mediaRecorder = null;
+      let chunks = [];
+
+      const setVoiceData = (dataUrl, label) => {
+        voiceInput.value = dataUrl || "";
+        if (dataUrl) {
+          audioPreview.src = dataUrl;
+          audioPreview.hidden = false;
+          clearBtn.hidden = false;
+          statusEl.textContent = label || "Voice reply attached";
+        } else {
+          audioPreview.src = "";
+          audioPreview.hidden = true;
+          clearBtn.hidden = true;
+          statusEl.textContent = "";
+        }
+      };
+
+      clearBtn.addEventListener("click", () => setVoiceData("", ""));
+
+      recordBtn.addEventListener("click", async () => {
+        if (mediaRecorder && mediaRecorder.state === "recording") {
+          mediaRecorder.stop();
+          recordBtn.textContent = "Record Voice";
+          return;
+        }
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          TKM.toast("Voice recording is not supported in this browser.");
+          return;
+        }
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          chunks = [];
+          mediaRecorder = new MediaRecorder(stream);
+          mediaRecorder.ondataavailable = (ev) => {
+            if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+          };
+          mediaRecorder.onstop = () => {
+            stream.getTracks().forEach((t) => t.stop());
+            const blob = new Blob(chunks, { type: mediaRecorder.mimeType || "audio/webm" });
+            if (blob.size > 3 * 1024 * 1024) {
+              TKM.toast("Voice reply must be under 3 MB.");
+              return;
+            }
+            const reader = new FileReader();
+            reader.onload = () => setVoiceData(String(reader.result || ""), "Voice reply recorded");
+            reader.readAsDataURL(blob);
+          };
+          mediaRecorder.start();
+          recordBtn.textContent = "Stop Recording";
+          statusEl.textContent = "Recording... click Stop Recording when done.";
+        } catch (err) {
+          TKM.toast(`Microphone error: ${err.message}`);
+        }
+      });
+
       replyForm.addEventListener("submit", (e) => {
         e.preventDefault();
         TKM.safeRun(async () => {
           const fbId = Number(replyForm.dataset.replyFb);
           const replyText = replyForm.querySelector(".emp-fb-reply-input").value.trim();
-          if (!replyText) return;
+          const replyVoiceData = voiceInput.value.trim();
+          if (!replyText && !replyVoiceData) {
+            TKM.toast("Please enter a reply or record a voice message.");
+            return;
+          }
           await TKM.request(`/api/employee/feedback/${fbId}/reply`, {
             method: "POST",
-            body: JSON.stringify({ replyText })
+            body: JSON.stringify({ replyText, replyVoiceData })
           });
           delete replyForm.dataset.dirty;
           TKM.toast("Reply sent to client!");

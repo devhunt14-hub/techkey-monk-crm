@@ -1,11 +1,72 @@
 const express = require("express");
 const { db, createNotification, recordAudit, getOfficeSettings, getBufferSettings, getCompanyLeaves, setCompanyLeaves, ALLOWED_UI_FONTS, nextCode } = require("../db");
 const { evaluateEmployeeDeductions, getIstParts } = require("../attendancePolicy");
-const { requireAuth, requireRole, hashPassword, encryptField, decryptField, getClientIp } = require("../security");
+const { requireAuth, requireRole, hashPassword, signToken, encryptField, decryptField, getClientIp } = require("../security");
 const { broadcastEvent } = require("../events");
 
 const router = express.Router();
 router.use(requireAuth, requireRole("ADMIN"));
+
+router.patch("/account", (req, res) => {
+  const adminUser = db.getById("users", Number(req.user.id));
+  if (!adminUser || adminUser.role !== "ADMIN") {
+    return res.status(404).json({ error: "Admin account not found." });
+  }
+
+  const { username, newPassword } = req.body || {};
+  const nextUsername = username !== undefined ? String(username).trim().toLowerCase() : "";
+  const hasPassword = Boolean(newPassword && String(newPassword).length > 0);
+
+  if (!nextUsername && !hasPassword) {
+    return res.status(400).json({ error: "Please provide a new username or password." });
+  }
+  if (hasPassword && String(newPassword).length < 6) {
+    return res.status(400).json({ error: "New password must be at least 6 characters." });
+  }
+
+  const patch = {};
+  if (nextUsername && nextUsername !== String(adminUser.username || "").toLowerCase()) {
+    const conflict = db.find(
+      "users",
+      (u) => u.id !== adminUser.id && String(u.username || "").toLowerCase() === nextUsername
+    );
+    if (conflict) {
+      return res.status(400).json({ error: "Username is already in use." });
+    }
+    patch.username = nextUsername;
+  }
+  if (hasPassword) {
+    patch.password_hash = hashPassword(String(newPassword));
+  }
+
+  if (Object.keys(patch).length > 0) {
+    db.updateById("users", adminUser.id, patch);
+  }
+
+  const updated = db.getById("users", adminUser.id);
+  const context = {
+    id: updated.id,
+    username: updated.username,
+    email: updated.email,
+    role: updated.role,
+    full_name: updated.full_name
+  };
+  const token = signToken(context);
+  res.cookie("tkm_token", token, {
+    httpOnly: true,
+    sameSite: "lax",
+    maxAge: 1000 * 60 * 60 * 12
+  });
+
+  recordAudit(
+    req.user,
+    "ADMIN_CREDENTIALS_RESET",
+    "user",
+    adminUser.id,
+    `${patch.username ? `Username -> ${patch.username}` : ""}${patch.username && hasPassword ? ", " : ""}${hasPassword ? "Password updated" : ""}`
+  );
+  res.json({ ok: true, user: context });
+});
 
 router.get("/dashboard", (req, res) => {
   const employees = db.all("employees");
@@ -513,19 +574,51 @@ router.patch("/employees/:id/reset-password", (req, res) => {
   const emp = db.getById("employees", Number(req.params.id));
   if (!emp) return res.status(404).json({ error: "Employee not found." });
 
-  const { newPassword } = req.body || {};
-  if (!newPassword || String(newPassword).length < 6) {
+  const { newPassword, username } = req.body || {};
+  const nextUsername = username !== undefined ? String(username).trim().toLowerCase() : "";
+  const hasPassword = Boolean(newPassword && String(newPassword).length > 0);
+
+  if (!nextUsername && !hasPassword) {
+    return res.status(400).json({ error: "Please enter a username or new password." });
+  }
+  if (hasPassword && String(newPassword).length < 6) {
     return res.status(400).json({ error: "New password must be at least 6 characters." });
   }
 
-  db.updateById("users", emp.user_id, { password_hash: hashPassword(String(newPassword)) });
+  const userPatch = {};
+  if (nextUsername) {
+    const conflict = db.find(
+      "users",
+      (u) => u.id !== emp.user_id && String(u.username || "").toLowerCase() === nextUsername
+    );
+    if (conflict) {
+      return res.status(400).json({ error: "Username is already in use." });
+    }
+    userPatch.username = nextUsername;
+  }
+  if (hasPassword) {
+    userPatch.password_hash = hashPassword(String(newPassword));
+  }
+
+  db.updateById("users", emp.user_id, userPatch);
   createNotification(
     emp.user_id,
-    "Password Reset",
-    "Your workspace password was reset by Admin.",
+    "Credentials Updated",
+    userPatch.username && hasPassword
+      ? `Your workspace username (${userPatch.username}) and password were reset by Admin.`
+      : userPatch.username
+        ? `Your workspace username was updated to "${userPatch.username}" by Admin.`
+        : "Your workspace password was reset by Admin.",
     "security"
   );
-  recordAudit(req.user, "EMPLOYEE_PASSWORD_RESET", "employee", emp.id, `${emp.full_name} (${emp.emp_id})`);
+  recordAudit(
+    req.user,
+    "EMPLOYEE_CREDENTIALS_RESET",
+    "employee",
+    emp.id,
+    `${emp.full_name} (${emp.emp_id})${userPatch.username ? ` -> ${userPatch.username}` : ""}`
+  );
+  broadcastEvent("employee_updated", { employeeId: emp.id });
   res.json({ ok: true });
 });
 

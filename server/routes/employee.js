@@ -106,6 +106,7 @@ function getTodayBreakState(employeeId, bufferSettings) {
     eveningTaken: false,
     eveningMinutesUsed: 0,
     morningClaimedToEvening: false,
+    eveningClaimedToMorning: false,
     morningAllowedMinutes: morningLimit,
     lunchAllowedMinutes: lunchLimit,
     eveningAllowedMinutes: eveningLimit,
@@ -116,9 +117,17 @@ function getTodayBreakState(employeeId, bufferSettings) {
   if (!raw) return defaults;
   try {
     const parsed = { ...defaults, ...JSON.parse(raw) };
-    parsed.morningAllowedMinutes = parsed.morningClaimedToEvening ? 0 : morningLimit;
+    if (parsed.morningClaimedToEvening) {
+      parsed.morningAllowedMinutes = 0;
+      parsed.eveningAllowedMinutes = morningLimit + eveningLimit;
+    } else if (parsed.eveningClaimedToMorning) {
+      parsed.morningAllowedMinutes = morningLimit + eveningLimit;
+      parsed.eveningAllowedMinutes = 0;
+    } else {
+      parsed.morningAllowedMinutes = morningLimit;
+      parsed.eveningAllowedMinutes = eveningLimit;
+    }
     parsed.lunchAllowedMinutes = lunchLimit;
-    parsed.eveningAllowedMinutes = parsed.morningClaimedToEvening ? morningLimit + eveningLimit : eveningLimit;
     return parsed;
   } catch {
     return defaults;
@@ -670,10 +679,14 @@ router.post("/feedback/:id/reply", (req, res) => {
     return res.status(403).json({ error: "Access denied. This feedback belongs to another employee's project." });
   }
 
-  const { replyText } = req.body || {};
+  const { replyText, replyVoiceData } = req.body || {};
   const cleanReply = String(replyText || "").trim();
-  if (!cleanReply) {
-    return res.status(400).json({ error: "Please enter a reply message." });
+  const cleanVoice = String(replyVoiceData || "").trim();
+  if (!cleanReply && !cleanVoice) {
+    return res.status(400).json({ error: "Please enter a reply message or record a voice reply." });
+  }
+  if (cleanVoice && !cleanVoice.startsWith("data:audio/")) {
+    return res.status(400).json({ error: "Invalid voice message format." });
   }
 
   const nowIso = new Date().toISOString();
@@ -681,22 +694,24 @@ router.post("/feedback/:id/reply", (req, res) => {
     seen_by_employee: 1,
     seen_at: fb.seen_at || nowIso,
     employee_reply: cleanReply,
+    employee_reply_voice: cleanVoice,
     replied_at: nowIso,
     replied_by_employee_id: Number(req.user.employeeId)
   });
 
   const project = db.getById("projects", Number(fb.project_id));
   const client = fb.client_id ? db.getById("clients", Number(fb.client_id)) : null;
+  const summaryText = cleanReply || "Sent a voice message reply.";
   if (client) {
     createNotification(
       client.user_id,
       "Team Replied to Your Feedback",
-      `${req.user.full_name} replied on "${project ? project.project_name : "Project"}": ${cleanReply.slice(0, 120)}`,
+      `${req.user.full_name} replied on "${project ? project.project_name : "Project"}": ${summaryText.slice(0, 120)}`,
       "project"
     );
   }
 
-  recordAudit(req.user, "EMPLOYEE_FEEDBACK_REPLY", "project_feedback", fb.id, cleanReply.slice(0, 120));
+  recordAudit(req.user, "EMPLOYEE_FEEDBACK_REPLY", "project_feedback", fb.id, summaryText.slice(0, 120));
   broadcastEvent("project_updated", { projectId: fb.project_id });
   res.json({ ok: true });
 });
@@ -1128,6 +1143,12 @@ router.post("/attendance/punch-out", (req, res) => {
 router.post("/breaks/claim-evening", (req, res) => {
   const bufferSettings = getBufferSettings();
   const state = getTodayBreakState(req.user.employeeId, bufferSettings);
+  if (state.activeBreakType) {
+    return res.status(400).json({ error: "Cannot claim break while a break is active." });
+  }
+  if (state.eveningClaimedToMorning) {
+    return res.status(400).json({ error: "Evening break was already claimed to morning today." });
+  }
   if (state.morningTaken || state.morningMinutesUsed > 0) {
     return res.status(400).json({ error: "Morning break was already used today and cannot be claimed to evening." });
   }
@@ -1139,7 +1160,43 @@ router.post("/breaks/claim-evening", (req, res) => {
   state.eveningAllowedMinutes =
     Number(bufferSettings.morningBreakMinutes ?? 15) + Number(bufferSettings.eveningBreakMinutes ?? 15);
   saveTodayBreakState(req.user.employeeId, state);
-  recordAudit(req.user, "BREAK_CLAIMED_TO_EVENING", "attendance", req.user.employeeId, "Claimed 15m morning break to 30m evening break");
+  recordAudit(
+    req.user,
+    "BREAK_CLAIMED_TO_EVENING",
+    "attendance",
+    req.user.employeeId,
+    `Claimed morning break to ${state.eveningAllowedMinutes}m evening break`
+  );
+  res.json({ ok: true, todayBreak: state });
+});
+
+router.post("/breaks/claim-morning", (req, res) => {
+  const bufferSettings = getBufferSettings();
+  const state = getTodayBreakState(req.user.employeeId, bufferSettings);
+  if (state.activeBreakType) {
+    return res.status(400).json({ error: "Cannot claim break while a break is active." });
+  }
+  if (state.morningClaimedToEvening) {
+    return res.status(400).json({ error: "Morning break was already claimed to evening today." });
+  }
+  if (state.eveningTaken || state.eveningMinutesUsed > 0) {
+    return res.status(400).json({ error: "Evening break was already used today and cannot be claimed to morning." });
+  }
+  if (state.eveningClaimedToMorning) {
+    return res.json({ ok: true, todayBreak: state });
+  }
+  state.eveningClaimedToMorning = true;
+  state.eveningAllowedMinutes = 0;
+  state.morningAllowedMinutes =
+    Number(bufferSettings.morningBreakMinutes ?? 15) + Number(bufferSettings.eveningBreakMinutes ?? 15);
+  saveTodayBreakState(req.user.employeeId, state);
+  recordAudit(
+    req.user,
+    "BREAK_CLAIMED_TO_MORNING",
+    "attendance",
+    req.user.employeeId,
+    `Claimed evening break to ${state.morningAllowedMinutes}m morning break`
+  );
   res.json({ ok: true, todayBreak: state });
 });
 
@@ -1161,6 +1218,9 @@ router.post("/breaks/start", (req, res) => {
   }
   if (type === "lunch" && state.lunchTaken) {
     return res.status(400).json({ error: "Lunch break already completed today." });
+  }
+  if (type === "evening" && state.eveningClaimedToMorning) {
+    return res.status(400).json({ error: "Evening break was claimed to morning today." });
   }
   if (type === "evening" && state.eveningTaken) {
     return res.status(400).json({ error: "Evening break already completed today." });

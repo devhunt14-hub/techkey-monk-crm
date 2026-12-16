@@ -169,9 +169,10 @@
                         ${fb.comment_text ? `<p style="font-size:0.82rem;margin:0.2rem 0;">${TKM.esc(fb.comment_text)}</p>` : ""}
                         ${fb.voice_data ? `<audio controls src="${TKM.esc(fb.voice_data)}" style="margin-top:0.25rem;max-width:100%;height:34px;"></audio>` : ""}
                         ${
-                          fb.employee_reply
+                          fb.employee_reply || fb.employee_reply_voice
                             ? `<div style="margin-top:0.4rem;padding:0.45rem 0.65rem;border-radius:6px;background:var(--color-bg-subtle, #f2f4f7);border-left:3px solid #0099FF;font-size:0.8rem;">
-                                <strong>${TKM.esc(fb.replied_by_name || "Team")} replied:</strong> ${TKM.esc(fb.employee_reply)}
+                                <strong>${TKM.esc(fb.replied_by_name || "Team")} replied:</strong> ${fb.employee_reply ? TKM.esc(fb.employee_reply) : ""}
+                                ${fb.employee_reply_voice ? `<audio controls src="${TKM.esc(fb.employee_reply_voice)}" style="margin-top:0.35rem;max-width:100%;height:34px;display:block;"></audio>` : ""}
                                 ${fb.replied_at ? `<div style="font-size:0.68rem;color:var(--color-text-muted);margin-top:0.15rem;">${TKM.esc(TKM.formatLocalTime(fb.replied_at))}</div>` : ""}
                               </div>`
                             : ""

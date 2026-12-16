@@ -58,6 +58,7 @@
       deductionSummary: attendance.deductionSummary || [],
       bufferRules: attendance.bufferRules || [],
       quotations: quotations.quotations,
+      nextQuotationNumber: quotations.nextQuotationNumber || "",
       invoices: invoices.invoices
     };
     renderCurrent();
@@ -164,37 +165,61 @@
     });
   }
 
-  function openResetPasswordModal({ title, endpoint, label }) {
+  function openResetPasswordModal({ title, endpoint, label, allowUsername = false, currentUsername = "", onSaved = null }) {
     TKM.openModal(
       title,
       `
       <form id="reset-pw-form" class="stack-form">
+        ${
+          allowUsername
+            ? `<div class="form-group">
+                <label>Username</label>
+                <input type="text" id="rp-username" value="${TKM.esc(currentUsername)}" required>
+              </div>`
+            : ""
+        }
         <div class="form-group">
-          <label>New Password (min 6 characters)</label>
-          <input type="password" id="rp-pass" minlength="6" required>
+          <label>${allowUsername ? "New Password (optional, min 6 characters)" : "New Password (min 6 characters)"}</label>
+          <input type="password" id="rp-pass" minlength="6" ${allowUsername ? "" : "required"}>
         </div>
         <div class="form-group">
           <label>Confirm New Password</label>
-          <input type="password" id="rp-confirm" minlength="6" required>
+          <input type="password" id="rp-confirm" minlength="6" ${allowUsername ? "" : "required"}>
         </div>
-        <button type="submit" class="btn btn-primary btn-full">Reset Password</button>
+        <button type="submit" class="btn btn-primary btn-full">${allowUsername ? "Save Credentials" : "Reset Password"}</button>
       </form>`
     );
     document.getElementById("reset-pw-form").addEventListener("submit", (e) => {
       e.preventDefault();
       TKM.safeRun(async () => {
+        const usernameEl = document.getElementById("rp-username");
+        const username = usernameEl ? usernameEl.value.trim() : undefined;
         const pw = document.getElementById("rp-pass").value;
         const confirmPw = document.getElementById("rp-confirm").value;
-        if (pw !== confirmPw) {
-          TKM.toast("Passwords do not match.");
+        if (pw || confirmPw) {
+          if (pw.length < 6) {
+            TKM.toast("New password must be at least 6 characters.");
+            return;
+          }
+          if (pw !== confirmPw) {
+            TKM.toast("Passwords do not match.");
+            return;
+          }
+        }
+        if (allowUsername && !username && !pw) {
+          TKM.toast("Please enter a username or new password.");
           return;
         }
-        await TKM.request(endpoint, {
+        const res = await TKM.request(endpoint, {
           method: "PATCH",
-          body: JSON.stringify({ newPassword: pw })
+          body: JSON.stringify({
+            ...(allowUsername ? { username } : {}),
+            ...(pw ? { newPassword: pw } : {})
+          })
         });
         TKM.closeModal();
-        TKM.toast(`Password reset for ${label}.`);
+        TKM.toast(`${allowUsername ? "Credentials updated" : "Password reset"} for ${label}.`);
+        if (onSaved) await onSaved(res);
       });
     });
   }
@@ -745,7 +770,7 @@
                     <button type="button" class="table-icon-btn" data-view-emp="${e.id}" data-tooltip="View Profile" title="View Profile" aria-label="View Profile">${TKM.icons.eye}</button>
                     <button type="button" class="table-icon-btn" data-emp-activity="${e.id}" data-tooltip="Activity" title="Activity" aria-label="Activity">${TKM.icons.activity}</button>
                     <button type="button" class="table-icon-btn" data-edit-emp="${e.id}" data-tooltip="Edit" title="Edit" aria-label="Edit">${TKM.icons.edit}</button>
-                    <button type="button" class="table-icon-btn" data-reset-emp-pw="${e.id}" data-tooltip="Reset Password" title="Reset Password" aria-label="Reset Password">${TKM.icons.key}</button>
+                    <button type="button" class="table-icon-btn" data-reset-emp-pw="${e.id}" data-tooltip="Reset Username / Password" title="Reset Username / Password" aria-label="Reset Username / Password">${TKM.icons.key}</button>
                     <button type="button" class="table-icon-btn is-danger" data-del-emp="${e.id}" data-tooltip="Delete" title="Delete" aria-label="Delete">${TKM.icons.trash}</button>
                   </div>
                 </div>
@@ -784,9 +809,12 @@
         const e = cache.employees.find((item) => item.id === empId);
         if (!e) return;
         openResetPasswordModal({
-          title: `Reset Employee Password — ${e.full_name}`,
+          title: `Reset Employee Credentials — ${e.full_name}`,
           endpoint: `/api/admin/employees/${empId}/reset-password`,
-          label: e.full_name
+          label: e.full_name,
+          allowUsername: true,
+          currentUsername: e.username || "",
+          onSaved: loadAll
         });
       })
     );
@@ -2394,23 +2422,33 @@
         }
       };
 
+      const addDaysToIso = (isoStr, days) => {
+        const d = new Date(`${isoStr}T00:00:00`);
+        if (Number.isNaN(d.getTime())) return isoStr;
+        d.setDate(d.getDate() + days);
+        const y = d.getFullYear();
+        const m = String(d.getMonth() + 1).padStart(2, "0");
+        const day = String(d.getDate()).padStart(2, "0");
+        return `${y}-${m}-${day}`;
+      };
       const todayStr = new Date().toISOString().slice(0, 10);
-      const validDefaultStr = new Date(Date.now() + 1000 * 60 * 60 * 24 * 30).toISOString().slice(0, 10);
+      const validDefaultStr = addDaysToIso(todayStr, 5);
+      const displayQuoteNum = isEdit ? q.quotation_number : (cache.nextQuotationNumber || "Auto-generated");
 
       const fromAddr = isEdit
-        ? safeParse(q.from_address_json, { name: "TECHKEYMONK", phone: "", email: "", gst: "", address: "" })
-        : { name: "TECHKEYMONK", phone: "", email: "", gst: "", address: "" };
+        ? safeParse(q.from_address_json, { name: "TECHKEYMONK", phone: "9384757474", email: "techkeymonk@gmail.com", gst: "", address: "" })
+        : { name: "TECHKEYMONK", phone: "9384757474", email: "techkeymonk@gmail.com", gst: "", address: "" };
       const billTo = isEdit
         ? safeParse(q.bill_to_json, { clientName: "", companyName: "", phone: "", email: "", gst: "", address: "" })
         : { clientName: "", companyName: "", phone: "", email: "", gst: "", address: "" };
       const bankDefaults = {
-        bankName: "South Indian Bank",
+        accountName: "TECH KEY MONK",
         accountNo: "0277073000002388",
-        ifsc: "SIBL0000277",
-        accountName: "TECH KEY MONK"
+        bankName: "South Indian Bank",
+        ifsc: "SIBL0000277"
       };
       const bankDetails = isEdit
-        ? safeParse(q.bank_details_json, { bankName: "", accountNo: "", ifsc: "", accountName: "" })
+        ? safeParse(q.bank_details_json, { accountName: "", accountNo: "", bankName: "", ifsc: "" })
         : bankDefaults;
       const items = isEdit
         ? safeParse(q.items_json, [{ name: "", description: "", qty: 1, unitPrice: 0 }])
@@ -2422,21 +2460,26 @@
         termsList = String(q.terms).split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
       }
 
-      const cgstDefault = isEdit ? Number(q.cgst_rate || 0) : 0;
-      const sgstDefault = isEdit ? Number(q.sgst_rate || 0) : 0;
+      const cgstDefault = isEdit ? Number(q.cgst_rate || 0) : 9;
+      const sgstDefault = isEdit ? Number(q.sgst_rate || 0) : 9;
       const gstDefault = isEdit
         ? Number(q.gst_rate !== undefined ? q.gst_rate : (q.cgst_rate || q.sgst_rate ? 0 : q.tax_rate || 0))
-        : 18;
+        : 0;
 
       TKM.openModal(
         isEdit ? `Edit Quotation — ${q.quotation_number}` : "Create Quotation",
         `
         <form id="quotation-form" class="form-grid">
           <div class="form-group full" style="background:var(--color-bg-subtle, #f6f8fa);padding:0.75rem 1rem;border-radius:8px;border:1px solid var(--color-border);">
-            <div style="font-weight:700;font-size:1.05rem;letter-spacing:0.04em;margin-bottom:0.5rem;">QUOTATION</div>
-            <div class="form-grid" style="gap:0.65rem;">
-              <div class="form-group"><label>Issued Date</label><input type="date" id="qf-issued-date" value="${TKM.esc(isEdit ? q.quotation_date : todayStr)}" required></div>
-              <div class="form-group"><label>Valid Date</label><input type="date" id="qf-valid-date" value="${TKM.esc(isEdit ? q.validity_date : validDefaultStr)}" required></div>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:0.5rem;flex-wrap:wrap;margin-bottom:0.5rem;">
+              <div style="display:flex;align-items:center;gap:0.55rem;flex-wrap:wrap;">
+                <span style="font-weight:700;font-size:1.05rem;letter-spacing:0.04em;">QUOTATION</span>
+                <span class="badge badge-dark" style="font-size:0.78rem;">${TKM.esc(displayQuoteNum)}</span>
+              </div>
+            </div>
+            <div style="display:flex;gap:0.75rem;flex-wrap:wrap;align-items:flex-end;">
+              <div class="form-group" style="margin:0;"><label>Issued Date</label><input type="date" id="qf-issued-date" value="${TKM.esc(isEdit ? q.quotation_date : todayStr)}" style="width:160px;max-width:100%;" required></div>
+              <div class="form-group" style="margin:0;"><label>Valid Date</label><input type="date" id="qf-valid-date" value="${TKM.esc(isEdit ? q.validity_date : validDefaultStr)}" style="width:160px;max-width:100%;" required></div>
             </div>
           </div>
 
@@ -2452,8 +2495,13 @@
           <div class="form-group full" style="border-top:1px solid var(--color-border);padding-top:0.6rem;margin-top:0.2rem;">
             <strong style="font-size:0.85rem;">BILL TO (Optional)</strong>
           </div>
-          <div class="form-group"><label>Select Client (Optional)</label>
+          <div class="form-group" id="qf-client-wrap"><label>Select Client (Optional) <small style="font-weight:400;color:var(--color-text-muted);">(Double-tap to type)</small></label>
             <select id="qf-client"><option value="">No Client / Custom Bill To</option>${cache.clients.map((c) => `<option value="${c.id}" ${isEdit && c.id === q.client_id ? "selected" : ""}>${TKM.esc(c.company_name)} (${TKM.esc(c.client_name)})</option>`).join("")}</select>
+            <div id="qf-client-type-box" style="display:none;gap:0.35rem;align-items:center;">
+              <input type="text" id="qf-client-search" list="qf-client-datalist" placeholder="Type client or company name..." style="flex:1;">
+              <button type="button" class="btn btn-sm" id="qf-client-back-btn" title="Switch back to dropdown">List</button>
+            </div>
+            <datalist id="qf-client-datalist">${cache.clients.map((c) => `<option value="${TKM.esc(c.company_name)} (${TKM.esc(c.client_name)})"></option>`).join("")}</datalist>
           </div>
           <div class="form-group"><label>Status</label>
             <select id="qf-status">${
@@ -2491,10 +2539,10 @@
           <div class="form-group full" style="border-top:1px solid var(--color-border);padding-top:0.6rem;margin-top:0.2rem;">
             <strong style="font-size:0.85rem;">Bank Details (Optional)</strong>
           </div>
-          <div class="form-group"><label>Bank Name (Optional)</label><input id="qf-bank-name" value="${TKM.esc(bankDetails.bankName ?? "")}" placeholder="South Indian Bank"></div>
-          <div class="form-group"><label>Account No (Optional)</label><input id="qf-bank-acc" value="${TKM.esc(bankDetails.accountNo ?? "")}" placeholder="0277073000002388"></div>
-          <div class="form-group"><label>IFSC (Optional)</label><input id="qf-bank-ifsc" value="${TKM.esc(bankDetails.ifsc ?? "")}" placeholder="SIBL0000277"></div>
           <div class="form-group"><label>Account Name (Optional)</label><input id="qf-bank-holder" value="${TKM.esc(bankDetails.accountName ?? "")}" placeholder="TECH KEY MONK"></div>
+          <div class="form-group"><label>Account Number (Optional)</label><input id="qf-bank-acc" value="${TKM.esc(bankDetails.accountNo ?? "")}" placeholder="0277073000002388"></div>
+          <div class="form-group"><label>Bank Name (Optional)</label><input id="qf-bank-name" value="${TKM.esc(bankDetails.bankName ?? "")}" placeholder="South Indian Bank"></div>
+          <div class="form-group"><label>IFSC (Optional)</label><input id="qf-bank-ifsc" value="${TKM.esc(bankDetails.ifsc ?? "")}" placeholder="SIBL0000277"></div>
 
           <div class="form-group full"><button type="submit" class="btn btn-primary btn-full">${isEdit ? "Save Quotation" : "Generate Quotation"}</button></div>
         </form>`
@@ -2618,15 +2666,79 @@
         document.getElementById(id).addEventListener("input", updateTotalsPreview);
       });
 
-      document.getElementById("qf-client").addEventListener("change", (e) => {
-        const cid = Number(e.target.value);
-        const c = cache.clients.find((x) => x.id === cid);
+      const issuedDateEl = document.getElementById("qf-issued-date");
+      const validDateEl = document.getElementById("qf-valid-date");
+      let validDateManuallyChanged = false;
+      validDateEl.addEventListener("input", () => {
+        validDateManuallyChanged = true;
+      });
+      issuedDateEl.addEventListener("change", () => {
+        if (!validDateManuallyChanged && issuedDateEl.value) {
+          validDateEl.value = addDaysToIso(issuedDateEl.value, 5);
+        }
+      });
+
+      const qfClientSelect = document.getElementById("qf-client");
+      const qfClientTypeBox = document.getElementById("qf-client-type-box");
+      const qfClientSearch = document.getElementById("qf-client-search");
+      const qfClientBackBtn = document.getElementById("qf-client-back-btn");
+
+      const fillBillToFromClient = (c) => {
         if (!c) return;
         document.getElementById("qf-bill-name").value = c.client_name || "";
         document.getElementById("qf-bill-company").value = c.company_name || "";
         document.getElementById("qf-bill-phone").value = c.phone || "";
         document.getElementById("qf-bill-email").value = c.email || "";
         document.getElementById("qf-bill-addr").value = c.address || "";
+      };
+
+      const switchToTypeClient = () => {
+        qfClientSelect.hidden = true;
+        qfClientTypeBox.style.display = "flex";
+        const selectedOpt = qfClientSelect.selectedOptions[0];
+        if (qfClientSelect.value && selectedOpt) {
+          qfClientSearch.value = selectedOpt.textContent;
+        }
+        qfClientSearch.focus();
+      };
+
+      let lastClientTap = 0;
+      qfClientSelect.addEventListener("dblclick", switchToTypeClient);
+      qfClientSelect.addEventListener("touchend", () => {
+        const now = Date.now();
+        if (now - lastClientTap < 350) {
+          switchToTypeClient();
+        }
+        lastClientTap = now;
+      });
+
+      qfClientBackBtn.addEventListener("click", () => {
+        qfClientTypeBox.style.display = "none";
+        qfClientSelect.hidden = false;
+      });
+
+      qfClientSearch.addEventListener("input", () => {
+        const val = qfClientSearch.value.trim();
+        const lower = val.toLowerCase();
+        const matched = cache.clients.find(
+          (c) =>
+            `${c.company_name} (${c.client_name})`.toLowerCase() === lower ||
+            String(c.company_name || "").toLowerCase() === lower ||
+            String(c.client_name || "").toLowerCase() === lower
+        );
+        if (matched) {
+          qfClientSelect.value = String(matched.id);
+          fillBillToFromClient(matched);
+        } else {
+          qfClientSelect.value = "";
+          document.getElementById("qf-bill-name").value = val;
+        }
+      });
+
+      qfClientSelect.addEventListener("change", (e) => {
+        const cid = Number(e.target.value);
+        const c = cache.clients.find((x) => x.id === cid);
+        fillBillToFromClient(c);
       });
 
       document.getElementById("quotation-form").addEventListener("submit", async (e) => {
@@ -2901,6 +3013,25 @@
     mount() {
       activeTab = "overview";
       TKM.state.onLiveRefresh = loadAll;
+      const adminAcctBtn = document.getElementById("admin-account-btn");
+      if (adminAcctBtn && !adminAcctBtn.dataset.bound) {
+        adminAcctBtn.dataset.bound = "1";
+        adminAcctBtn.addEventListener("click", () => {
+          const curUser = TKM.state.user || {};
+          openResetPasswordModal({
+            title: "Reset Admin Username & Password",
+            endpoint: "/api/admin/account",
+            label: "Admin",
+            allowUsername: true,
+            currentUsername: curUser.username || "",
+            onSaved: async (res) => {
+              if (res && res.user) {
+                TKM.state.user = res.user;
+              }
+            }
+          });
+        });
+      }
       loadAll();
     }
   };

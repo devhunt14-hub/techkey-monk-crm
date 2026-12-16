@@ -76,7 +76,10 @@ router.get("/quotations", (req, res) => {
         client_code: c ? c.client_code : "STANDALONE"
       };
     });
-  res.json({ quotations: rows });
+  res.json({
+    quotations: rows,
+    nextQuotationNumber: req.user.role === "ADMIN" ? nextCode("TKM-QT-2026", "quotations") : undefined
+  });
 });
 
 router.get("/invoices", (req, res) => {
