@@ -128,7 +128,12 @@
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        if (res.status === 401 && !String(url).includes("/api/auth/login") && !String(url).includes("/api/auth/me")) {
+        if (
+          res.status === 401 &&
+          state.user &&
+          !String(url).includes("/api/auth/login") &&
+          !String(url).includes("/api/auth/me")
+        ) {
           clearLegacyStoredToken();
           setTimeout(() => window.location.replace("/"), 400);
         }
@@ -535,15 +540,17 @@
   }
 
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible") {
+    if (document.visibilityState === "visible" && state.user) {
       loadNotifications();
-      triggerLiveRefresh();
+      triggerLiveRefresh("visibility");
     }
   });
 
   window.addEventListener("online", () => {
-    loadNotifications();
-    triggerLiveRefresh();
+    if (state.user) {
+      loadNotifications();
+      triggerLiveRefresh("online");
+    }
   });
 
   document.addEventListener("focusout", () => {
@@ -805,10 +812,12 @@
     if (!root || !root.querySelectorAll) return;
     root.querySelectorAll('input[type="password"]:not([data-pw-enhanced])').forEach((input) => {
       input.dataset.pwEnhanced = "1";
+      const wasFocused = document.activeElement === input;
       const wrap = document.createElement("div");
       wrap.className = "password-field-wrap";
       input.parentNode.insertBefore(wrap, input);
       wrap.appendChild(input);
+      if (wasFocused) input.focus();
 
       const btn = document.createElement("button");
       btn.type = "button";
