@@ -11,7 +11,7 @@
     { id: "completion-logs", label: "Completion Logs" },
     { id: "attendance", label: "Employee Attendance" },
     { id: "leaves", label: "Employee Leave" },
-    { id: "performance", label: "🏆 Employee Performance Ranking" },
+    { id: "performance", label: "Employee Performance Ranking" },
     { id: "buffer", label: "Buffer & Breaks" },
     { id: "billing", label: "Quotation & Invoices" }
   ];
@@ -3155,6 +3155,32 @@
     );
   }
 
+  function perfIconSvg(type) {
+    const clean = String(type || "").replace(/^[^\w]+/, "").trim();
+    const attrs = 'width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;flex-shrink:0;"';
+    if (clean === "Employee of the Month" || clean === "trophy") {
+      return `<svg ${attrs}><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"></path><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"></path><path d="M4 22h16"></path><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"></path><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"></path><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"></path></svg>`;
+    }
+    if (clean === "Fast Performer") {
+      return `<svg ${attrs}><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>`;
+    }
+    if (clean === "Task Master") {
+      return `<svg ${attrs}><circle cx="12" cy="12" r="10"></circle><circle cx="12" cy="12" r="6"></circle><circle cx="12" cy="12" r="2"></circle></svg>`;
+    }
+    if (clean === "Project Champion") {
+      return `<svg ${attrs}><path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z"></path><path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"></path></svg>`;
+    }
+    if (clean === "Consistent Performer") {
+      return `<svg ${attrs}><path d="M6 3h12l4 6-10 13L2 9Z"></path><path d="M11 3 8 9l4 13 4-13-3-6"></path><path d="M2 9h20"></path></svg>`;
+    }
+    return `<svg ${attrs}><circle cx="12" cy="8" r="6"></circle><path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11"></path></svg>`;
+  }
+
+  function renderPerfBadgeChip(badge) {
+    const label = String(badge || "").replace(/^[^\w]+/, "").trim();
+    return `<span class="perf-badge-chip">${perfIconSvg(label)} ${TKM.esc(label)}</span>`;
+  }
+
   function renderPerfAvatar(name, photoUrl, small = false) {
     const cls = small ? "perf-avatar perf-avatar-sm" : "perf-avatar";
     if (photoUrl) {
@@ -3233,7 +3259,7 @@
 
           ${
             detail.badges && detail.badges.length > 0
-              ? `<div class="perf-badges-wrap">${detail.badges.map((b) => `<span class="perf-badge-chip">${TKM.esc(b)}</span>`).join("")}</div>`
+              ? `<div class="perf-badges-wrap">${detail.badges.map(renderPerfBadgeChip).join("")}</div>`
               : ""
           }
 
@@ -3387,9 +3413,9 @@
     const pending = data.pendingApprovals || [];
     const txs = data.transactions || [];
     const medalInfo = [
-      { cls: "gold", label: "🥇 #1 Gold" },
-      { cls: "silver", label: "🥈 #2 Silver" },
-      { cls: "bronze", label: "🥉 #3 Bronze" }
+      { cls: "gold", label: `${perfIconSvg("medal")} #1 Gold` },
+      { cls: "silver", label: `${perfIconSvg("medal")} #2 Silver` },
+      { cls: "bronze", label: `${perfIconSvg("medal")} #3 Bronze` }
     ];
 
     const exportQs = new URLSearchParams({
@@ -3403,7 +3429,7 @@
       <div class="card">
         <div class="card-header" style="flex-wrap:wrap;gap:0.75rem;">
           <div>
-            <h3>🏆 Employee Performance Ranking</h3>
+            <h3>${perfIconSvg("trophy")} Employee Performance Ranking</h3>
             <small style="color:var(--color-text-muted);">Server-calculated rankings based on approved task &amp; project completion timelines.</small>
           </div>
           <div style="display:flex;flex-wrap:wrap;gap:0.5rem;align-items:center;">
@@ -3455,7 +3481,7 @@
                   </div>
                   <div class="perf-progress-track"><div class="perf-progress-fill" style="width:${emp.deadlineAdherencePercent}%;"></div></div>
                   <div class="perf-badges-wrap">
-                    ${(emp.badges || []).slice(0, 3).map((b) => `<span class="perf-badge-chip">${TKM.esc(b)}</span>`).join("")}
+                    ${(emp.badges || []).slice(0, 3).map(renderPerfBadgeChip).join("")}
                   </div>
                 </div>`
                 )
@@ -3557,7 +3583,7 @@
                     <td><span style="color:#16a34a;font-weight:600;">${r.earlyCompletions}</span> / <span>${r.onTimeCompletions}</span> / <span style="color:#dc2626;font-weight:600;">${r.lateCompletions}</span></td>
                     <td>${r.avgCompletionDurationDays}d</td>
                     <td><strong>${r.totalPoints}</strong></td>
-                    <td><div class="perf-badges-wrap">${(r.badges || []).slice(0, 2).map((b) => `<span class="perf-badge-chip">${TKM.esc(b)}</span>`).join("") || "—"}</div></td>
+                    <td><div class="perf-badges-wrap">${(r.badges || []).slice(0, 2).map(renderPerfBadgeChip).join("") || "—"}</div></td>
                   </tr>`
                       )
                       .join("")

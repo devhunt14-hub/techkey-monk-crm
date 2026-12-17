@@ -5,7 +5,7 @@
     { id: "overview", label: "Dashboard & Timer" },
     { id: "breaks", label: "Breaks" },
     { id: "leaves", label: "My Leaves" },
-    { id: "performance", label: "🏆 My Performance" },
+    { id: "performance", label: "My Performance" },
     { id: "tasks", label: "My Tasks" },
     { id: "logs", label: "Project Completion Logs" },
     { id: "profile", label: "My Profile" }
@@ -766,6 +766,32 @@
     `;
   }
 
+  function empPerfIconSvg(type) {
+    const clean = String(type || "").replace(/^[^\w]+/, "").trim();
+    const attrs = 'width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;flex-shrink:0;"';
+    if (clean === "Employee of the Month" || clean === "trophy") {
+      return `<svg ${attrs}><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"></path><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"></path><path d="M4 22h16"></path><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"></path><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"></path><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"></path></svg>`;
+    }
+    if (clean === "Fast Performer") {
+      return `<svg ${attrs}><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>`;
+    }
+    if (clean === "Task Master") {
+      return `<svg ${attrs}><circle cx="12" cy="12" r="10"></circle><circle cx="12" cy="12" r="6"></circle><circle cx="12" cy="12" r="2"></circle></svg>`;
+    }
+    if (clean === "Project Champion") {
+      return `<svg ${attrs}><path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z"></path><path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"></path></svg>`;
+    }
+    if (clean === "Consistent Performer") {
+      return `<svg ${attrs}><path d="M6 3h12l4 6-10 13L2 9Z"></path><path d="M11 3 8 9l4 13 4-13-3-6"></path><path d="M2 9h20"></path></svg>`;
+    }
+    return `<svg ${attrs}><circle cx="12" cy="8" r="6"></circle><path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11"></path></svg>`;
+  }
+
+  function renderEmpPerfBadgeChip(badge) {
+    const label = String(badge || "").replace(/^[^\w]+/, "").trim();
+    return `<span class="perf-badge-chip">${empPerfIconSvg(label)} ${TKM.esc(label)}</span>`;
+  }
+
   function renderEmpPerfBarChart(title, series) {
     const maxPts = Math.max(1, ...(series || []).map((s) => Number(s.points || 0)));
     return `
@@ -805,16 +831,16 @@
     const me = data.myReport;
     const lb = data.leaderboard || [];
     const medalInfo = [
-      { cls: "gold", label: "🥇 #1" },
-      { cls: "silver", label: "🥈 #2" },
-      { cls: "bronze", label: "🥉 #3" }
+      { cls: "gold", label: `${empPerfIconSvg("medal")} #1` },
+      { cls: "silver", label: `${empPerfIconSvg("medal")} #2` },
+      { cls: "bronze", label: `${empPerfIconSvg("medal")} #3` }
     ];
 
     TKM.els.contentArea.innerHTML = `
       <div class="card">
         <div class="card-header" style="flex-wrap:wrap;gap:0.75rem;">
           <div>
-            <h3>🏆 My Performance Dashboard</h3>
+            <h3>${empPerfIconSvg("trophy")} My Performance Dashboard</h3>
             <small style="color:var(--color-text-muted);">Points are calculated automatically by the server upon manager approval.</small>
           </div>
           <select id="emp-perf-period" style="padding:0.45rem 0.7rem;border:1px solid var(--color-border-light);border-radius:var(--radius-sm);font-size:0.84rem;">
@@ -827,7 +853,7 @@
         </div>
         ${
           me.badges && me.badges.length > 0
-            ? `<div class="perf-badges-wrap" style="margin-top:0.5rem;">${me.badges.map((b) => `<span class="perf-badge-chip">${TKM.esc(b)}</span>`).join("")}</div>`
+            ? `<div class="perf-badges-wrap" style="margin-top:0.5rem;">${me.badges.map(renderEmpPerfBadgeChip).join("")}</div>`
             : ""
         }
       </div>
@@ -898,7 +924,7 @@
                         <td>${r.totalCompletedProjects}</td>
                         <td>${r.earlyCompletions} / ${r.onTimeCompletions} / ${r.lateCompletions}</td>
                         <td><strong>${r.totalPoints}</strong></td>
-                        <td><div class="perf-badges-wrap">${(r.badges || []).slice(0, 2).map((b) => `<span class="perf-badge-chip">${TKM.esc(b)}</span>`).join("") || "—"}</div></td>
+                        <td><div class="perf-badges-wrap">${(r.badges || []).slice(0, 2).map(renderEmpPerfBadgeChip).join("") || "—"}</div></td>
                       </tr>`
                       )
                       .join("")}

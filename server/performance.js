@@ -596,11 +596,11 @@ function buildPerformanceReport({ period = "all", startDate = "", endDate = "", 
       ).length;
 
       const badges = [];
-      if (earlyCompletions >= 2 && avgTimeSavedDays >= 1) badges.push("⚡ Fast Performer");
-      if (totalCompletedTasks >= 5) badges.push("🎯 Task Master");
-      if (totalCompletedProjects >= 1) badges.push("🚀 Project Champion");
-      if (empTx.length >= 3 && deadlineAdherencePercent >= 80) badges.push("💎 Consistent Performer");
-      if (earlyCompletions + onTimeCompletions >= 3 && lateCompletions === 0) badges.push("🥇 Deadline Champion");
+      if (earlyCompletions >= 2 && avgTimeSavedDays >= 1) badges.push("Fast Performer");
+      if (totalCompletedTasks >= 5) badges.push("Task Master");
+      if (totalCompletedProjects >= 1) badges.push("Project Champion");
+      if (empTx.length >= 3 && deadlineAdherencePercent >= 80) badges.push("Consistent Performer");
+      if (earlyCompletions + onTimeCompletions >= 3 && lateCompletions === 0) badges.push("Deadline Champion");
 
       return {
         employeeId: emp.id,
@@ -641,7 +641,7 @@ function buildPerformanceReport({ period = "all", startDate = "", endDate = "", 
     const rank = idx + 1;
     const badges = [...row.badges];
     if (rank === 1 && row.totalPoints > 0) {
-      badges.unshift("🏆 Employee of the Month");
+      badges.unshift("Employee of the Month");
     }
     return { ...row, rank, badges };
   });
