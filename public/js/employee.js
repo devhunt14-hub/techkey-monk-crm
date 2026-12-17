@@ -14,6 +14,7 @@
   let activeTab = "overview";
   let empPerfPeriod = "all";
   let empPerfCache = null;
+  let lastEmpPerfSignature = "";
   let cache = null;
   let loadSeq = 0;
   let timerInterval = null;
@@ -831,6 +832,12 @@
       TKM.els.contentArea.innerHTML = `<div class="card"><p class="form-error">${TKM.esc(err.message)}</p></div>`;
       return;
     }
+
+    const nextSignature = JSON.stringify({ period: empPerfPeriod, data });
+    if (nextSignature === lastEmpPerfSignature && document.getElementById("emp-perf-period")) {
+      return;
+    }
+    lastEmpPerfSignature = nextSignature;
 
     const me = data.myReport;
     const lb = data.leaderboard || [];

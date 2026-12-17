@@ -33,6 +33,7 @@
   let perfCustomStart = "";
   let perfCustomEnd = "";
   let perfCache = null;
+  let lastPerfSignature = "";
   let cache = {};
   let loadSeq = 0;
 
@@ -3410,6 +3411,18 @@
       TKM.els.contentArea.innerHTML = `<div class="card"><p class="form-error">${TKM.esc(err.message)}</p></div>`;
       return;
     }
+
+    const nextSignature = JSON.stringify({
+      period: perfPeriod,
+      department: perfDepartment,
+      start: perfCustomStart,
+      end: perfCustomEnd,
+      data
+    });
+    if (nextSignature === lastPerfSignature && document.getElementById("perf-period-filter")) {
+      return;
+    }
+    lastPerfSignature = nextSignature;
 
     const lb = data.leaderboard || [];
     const top3 = lb.slice(0, 3);
