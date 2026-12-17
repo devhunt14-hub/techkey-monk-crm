@@ -44,7 +44,7 @@ function computeTotals(items, taxRate, discount, cgstRate, sgstRate, gstRate) {
   const hasSplitTax = cgstRate !== undefined || sgstRate !== undefined || gstRate !== undefined;
   const cgstRateVal = hasSplitTax ? Number(cgstRate || 0) : 0;
   const sgstRateVal = hasSplitTax ? Number(sgstRate || 0) : 0;
-  const gstRateVal = hasSplitTax ? Number(gstRate || 0) : Number(taxRate ?? 18);
+  const gstRateVal = hasSplitTax ? Number(gstRate || 0) : Number(taxRate ?? 8);
 
   const cgstAmount = +(subtotal * (cgstRateVal / 100)).toFixed(2);
   const sgstAmount = +(subtotal * (sgstRateVal / 100)).toFixed(2);

@@ -266,6 +266,14 @@ test("2. RBAC & Billing Security: Employee blocked from Admin & Billing; Client 
     });
     assert.equal(badJson.status, 400);
     assert.equal(badJson.data.error, "Invalid JSON payload.");
+
+    // Admin can delete client with valid cookie
+    const delClient = await apiReq(baseUrl, `/api/admin/clients/${client1.id}`, {
+      method: "DELETE",
+      cookie: adminCookie
+    });
+    assert.equal(delClient.status, 200);
+    assert.equal(delClient.data.ok, true);
   } finally {
     server.close();
   }

@@ -128,6 +128,10 @@
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
+        if (res.status === 401 && !String(url).includes("/api/auth/login") && !String(url).includes("/api/auth/me")) {
+          clearLegacyStoredToken();
+          setTimeout(() => window.location.replace("/"), 400);
+        }
         throw new Error(data.error || `Request failed (${res.status})`);
       }
       return data;

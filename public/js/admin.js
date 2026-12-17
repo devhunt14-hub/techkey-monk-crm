@@ -2592,11 +2592,11 @@
         termsList = String(q.terms).split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
       }
 
-      const cgstDefault = isEdit ? Number(q.cgst_rate || 0) : 9;
-      const sgstDefault = isEdit ? Number(q.sgst_rate || 0) : 9;
+      const cgstDefault = isEdit ? Number(q.cgst_rate || 0) : 0;
+      const sgstDefault = isEdit ? Number(q.sgst_rate || 0) : 0;
       const gstDefault = isEdit
         ? Number(q.gst_rate !== undefined ? q.gst_rate : (q.cgst_rate || q.sgst_rate ? 0 : q.tax_rate || 0))
-        : 0;
+        : 8;
 
       TKM.openModal(
         isEdit ? `Edit Quotation — ${q.quotation_number}` : "Create Quotation",
