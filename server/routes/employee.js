@@ -1,5 +1,5 @@
 const express = require("express");
-const { db, createNotification, recordAudit, getOfficeSettings, getBufferSettings, getCompanyLeaves } = require("../db");
+const { db, createNotification, recordAudit, getOfficeSettings, getBufferSettings, getCompanyLeaves, getClientAssignedEmployeeIds } = require("../db");
 const { getIstParts, parseTimeMinutes } = require("../attendancePolicy");
 const { requireAuth, requireRole, decryptField, encryptField, haversineMeters, getClientIp, isIpInOfficeWifi } = require("../security");
 const { broadcastEvent } = require("../events");
@@ -27,7 +27,7 @@ function isMobileRequest(req) {
 function getEmployeeAuthorizedProjectIds(employeeId) {
   const empId = Number(employeeId);
   const empClientIds = new Set(
-    db.all("clients", (c) => Number(c.assigned_employee_id) === empId).map((c) => Number(c.id))
+    db.all("clients", (c) => getClientAssignedEmployeeIds(c).includes(empId)).map((c) => Number(c.id))
   );
   const empTaskProjectIds = new Set(
     db
@@ -237,7 +237,7 @@ router.get("/dashboard", async (req, res) => {
     });
 
   const empClientIds = new Set(
-    db.all("clients", (c) => Number(c.assigned_employee_id) === Number(emp.id)).map((c) => Number(c.id))
+    db.all("clients", (c) => getClientAssignedEmployeeIds(c).includes(Number(emp.id))).map((c) => Number(c.id))
   );
   const empTaskProjectIds = new Set(
     tasks.filter((t) => t.project_id).map((t) => Number(t.project_id))
@@ -263,7 +263,7 @@ router.get("/dashboard", async (req, res) => {
     });
 
   const assignedClients = db
-    .all("clients", (c) => c.assigned_employee_id === emp.id)
+    .all("clients", (c) => getClientAssignedEmployeeIds(c).includes(emp.id))
     .sort((a, b) => b.id - a.id)
     .map((c) => ({
       id: c.id,
@@ -580,7 +580,7 @@ router.post("/completion-logs", (req, res) => {
     rawProject &&
     (Number(rawProject.assigned_employee_id) === empId ||
       hasTaskOnProject ||
-      (client && Number(client.assigned_employee_id) === empId));
+      (client && getClientAssignedEmployeeIds(client).includes(empId)));
 
   const project = isAllowedProject
     ? { ...rawProject, client_user_id: client ? client.user_id : null, company_name: client ? client.company_name : "Internal Project" }

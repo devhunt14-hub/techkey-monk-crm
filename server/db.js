@@ -416,6 +416,31 @@ function seedIfEmpty() {
 
 seedIfEmpty();
 
+function getClientAssignedEmployeeIds(client) {
+  if (!client || !client.id) return [];
+  const raw = db.getSetting(`client_assigned_emps:${client.id}`);
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return Array.from(new Set(parsed.map((x) => Number(x)).filter((n) => Number.isInteger(n) && n > 0)));
+      }
+    } catch {
+      // fall through
+    }
+  }
+  return client.assigned_employee_id ? [Number(client.assigned_employee_id)] : [];
+}
+
+function setClientAssignedEmployeeIds(clientId, empIds) {
+  const cleanIds = Array.from(
+    new Set((Array.isArray(empIds) ? empIds : []).map((x) => Number(x)).filter((n) => Number.isInteger(n) && n > 0))
+  );
+  db.setSetting(`client_assigned_emps:${clientId}`, JSON.stringify(cleanIds));
+  db.updateById("clients", Number(clientId), { assigned_employee_id: cleanIds[0] || null });
+  return cleanIds;
+}
+
 module.exports = {
   db,
   createNotification,
@@ -424,6 +449,8 @@ module.exports = {
   getBufferSettings,
   getCompanyLeaves,
   setCompanyLeaves,
+  getClientAssignedEmployeeIds,
+  setClientAssignedEmployeeIds,
   getUiSettings,
   ALLOWED_UI_FONTS,
   nextCode

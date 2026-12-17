@@ -1,5 +1,5 @@
 const express = require("express");
-const { db, createNotification, recordAudit } = require("../db");
+const { db, createNotification, recordAudit, getClientAssignedEmployeeIds } = require("../db");
 const { requireAuth, requireRole } = require("../security");
 const { broadcastEvent } = require("../events");
 
@@ -57,8 +57,22 @@ router.get("/dashboard", (req, res) => {
     .all("invoices", (i) => i.client_id === client.id)
     .sort((a, b) => b.id - a.id);
 
+  const assignedIds = getClientAssignedEmployeeIds(client);
+  const assignedMembers = assignedIds
+    .map((eid) => empMap.get(eid))
+    .filter(Boolean)
+    .map((emp) => ({
+      id: emp.id,
+      emp_id: emp.emp_id,
+      full_name: emp.full_name,
+      designation: emp.designation || "",
+      department: emp.department || "General",
+      photo_url: emp.photo_url || ""
+    }));
+
   res.json({
     client,
+    assignedMembers,
     projects: projectsWithLogs,
     quotations,
     invoices

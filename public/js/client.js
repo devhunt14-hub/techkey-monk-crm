@@ -35,8 +35,15 @@
   }
 
   function renderProjects() {
-    const { client, projects } = cache;
+    const { client, assignedMembers = [], projects } = cache;
     const completed = projects.filter((p) => p.status === "Completed").length;
+
+    const membersByDept = new Map();
+    for (const m of assignedMembers) {
+      const dept = String(m.department || "General").trim() || "General";
+      if (!membersByDept.has(dept)) membersByDept.set(dept, []);
+      membersByDept.get(dept).push(m);
+    }
 
     TKM.els.contentArea.innerHTML = `
       <div class="kpi-grid">
@@ -44,6 +51,45 @@
         <button type="button" class="kpi-card is-clickable" data-client-scroll="projects"><span>Client ID</span><strong>${TKM.esc(client.client_code)}</strong></button>
         <button type="button" class="kpi-card is-clickable" data-client-scroll="projects"><span>Total Projects</span><strong>${projects.length}</strong></button>
         <button type="button" class="kpi-card is-accent is-clickable" data-client-scroll="projects"><span>Completed</span><strong>${completed}</strong></button>
+      </div>
+
+      <div class="card" style="margin-bottom:1.15rem;">
+        <div class="card-header" style="margin-bottom:0.65rem;">
+          <h3>Assigned Team Members (${assignedMembers.length})</h3>
+        </div>
+        ${
+          assignedMembers.length === 0
+            ? `<p style="font-size:0.86rem;color:var(--color-text-muted);">No team members assigned yet.</p>`
+            : `<div style="display:flex;flex-direction:column;gap:0.85rem;">
+                ${Array.from(membersByDept.entries())
+                  .sort((a, b) => a[0].localeCompare(b[0]))
+                  .map(
+                    ([dept, members]) => `
+                    <div>
+                      <div style="font-size:0.75rem;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--color-text-muted);margin-bottom:0.45rem;">${TKM.esc(dept)}</div>
+                      <div style="display:flex;flex-wrap:wrap;gap:0.65rem;">
+                        ${members
+                          .map(
+                            (m) => `
+                          <div style="display:flex;align-items:center;gap:0.65rem;padding:0.55rem 0.8rem;border:1px solid var(--color-border-light);border-radius:var(--radius-md);background:var(--color-surface-soft,#f8fafc);min-width:210px;">
+                            ${
+                              m.photo_url
+                                ? `<img src="${TKM.esc(m.photo_url)}" alt="${TKM.esc(m.full_name)}" class="profile-avatar-lg" style="width:42px;height:42px;flex-shrink:0;">`
+                                : `<div class="profile-avatar-lg" style="width:42px;height:42px;font-size:0.85rem;flex-shrink:0;">${TKM.esc((m.full_name || "TM").slice(0, 2).toUpperCase())}</div>`
+                            }
+                            <div style="min-width:0;">
+                              <strong style="display:block;font-size:0.88rem;color:var(--color-text-main);">${TKM.esc(m.full_name)}</strong>
+                              <small style="display:block;font-size:0.75rem;color:var(--color-text-muted);">${TKM.esc(m.designation || "Team Member")} &bull; ${TKM.esc(m.department || dept)}</small>
+                            </div>
+                          </div>`
+                          )
+                          .join("")}
+                      </div>
+                    </div>`
+                  )
+                  .join("")}
+              </div>`
+        }
       </div>
 
       <div class="projects-grid">

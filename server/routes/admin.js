@@ -1,5 +1,5 @@
 const express = require("express");
-const { db, createNotification, recordAudit, getOfficeSettings, getBufferSettings, getCompanyLeaves, setCompanyLeaves, ALLOWED_UI_FONTS, nextCode } = require("../db");
+const { db, createNotification, recordAudit, getOfficeSettings, getBufferSettings, getCompanyLeaves, setCompanyLeaves, getClientAssignedEmployeeIds, setClientAssignedEmployeeIds, ALLOWED_UI_FONTS, nextCode } = require("../db");
 const { evaluateEmployeeDeductions, getIstParts } = require("../attendancePolicy");
 const { requireAuth, requireRole, hashPassword, signToken, bumpUserTokenVersion, encryptField, decryptField, getClientIp } = require("../security");
 const config = require("../config");
@@ -153,13 +153,27 @@ router.get("/clients", (req, res) => {
     .map((c) => {
       const u = userMap.get(c.user_id);
       if (!u) return null;
-      const e = c.assigned_employee_id ? empMap.get(c.assigned_employee_id) : null;
+      const assignedIds = getClientAssignedEmployeeIds(c);
+      const assignedEmps = assignedIds
+        .map((eid) => empMap.get(eid))
+        .filter(Boolean)
+        .map((emp) => ({
+          id: emp.id,
+          emp_id: emp.emp_id,
+          full_name: emp.full_name,
+          designation: emp.designation,
+          department: emp.department,
+          photo_url: emp.photo_url || ""
+        }));
+      const primaryEmp = assignedEmps[0] || null;
       return {
         ...c,
         username: u.username,
         is_active: u.is_active,
-        assigned_employee_name: e ? e.full_name : null,
-        assigned_emp_id: e ? e.emp_id : null,
+        assigned_employee_ids: assignedEmps.map((e) => e.id),
+        assigned_employees: assignedEmps,
+        assigned_employee_name: assignedEmps.length > 0 ? assignedEmps.map((e) => e.full_name).join(", ") : null,
+        assigned_emp_id: primaryEmp ? primaryEmp.emp_id : null,
         project_count: projectCounts.get(c.id) || 0
       };
     })
@@ -206,7 +220,7 @@ function resolveClientServices(services, otherService) {
 }
 
 router.post("/clients", (req, res) => {
-  const { clientName, companyName, phone, phone2, email, address, services, otherService, assignedEmployeeId, username, password } = req.body || {};
+  const { clientName, companyName, phone, phone2, email, address, services, otherService, assignedEmployeeId, assignedEmployeeIds, username, password } = req.body || {};
   if (!clientName || !companyName || !phone || !email || !username || !password) {
     return res.status(400).json({ error: "Client Name, Company Name, Phone Number 1, Mail ID, Portal Username, and Portal Password are required." });
   }
@@ -226,7 +240,12 @@ router.post("/clients", (req, res) => {
     createdUserId = userRes.lastInsertRowid;
 
     const clientCode = nextCode("TKM-CL", "clients");
-    const empIdNum = assignedEmployeeId ? Number(assignedEmployeeId) : null;
+    const empIdsList = Array.isArray(assignedEmployeeIds)
+      ? assignedEmployeeIds.map((x) => Number(x)).filter((n) => n > 0)
+      : assignedEmployeeId
+        ? [Number(assignedEmployeeId)]
+        : [];
+    const empIdNum = empIdsList[0] || null;
 
     const cRes = db.insert("clients", {
       user_id: createdUserId,
@@ -240,9 +259,10 @@ router.post("/clients", (req, res) => {
       services: servicesStr,
       assigned_employee_id: empIdNum
     });
+    const savedEmpIds = setClientAssignedEmployeeIds(cRes.lastInsertRowid, empIdsList);
 
-    if (empIdNum) {
-      const emp = db.getById("employees", empIdNum);
+    for (const eid of savedEmpIds) {
+      const emp = db.getById("employees", eid);
       if (emp) {
         createNotification(
           emp.user_id,
@@ -268,43 +288,59 @@ router.post("/clients", (req, res) => {
 });
 
 router.patch("/clients/:id/assign", (req, res) => {
-  const { assignedEmployeeId } = req.body || {};
+  const { assignedEmployeeId, assignedEmployeeIds } = req.body || {};
   const client = db.getById("clients", Number(req.params.id));
   if (!client) return res.status(404).json({ error: "Client not found." });
 
-  const empIdNum = assignedEmployeeId ? Number(assignedEmployeeId) : null;
-  db.updateById("clients", client.id, { assigned_employee_id: empIdNum });
+  const prevIds = new Set(getClientAssignedEmployeeIds(client));
+  const nextIds = Array.isArray(assignedEmployeeIds)
+    ? assignedEmployeeIds.map((x) => Number(x)).filter((n) => n > 0)
+    : assignedEmployeeId
+      ? [Number(assignedEmployeeId)]
+      : [];
+  const savedIds = setClientAssignedEmployeeIds(client.id, nextIds);
 
-  if (empIdNum) {
-    const emp = db.getById("employees", empIdNum);
-    if (emp) {
-      createNotification(
-        emp.user_id,
-        "Client Assigned to You",
-        `Client "${client.company_name}" (${client.client_code}) is now assigned to you.`,
-        "client"
-      );
-      recordAudit(req.user, "CLIENT_ASSIGNED", "client", client.id, `${client.company_name} -> ${emp.full_name}`);
+  if (savedIds.length > 0) {
+    const names = [];
+    for (const eid of savedIds) {
+      const emp = db.getById("employees", eid);
+      if (emp) {
+        names.push(emp.full_name);
+        if (!prevIds.has(eid)) {
+          createNotification(
+            emp.user_id,
+            "Client Assigned to You",
+            `Client "${client.company_name}" (${client.client_code}) is now assigned to you.`,
+            "client"
+          );
+        }
+      }
     }
+    recordAudit(req.user, "CLIENT_ASSIGNED", "client", client.id, `${client.company_name} -> ${names.join(", ")}`);
   } else {
     recordAudit(req.user, "CLIENT_UNASSIGNED", "client", client.id, `${client.company_name} unassigned`);
   }
 
   broadcastEvent("client_updated", { clientId: client.id });
-  res.json({ ok: true });
+  res.json({ ok: true, assignedEmployeeIds: savedIds });
 });
 
 router.put("/clients/:id", (req, res) => {
   const client = db.getById("clients", Number(req.params.id));
   if (!client) return res.status(404).json({ error: "Client not found." });
 
-  const { clientName, companyName, phone, phone2, email, address, services, otherService, assignedEmployeeId, username, password } = req.body || {};
+  const { clientName, companyName, phone, phone2, email, address, services, otherService, assignedEmployeeId, assignedEmployeeIds, username, password } = req.body || {};
   if (!clientName || !companyName || !phone || !email) {
     return res.status(400).json({ error: "Client name, company, phone, and mail address are required." });
   }
 
   const servicesStr = resolveClientServices(services ?? client.services, otherService);
-  const empIdNum = assignedEmployeeId ? Number(assignedEmployeeId) : null;
+  const empIdsList = Array.isArray(assignedEmployeeIds)
+    ? assignedEmployeeIds.map((x) => Number(x)).filter((n) => n > 0)
+    : assignedEmployeeId
+      ? [Number(assignedEmployeeId)]
+      : [];
+  const empIdNum = empIdsList[0] || null;
 
   try {
     const userPatch = {
@@ -328,6 +364,7 @@ router.put("/clients/:id", (req, res) => {
       services: servicesStr,
       assigned_employee_id: empIdNum
     });
+    setClientAssignedEmployeeIds(client.id, empIdsList);
 
     recordAudit(req.user, "CLIENT_UPDATED", "client", client.id, `${companyName} (${client.client_code})`);
     broadcastEvent("client_updated", { clientId: client.id });
@@ -361,6 +398,7 @@ router.delete("/clients/:id", (req, res) => {
   const client = db.getById("clients", Number(req.params.id));
   if (!client) return res.status(404).json({ error: "Client not found." });
 
+  db.deleteSetting(`client_assigned_emps:${client.id}`);
   db.removeById("users", client.user_id);
   recordAudit(req.user, "CLIENT_DELETED", "client", client.id, `${client.company_name} (${client.client_code})`);
   broadcastEvent("client_updated", { clientId: client.id });
@@ -684,6 +722,15 @@ router.delete("/employees/:id", (req, res) => {
   const pwKey = `emp_pw:${emp.id}`;
   db.all("settings", (s) => String(s.key || "").startsWith(breakPrefix) || s.key === hbKey || s.key === pwKey)
     .forEach((s) => db.deleteSetting(s.key));
+  db.all("settings", (s) => String(s.key || "").startsWith("client_assigned_emps:")).forEach((s) => {
+    try {
+      const list = JSON.parse(s.value);
+      if (Array.isArray(list) && list.includes(emp.id)) {
+        const cid = Number(String(s.key).split(":")[1]);
+        setClientAssignedEmployeeIds(cid, list.filter((id) => Number(id) !== emp.id));
+      }
+    } catch {}
+  });
   const remainingLeaves = getEmployeeLeaves().filter((l) => Number(l.employeeId) !== emp.id);
   setEmployeeLeaves(remainingLeaves);
 

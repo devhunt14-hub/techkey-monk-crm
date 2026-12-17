@@ -181,6 +181,83 @@
     });
   }
 
+  function renderEmployeeMultiSlicer(id, placeholder, selectedIds = []) {
+    const selectedSet = new Set((selectedIds || []).map((x) => Number(x)).filter((n) => n > 0));
+    const emps = cache.employees || [];
+    const selectedNames = emps
+      .filter((e) => selectedSet.has(Number(e.id)))
+      .map((e) => `${e.full_name} (${e.department || "General"})`);
+    const label = selectedNames.length > 0 ? selectedNames.join(", ") : placeholder;
+
+    const byDept = new Map();
+    for (const e of emps) {
+      const dept = String(e.department || "General").trim() || "General";
+      if (!byDept.has(dept)) byDept.set(dept, []);
+      byDept.get(dept).push(e);
+    }
+
+    const groupsHtml =
+      emps.length === 0
+        ? `<div style="padding:0.5rem 0.65rem;font-size:0.82rem;color:var(--color-text-muted);">No employees available.</div>`
+        : Array.from(byDept.entries())
+            .sort((a, b) => a[0].localeCompare(b[0]))
+            .map(
+              ([dept, list]) => `
+              <div style="padding:0.35rem 0.65rem 0.2rem;font-size:0.72rem;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:var(--color-text-muted);border-top:1px solid var(--color-border-light);background:var(--color-surface-soft,#f8fafc);">${TKM.esc(dept)}</div>
+              ${list
+                .map((e) => {
+                  const checked = selectedSet.has(Number(e.id));
+                  return `
+                  <label class="dropdown-slicer-option" data-emp-label="${TKM.esc(e.full_name)} (${TKM.esc(dept)})">
+                    <input type="checkbox" value="${e.id}" ${checked ? "checked" : ""}>
+                    <span>${TKM.esc(e.full_name)} <small style="color:var(--color-text-muted);">(${TKM.esc(e.emp_id)}${e.designation ? ` · ${TKM.esc(e.designation)}` : ""})</small></span>
+                  </label>`;
+                })
+                .join("")}`
+            )
+            .join("");
+
+    return `
+      <div class="dropdown-slicer" id="${id}" data-placeholder="${TKM.esc(placeholder)}">
+        <button type="button" class="dropdown-slicer-btn" aria-expanded="false">
+          <span class="dropdown-slicer-text">${TKM.esc(label)}</span>
+          <span aria-hidden="true">&#9662;</span>
+        </button>
+        <div class="dropdown-slicer-menu" hidden>${groupsHtml}</div>
+      </div>
+    `;
+  }
+
+  function bindEmployeeMultiSlicer(id) {
+    const root = document.getElementById(id);
+    if (!root) return;
+    const btn = root.querySelector(".dropdown-slicer-btn");
+    const textEl = root.querySelector(".dropdown-slicer-text");
+    const menu = root.querySelector(".dropdown-slicer-menu");
+    const placeholder = root.dataset.placeholder || "Select Employees";
+
+    const updateLabel = () => {
+      const vals = Array.from(root.querySelectorAll("input:checked")).map((cb) => {
+        const opt = cb.closest(".dropdown-slicer-option");
+        return opt ? opt.dataset.empLabel : cb.value;
+      });
+      textEl.textContent = vals.length > 0 ? vals.join(", ") : placeholder;
+    };
+
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const willOpen = menu.hidden;
+      document.querySelectorAll(".dropdown-slicer-menu").forEach((m) => (m.hidden = true));
+      menu.hidden = !willOpen;
+      btn.setAttribute("aria-expanded", String(willOpen));
+    });
+
+    menu.addEventListener("click", (e) => e.stopPropagation());
+    root.querySelectorAll("input[type='checkbox']").forEach((cb) => {
+      cb.addEventListener("change", updateLabel);
+    });
+  }
+
   function openResetPasswordModal({ title, endpoint, label, allowUsername = false, currentUsername = "", onSaved = null }) {
     TKM.openModal(
       title,
@@ -303,7 +380,15 @@
                     <td><div class="task-cell-ellipsis" title="${TKM.esc(c.services || "—")}">${TKM.esc(c.services || "—")}</div></td>
                     <td>${TKM.esc(c.phone)}${c.phone_2 ? `<br><small style="color:var(--color-text-muted)">${TKM.esc(c.phone_2)}</small>` : ""}</td>
                     <td><div class="task-cell-ellipsis" title="${TKM.esc(c.email)}">${TKM.esc(c.email)}</div></td>
-                    <td>${c.assigned_employee_name ? `<strong>${TKM.esc(c.assigned_employee_name)}</strong>` : `<span class="badge badge-amber">Unassigned</span>`}</td>
+                    <td>${
+                      Array.isArray(c.assigned_employees) && c.assigned_employees.length > 0
+                        ? c.assigned_employees
+                            .map((ae) => `<span class="badge badge-gray" style="margin:0.1rem 0.2rem 0.1rem 0;"><strong>${TKM.esc(ae.full_name)}</strong> (${TKM.esc(ae.department || "General")})</span>`)
+                            .join("")
+                        : c.assigned_employee_name
+                          ? `<strong>${TKM.esc(c.assigned_employee_name)}</strong>`
+                          : `<span class="badge badge-amber">Unassigned</span>`
+                    }</td>
                     <td><strong>${c.project_count}</strong></td>
                     <td>
                       <div class="table-actions-inline">
@@ -357,32 +442,32 @@
       btn.addEventListener("click", () => {
         const clientId = Number(btn.dataset.assignClient);
         const c = cache.clients.find((item) => item.id === clientId);
+        const selectedIds = Array.isArray(c?.assigned_employee_ids)
+          ? c.assigned_employee_ids
+          : c?.assigned_employee_id
+            ? [c.assigned_employee_id]
+            : [];
         TKM.openModal(
-          `Assign Employee — ${c ? c.company_name : "Client"}`,
+          `Assign Employees — ${c ? c.company_name : "Client"}`,
           `
           <form id="assign-client-form" class="stack-form">
             <div class="form-group">
-              <label>Select Employee</label>
-              <select id="ac-emp">
-                <option value="">Unassigned</option>
-                ${cache.employees
-                  .map(
-                    (e) =>
-                      `<option value="${e.id}" ${c && c.assigned_employee_id === e.id ? "selected" : ""}>${TKM.esc(e.full_name)} (${TKM.esc(e.emp_id)})</option>`
-                  )
-                  .join("")}
-              </select>
+              <label>Select Employees (Grouped by Department)</label>
+              ${renderEmployeeMultiSlicer("ac-emps", "Unassigned", selectedIds)}
             </div>
             <button type="submit" class="btn btn-primary">Save Assignment</button>
           </form>`
         );
+        bindEmployeeMultiSlicer("ac-emps");
         document.getElementById("assign-client-form").addEventListener("submit", (e) => {
           e.preventDefault();
           TKM.safeRun(async () => {
-            const val = document.getElementById("ac-emp").value;
+            const assignedEmployeeIds = Array.from(
+              document.querySelectorAll("#ac-emps input:checked")
+            ).map((el) => Number(el.value));
             await TKM.request(`/api/admin/clients/${clientId}/assign`, {
               method: "PATCH",
-              body: JSON.stringify({ assignedEmployeeId: val ? Number(val) : null })
+              body: JSON.stringify({ assignedEmployeeIds })
             });
             TKM.closeModal();
             TKM.toast("Client assignment updated.");
@@ -418,16 +503,16 @@
               <input id="ec-other-service" placeholder="Enter new service name (comma-separated for multiple)">
             </div>
             <div class="form-group full">
-              <label>Assign To Employee</label>
-              <select id="ec-emp">
-                <option value="">Unassigned</option>
-                ${cache.employees
-                  .map(
-                    (e) =>
-                      `<option value="${e.id}" ${c.assigned_employee_id === e.id ? "selected" : ""}>${TKM.esc(e.full_name)} (${TKM.esc(e.emp_id)})</option>`
-                  )
-                  .join("")}
-              </select>
+              <label>Assign To Employees (Grouped by Department)</label>
+              ${renderEmployeeMultiSlicer(
+                "ec-emps",
+                "Unassigned",
+                Array.isArray(c.assigned_employee_ids)
+                  ? c.assigned_employee_ids
+                  : c.assigned_employee_id
+                    ? [c.assigned_employee_id]
+                    : []
+              )}
             </div>
             <div class="form-group"><label>Portal Username</label><input id="ec-user" value="${TKM.esc(c.username || "")}" required></div>
             <div class="form-group"><label>Portal Password (Optional)</label><input type="password" id="ec-pass" minlength="6" placeholder="Leave blank to keep current"></div>
@@ -436,6 +521,7 @@
         );
 
         bindDropdownSlicer("ec-services");
+        bindEmployeeMultiSlicer("ec-emps");
         const ecOtherCb = document.querySelector('#ec-services input[value="Other"]');
         if (ecOtherCb) {
           ecOtherCb.addEventListener("change", () => {
@@ -446,7 +532,7 @@
           e.preventDefault();
           const selected = Array.from(document.querySelectorAll("#ec-services input:checked")).map((el) => el.value);
           const otherService = document.getElementById("ec-other-service").value.trim();
-          const empVal = document.getElementById("ec-emp").value;
+          const assignedEmployeeIds = Array.from(document.querySelectorAll("#ec-emps input:checked")).map((el) => Number(el.value));
           const nextPass = document.getElementById("ec-pass").value;
           try {
             await TKM.request(`/api/admin/clients/${clientId}`, {
@@ -460,7 +546,7 @@
                 address: document.getElementById("ec-addr").value,
                 services: selected,
                 otherService,
-                assignedEmployeeId: empVal ? Number(empVal) : null,
+                assignedEmployeeIds,
                 username: document.getElementById("ec-user").value,
                 password: nextPass || undefined
               })
@@ -506,13 +592,8 @@
             <input id="nc-other-service" placeholder="Enter new service name (comma-separated for multiple)">
           </div>
           <div class="form-group full">
-            <label>Assign To Employee</label>
-            <select id="nc-emp">
-              <option value="">Unassigned (Assign Later)</option>
-              ${cache.employees
-                .map((e) => `<option value="${e.id}">${TKM.esc(e.full_name)} (${TKM.esc(e.emp_id)})</option>`)
-                .join("")}
-            </select>
+            <label>Assign To Employees (Grouped by Department)</label>
+            ${renderEmployeeMultiSlicer("nc-emps", "Unassigned (Assign Later)", [])}
           </div>
           <div class="form-group"><label>Portal Username</label><input id="nc-user" required></div>
           <div class="form-group"><label>Portal Password</label><input type="password" id="nc-pass" required minlength="6"></div>
@@ -521,6 +602,7 @@
       );
 
       bindDropdownSlicer("nc-services");
+      bindEmployeeMultiSlicer("nc-emps");
       const ncOtherCb = document.querySelector('#nc-services input[value="Other"]');
       if (ncOtherCb) {
         ncOtherCb.addEventListener("change", () => {
@@ -533,7 +615,7 @@
         e.preventDefault();
         const selectedServices = Array.from(document.querySelectorAll("#nc-services input:checked")).map((el) => el.value);
         const otherService = document.getElementById("nc-other-service").value.trim();
-        const empVal = document.getElementById("nc-emp").value;
+        const assignedEmployeeIds = Array.from(document.querySelectorAll("#nc-emps input:checked")).map((el) => Number(el.value));
         try {
           const clientPayload = {
             clientName: document.getElementById("nc-name").value,
@@ -544,7 +626,7 @@
             address: document.getElementById("nc-addr").value,
             services: selectedServices,
             otherService,
-            assignedEmployeeId: empVal ? Number(empVal) : null,
+            assignedEmployeeIds,
             username: document.getElementById("nc-user").value,
             password: document.getElementById("nc-pass").value
           };
@@ -553,9 +635,10 @@
             body: JSON.stringify(clientPayload)
           });
           TKM.closeModal();
-          const assignedEmp = clientPayload.assignedEmployeeId
-            ? (cache.employees || []).find((emp) => emp.id === clientPayload.assignedEmployeeId)
-            : null;
+          const assignedEmps = (cache.employees || []).filter((emp) =>
+            assignedEmployeeIds.includes(Number(emp.id))
+          );
+          const primaryEmp = assignedEmps[0] || null;
           const displayServices = [
             ...selectedServices.filter((s) => s !== "Other"),
             ...(otherService ? otherService.split(",").map((s) => s.trim()).filter(Boolean) : [])
@@ -571,9 +654,11 @@
               email: clientPayload.email,
               address: clientPayload.address,
               services: displayServices,
-              assigned_employee_id: clientPayload.assignedEmployeeId,
-              assigned_employee_name: assignedEmp ? assignedEmp.full_name : null,
-              assigned_emp_id: assignedEmp ? assignedEmp.emp_id : null,
+              assigned_employee_ids: assignedEmployeeIds,
+              assigned_employees: assignedEmps,
+              assigned_employee_id: primaryEmp ? primaryEmp.id : null,
+              assigned_employee_name: assignedEmps.length > 0 ? assignedEmps.map((e) => e.full_name).join(", ") : null,
+              assigned_emp_id: primaryEmp ? primaryEmp.emp_id : null,
               username: clientPayload.username,
               project_count: 0
             },
