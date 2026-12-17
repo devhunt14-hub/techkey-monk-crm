@@ -1,8 +1,39 @@
 const express = require("express");
+const config = require("../config");
 const { db, recordAudit } = require("../db");
-const { verifyPassword, hashPassword, signToken, requireAuth } = require("../security");
+const { verifyPassword, hashPassword, signToken, bumpUserTokenVersion, getClientIp, requireAuth } = require("../security");
 
 const router = express.Router();
+
+const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+const LOGIN_MAX_ATTEMPTS = 10;
+const loginAttempts = new Map();
+
+function checkLoginRateLimit(key) {
+  const now = Date.now();
+  const entry = loginAttempts.get(key);
+  if (!entry || now > entry.resetAt) {
+    return { blocked: false, remaining: LOGIN_MAX_ATTEMPTS };
+  }
+  if (entry.count >= LOGIN_MAX_ATTEMPTS) {
+    return { blocked: true, retryAfterSec: Math.ceil((entry.resetAt - now) / 1000) };
+  }
+  return { blocked: false, remaining: LOGIN_MAX_ATTEMPTS - entry.count };
+}
+
+function recordFailedLogin(key) {
+  const now = Date.now();
+  const entry = loginAttempts.get(key);
+  if (!entry || now > entry.resetAt) {
+    loginAttempts.set(key, { count: 1, resetAt: now + LOGIN_WINDOW_MS });
+  } else {
+    entry.count += 1;
+  }
+}
+
+function clearFailedLogin(key) {
+  loginAttempts.delete(key);
+}
 
 function buildUserContext(user) {
   const ctx = {
@@ -33,11 +64,24 @@ function buildUserContext(user) {
 
 router.post("/login", (req, res) => {
   const { identifier, password } = req.body || {};
-  if (!identifier || !password) {
+  if (!identifier || !password || typeof identifier !== "string" || typeof password !== "string") {
     return res.status(400).json({ error: "Username/Email and password are required." });
   }
 
-  const normalized = String(identifier).trim().toLowerCase();
+  const normalized = identifier.trim().toLowerCase();
+  if (!normalized || normalized.length > 150 || password.length > 200) {
+    return res.status(400).json({ error: "Invalid credentials format." });
+  }
+
+  const ip = getClientIp(req) || "unknown";
+  const rateKey = `${ip}:${normalized}`;
+  const rate = checkLoginRateLimit(rateKey);
+  if (rate.blocked) {
+    return res.status(429).json({
+      error: `Too many failed login attempts. Try again in ${rate.retryAfterSec} seconds.`
+    });
+  }
+
   const user = db.find(
     "users",
     (u) =>
@@ -47,21 +91,26 @@ router.post("/login", (req, res) => {
   );
 
   if (!user || !verifyPassword(password, user.password_hash)) {
+    recordFailedLogin(rateKey);
     return res.status(401).json({ error: "Invalid credentials." });
   }
 
+  clearFailedLogin(rateKey);
   const context = buildUserContext(user);
   const token = signToken(context);
 
   recordAudit(context, "LOGIN", "user", user.id, `${user.role} signed in`);
 
+  const isHttps = Boolean(config.IS_VERCEL || req.secure || req.headers["x-forwarded-proto"] === "https");
   res.cookie("tkm_token", token, {
     httpOnly: true,
+    secure: isHttps,
     sameSite: "lax",
-    maxAge: 1000 * 60 * 60 * 12
+    path: "/",
+    maxAge: config.TOKEN_TTL_MS
   });
 
-  res.json({ user: context, token });
+  res.json({ user: context });
 });
 
 router.post("/logout", requireAuth, (req, res) => {
@@ -94,8 +143,9 @@ router.post("/logout", requireAuth, (req, res) => {
       });
     }
   }
+  bumpUserTokenVersion(req.user.id);
   recordAudit(req.user, "LOGOUT", "user", req.user.id, `${req.user.role} signed out`);
-  res.clearCookie("tkm_token");
+  res.clearCookie("tkm_token", { path: "/" });
   res.json({ ok: true });
 });
 
@@ -107,16 +157,23 @@ router.get("/me", requireAuth, (req, res) => {
 
 router.post("/change-password", requireAuth, (req, res) => {
   const { currentPassword, newPassword } = req.body || {};
-  if (!currentPassword || !newPassword || String(newPassword).length < 6) {
-    return res.status(400).json({ error: "New password must be at least 6 characters." });
+  if (
+    !currentPassword ||
+    !newPassword ||
+    typeof newPassword !== "string" ||
+    newPassword.trim().length < 6
+  ) {
+    return res.status(400).json({ error: "New password must be at least 6 non-space characters." });
   }
   const user = db.getById("users", req.user.id);
   if (!user || !verifyPassword(currentPassword, user.password_hash)) {
     return res.status(400).json({ error: "Current password is incorrect." });
   }
   db.updateById("users", req.user.id, { password_hash: hashPassword(newPassword) });
+  bumpUserTokenVersion(req.user.id);
   recordAudit(req.user, "PASSWORD_CHANGED", "user", req.user.id, "Updated account password");
-  res.json({ ok: true });
+  res.clearCookie("tkm_token", { path: "/" });
+  res.json({ ok: true, reloginRequired: true });
 });
 
 module.exports = router;

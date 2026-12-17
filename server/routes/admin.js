@@ -1,7 +1,8 @@
 const express = require("express");
 const { db, createNotification, recordAudit, getOfficeSettings, getBufferSettings, getCompanyLeaves, setCompanyLeaves, ALLOWED_UI_FONTS, nextCode } = require("../db");
 const { evaluateEmployeeDeductions, getIstParts } = require("../attendancePolicy");
-const { requireAuth, requireRole, hashPassword, signToken, encryptField, decryptField, getClientIp } = require("../security");
+const { requireAuth, requireRole, hashPassword, signToken, bumpUserTokenVersion, encryptField, decryptField, getClientIp } = require("../security");
+const config = require("../config");
 const { broadcastEvent } = require("../events");
 const {
   getPerformanceConfig,
@@ -52,6 +53,9 @@ router.patch("/account", (req, res) => {
     db.updateById("users", adminUser.id, patch);
   }
 
+  if (hasPassword) {
+    bumpUserTokenVersion(adminUser.id);
+  }
   const updated = db.getById("users", adminUser.id);
   const context = {
     id: updated.id,
@@ -61,8 +65,12 @@ router.patch("/account", (req, res) => {
     full_name: updated.full_name
   };
   const token = signToken(context);
+  const isHttps = Boolean(config.IS_VERCEL || req.secure || req.headers["x-forwarded-proto"] === "https");
   res.cookie("tkm_token", token, {
     httpOnly: true,
+    secure: isHttps,
+    sameSite: "lax",
+    path: "/",
     sameSite: "lax",
     maxAge: 1000 * 60 * 60 * 12
   });

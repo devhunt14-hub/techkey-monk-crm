@@ -4,7 +4,8 @@
   "description": "Techkey Monk Client Management, Project Tracking, Employee Workspace, Attendance, Task & Billing System",
   "main": "server/index.js",
   "scripts": {
-    "start": "node server/index.js"
+    "start": "node server/index.js",
+    "test": "node --test tests/crm.test.js"
   },
   "dependencies": {
     "@libsql/client": "^0.18.0",

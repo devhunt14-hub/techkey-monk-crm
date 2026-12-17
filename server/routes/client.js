@@ -50,7 +50,7 @@ router.get("/dashboard", (req, res) => {
   });
 
   const quotations = db
-    .all("quotations", (q) => q.client_id === client.id)
+    .all("quotations", (q) => q.client_id === client.id && q.status !== "Draft")
     .sort((a, b) => b.id - a.id);
 
   const invoices = db

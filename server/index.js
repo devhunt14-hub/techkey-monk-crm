@@ -5,7 +5,7 @@ const config = require("./config");
 const { db, getUiSettings } = require("./db");
 const { verifyToken } = require("./security");
 const { addSubscriber } = require("./events");
-const { ensureFreshFromTurso, syncDirtyToTurso, getTursoStatus } = require("./turso");
+const { ensureFreshFromTurso, syncDirtyToTurso, invalidateLocalRevision, getTursoStatus } = require("./turso");
 
 const authRoutes = require("./routes/auth");
 const adminRoutes = require("./routes/admin");
@@ -15,6 +15,14 @@ const billingRoutes = require("./routes/billing");
 const notificationRoutes = require("./routes/notifications");
 
 const app = express();
+
+app.use((req, res, next) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  res.setHeader("Permissions-Policy", "geolocation=(self), microphone=(self)");
+  next();
+});
 
 app.use(express.json({ limit: "2mb" }));
 app.use(cookieParser());
@@ -43,8 +51,9 @@ app.use(async (req, res, next) => {
             .then(() => origJson(body))
             .catch((err) => {
               db.clearDirtyTables();
-              res.status(503);
-              return origJson({ error: `Turso database save failed: ${err.message}` });
+              invalidateLocalRevision();
+              res.status(err.statusCode || 503);
+              return origJson({ error: err.statusCode === 409 ? err.message : `Turso database save failed: ${err.message}` });
             });
         } else {
           db.clearDirtyTables();
@@ -66,9 +75,9 @@ app.get("/api/turso/status", (req, res) => {
   res.json(getTursoStatus());
 });
 
-// Real-time SSE stream
+// Real-time SSE stream (cookie-authenticated, no token in URL query string)
 app.get("/api/events", (req, res) => {
-  const token = (req.cookies && req.cookies.tkm_token) || req.query.token;
+  const token = req.cookies && req.cookies.tkm_token;
   const user = verifyToken(token);
   if (!user) return res.status(401).end();
 
@@ -117,7 +126,10 @@ app.use(
 );
 
 app.use((err, req, res, next) => {
-  console.error("Unhandled error:", err);
+  if (err && err.type === "entity.parse.failed") {
+    return res.status(400).json({ error: "Invalid JSON payload." });
+  }
+  console.error("Unhandled error:", err && err.message ? err.message : err);
   res.status(500).json({ error: "Internal server error" });
 });
 

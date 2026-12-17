@@ -13,6 +13,7 @@
 
   let activeTab = "overview";
   let empPerfPeriod = "all";
+  let empPerfCache = null;
   let cache = null;
   let loadSeq = 0;
   let timerInterval = null;
@@ -807,7 +808,7 @@
                     return `
                       <div class="perf-bar-col" title="${TKM.esc(s.label)}: ${s.points} pts">
                         <span class="perf-bar-val">${s.points}</span>
-                        <div class="perf-bar" style="height:${pct}%;"></div>
+                        <div class="perf-bar-track"><div class="perf-bar" style="height:${pct}%;"></div></div>
                         <span class="perf-bar-lbl">${TKM.esc(s.label)}</span>
                       </div>`;
                   })
@@ -819,10 +820,13 @@
   }
 
   async function renderPerformance() {
-    TKM.els.contentArea.innerHTML = `<div class="card"><p style="color:var(--color-text-muted);">Loading performance dashboard...</p></div>`;
+    if (!empPerfCache) {
+      TKM.els.contentArea.innerHTML = `<div class="card"><p style="color:var(--color-text-muted);">Loading performance dashboard...</p></div>`;
+    }
     let data;
     try {
       data = await TKM.request(`/api/employee/performance?period=${encodeURIComponent(empPerfPeriod)}`);
+      empPerfCache = data;
     } catch (err) {
       TKM.els.contentArea.innerHTML = `<div class="card"><p class="form-error">${TKM.esc(err.message)}</p></div>`;
       return;

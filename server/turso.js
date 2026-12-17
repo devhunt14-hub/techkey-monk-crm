@@ -302,7 +302,11 @@ const SCHEMA_STATEMENTS = [
     entity_id TEXT DEFAULT '',
     details TEXT DEFAULT '',
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
-  )`
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_tasks_emp ON tasks(assigned_to_employee_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_tasks_proj ON tasks(project_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_attendance_emp_date ON attendance(employee_id, work_date)`,
+  `CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(recipient_user_id, is_read)`
 ];
 
 async function ensureSchema() {
@@ -582,6 +586,21 @@ async function syncTablesToTurso(db, tableNames) {
   const dirty = new Set(tableNames && tableNames.length > 0 ? tableNames : TABLES);
   dirty.add("settings");
 
+  // Optimistic concurrency check: prevent stale snapshot from overwriting newer remote writes
+  if (localRevision) {
+    const revRes = await c.execute({
+      sql: "SELECT value FROM settings WHERE key = ?",
+      args: ["workspace_rev"]
+    });
+    const remoteRev = revRes.rows[0] ? String(revRes.rows[0].value) : null;
+    if (remoteRev && remoteRev !== localRevision) {
+      localRevision = null;
+      const conflictErr = new Error("Concurrent database update detected. Please retry your action.");
+      conflictErr.statusCode = 409;
+      throw conflictErr;
+    }
+  }
+
   const nextRev = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   db.setSetting("workspace_rev", nextRev);
 
@@ -621,7 +640,7 @@ async function syncTablesToTurso(db, tableNames) {
     }
   }
 
-  // 2. Delete removed rows in reverse dependency order (children before parents)
+  // 2. Delete only explicitly removed rows in reverse dependency order (avoids SQLite bind-parameter limits)
   for (const table of [...orderedDirty].reverse()) {
     if (table === "audit_logs") continue;
     const rows = exported[table] || [];
@@ -629,11 +648,16 @@ async function syncTablesToTurso(db, tableNames) {
     if (rows.length === 0) {
       stmts.push(`DELETE FROM ${table}`);
     } else {
-      const placeholders = rows.map(() => "?").join(", ");
-      stmts.push({
-        sql: `DELETE FROM ${table} WHERE ${pk} NOT IN (${placeholders})`,
-        args: rows.map((r) => r[pk])
-      });
+      const keepSet = new Set(rows.map((r) => String(r[pk])));
+      const existingRes = await c.execute(`SELECT ${pk} AS pk FROM ${table}`);
+      for (const r of existingRes.rows) {
+        if (!keepSet.has(String(r.pk))) {
+          stmts.push({
+            sql: `DELETE FROM ${table} WHERE ${pk} = ?`,
+            args: [r.pk]
+          });
+        }
+      }
     }
   }
 
@@ -709,10 +733,16 @@ function getTursoStatus() {
   };
 }
 
+function invalidateLocalRevision() {
+  localRevision = null;
+  lastCheckedAt = 0;
+}
+
 module.exports = {
   TABLES,
   ensureFreshFromTurso,
   syncDirtyToTurso,
   hydrateFromTurso,
+  invalidateLocalRevision,
   getTursoStatus
 };

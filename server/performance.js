@@ -543,6 +543,8 @@ function buildPerformanceReport({ period = "all", startDate = "", endDate = "", 
   const config = getPerformanceConfig();
   const bounds = getPeriodBounds(period, startDate, endDate);
   const allEmployees = db.all("employees");
+  const activeUserIds = new Set(db.all("users", (u) => u.is_active === 1).map((u) => Number(u.id)));
+  const activeEmployees = allEmployees.filter((e) => !e.user_id || activeUserIds.has(Number(e.user_id)));
   const allTasks = db.all("tasks");
   const allProjects = db.all("projects");
   const allTransactions = getPerformanceTransactions();
@@ -553,9 +555,9 @@ function buildPerformanceReport({ period = "all", startDate = "", endDate = "", 
     (t) => t.status === "APPROVED" && isDateInBounds(t.completedDate, bounds)
   );
 
-  const departments = Array.from(new Set(allEmployees.map((e) => e.department).filter(Boolean))).sort();
+  const departments = Array.from(new Set(activeEmployees.map((e) => e.department).filter(Boolean))).sort();
 
-  const rawRows = allEmployees
+  const rawRows = activeEmployees
     .filter((e) => department === "All" || !department || e.department === department)
     .map((emp) => {
       const empTasks = allTasks.filter((t) => Number(t.assigned_to_employee_id) === Number(emp.id));
@@ -637,13 +639,19 @@ function buildPerformanceReport({ period = "all", startDate = "", endDate = "", 
       a.fullName.localeCompare(b.fullName)
   );
 
+  let currentRank = 0;
+  let lastScoreKey = null;
   const leaderboard = rawRows.map((row, idx) => {
-    const rank = idx + 1;
+    const scoreKey = `${row.totalPoints}|${row.earlyCompletions}|${row.deadlineAdherencePercent}`;
+    if (scoreKey !== lastScoreKey) {
+      currentRank = idx + 1;
+      lastScoreKey = scoreKey;
+    }
     const badges = [...row.badges];
-    if (rank === 1 && row.totalPoints > 0) {
+    if (currentRank === 1 && row.totalPoints > 0) {
       badges.unshift("Employee of the Month");
     }
-    return { ...row, rank, badges };
+    return { ...row, rank: currentRank, badges };
   });
 
   // Pending task approvals (completed tasks not yet approved or rejected)

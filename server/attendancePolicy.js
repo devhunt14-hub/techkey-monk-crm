@@ -80,11 +80,26 @@ function evaluateEmployeeDeductions(employee, attendanceRecords, bufferSettings,
   }
 
   let consecutiveLateDays = 0;
+  let prevPresentDateStr = null;
   let totalLateMinutes = 0;
   let totalLateCount = 0;
   let halfDayPenalties = 0;
   let totalDeduction = 0;
   const dailyDetails = [];
+
+  function hasMissingWorkingDayBetween(earlierStr, laterStr) {
+    if (!earlierStr || !laterStr) return false;
+    const startMs = Date.parse(`${earlierStr}T00:00:00Z`);
+    const endMs = Date.parse(`${laterStr}T00:00:00Z`);
+    if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) return false;
+    for (let ms = startMs + 86400000; ms < endMs; ms += 86400000) {
+      const midStr = new Date(ms).toISOString().slice(0, 10);
+      if (!getHolidayInfo(midStr, companyLeaves).isHoliday) {
+        return true;
+      }
+    }
+    return false;
+  }
 
   for (const [dateStr, rec] of byDate.entries()) {
     const holiday = getHolidayInfo(dateStr, companyLeaves);
@@ -97,6 +112,11 @@ function evaluateEmployeeDeductions(employee, attendanceRecords, bufferSettings,
       });
       continue;
     }
+
+    if (prevPresentDateStr && hasMissingWorkingDayBetween(prevPresentDateStr, dateStr)) {
+      consecutiveLateDays = 0;
+    }
+    prevPresentDateStr = dateStr;
 
     const ist = getIstParts(rec.punch_in_at);
     const lateFromStart = Math.max(0, ist.totalMinutes - shiftStartMins);

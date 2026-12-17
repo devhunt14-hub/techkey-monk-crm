@@ -7,6 +7,35 @@ const { broadcastEvent } = require("../events");
 const router = express.Router();
 router.use(requireAuth);
 
+function validateBillingNumbers(items, taxRate, discount, cgstRate, sgstRate, gstRate) {
+  if (!Array.isArray(items) || items.length === 0) {
+    return "At least one line item is required.";
+  }
+  for (const item of items) {
+    const qty = Number(item.qty ?? 1);
+    const price = Number(item.unitPrice ?? 0);
+    if (!Number.isFinite(qty) || qty <= 0) {
+      return "Item quantity must be greater than 0.";
+    }
+    if (!Number.isFinite(price) || price < 0) {
+      return "Item unit price cannot be negative.";
+    }
+  }
+  for (const [label, val] of [
+    ["Discount", discount ?? 0],
+    ["Tax rate", taxRate ?? 0],
+    ["CGST rate", cgstRate ?? 0],
+    ["SGST rate", sgstRate ?? 0],
+    ["GST rate", gstRate ?? 0]
+  ]) {
+    const n = Number(val);
+    if (!Number.isFinite(n) || n < 0) {
+      return `${label} cannot be negative.`;
+    }
+  }
+  return null;
+}
+
 function computeTotals(items, taxRate, discount, cgstRate, sgstRate, gstRate) {
   const subtotal = items.reduce(
     (sum, item) => sum + Number(item.qty || 1) * Number(item.unitPrice || 0),
@@ -61,10 +90,14 @@ function safeJsonParse(str, fallback) {
   }
 }
 
-router.get("/quotations", (req, res) => {
+router.get("/quotations", requireRole("ADMIN", "CLIENT"), (req, res) => {
   const clientMap = new Map(db.all("clients").map((c) => [c.id, c]));
   const rows = db
-    .all("quotations", (q) => (req.user.role === "CLIENT" ? q.client_id === req.user.clientId : true))
+    .all("quotations", (q) =>
+      req.user.role === "CLIENT"
+        ? q.client_id === req.user.clientId && q.status !== "Draft"
+        : true
+    )
     .sort((a, b) => b.id - a.id)
     .map((q) => {
       const c = q.client_id ? clientMap.get(q.client_id) : null;
@@ -82,7 +115,7 @@ router.get("/quotations", (req, res) => {
   });
 });
 
-router.get("/invoices", (req, res) => {
+router.get("/invoices", requireRole("ADMIN", "CLIENT"), (req, res) => {
   const clientMap = new Map(db.all("clients").map((c) => [c.id, c]));
   const rows = db
     .all("invoices", (i) => (req.user.role === "CLIENT" ? i.client_id === req.user.clientId : true))
@@ -100,7 +133,7 @@ router.get("/invoices", (req, res) => {
   res.json({ invoices: rows });
 });
 
-router.post("/quotations", requireRole("ADMIN", "EMPLOYEE"), (req, res) => {
+router.post("/quotations", requireRole("ADMIN"), (req, res) => {
   const {
     clientId,
     quotationDate,
@@ -118,6 +151,9 @@ router.post("/quotations", requireRole("ADMIN", "EMPLOYEE"), (req, res) => {
     bankDetails,
     status
   } = req.body || {};
+
+  const numErr = validateBillingNumbers(items, taxRate, discount, cgstRate, sgstRate, gstRate);
+  if (numErr) return res.status(400).json({ error: numErr });
   if (!Array.isArray(items) || items.length === 0) {
     return res.status(400).json({ error: "At least one line item is required." });
   }
@@ -175,7 +211,7 @@ router.post("/quotations", requireRole("ADMIN", "EMPLOYEE"), (req, res) => {
   res.status(201).json({ ok: true, id: result.lastInsertRowid, quotationNumber: qNum });
 });
 
-router.put("/quotations/:id", requireRole("ADMIN", "EMPLOYEE"), (req, res) => {
+router.put("/quotations/:id", requireRole("ADMIN"), (req, res) => {
   const quotation = db.getById("quotations", Number(req.params.id));
   if (!quotation) return res.status(404).json({ error: "Quotation not found" });
   if (quotation.status === "Accepted" && req.user.role !== "ADMIN") {
@@ -517,7 +553,7 @@ router.patch("/invoices/:id/status", requireRole("ADMIN"), (req, res) => {
   res.json({ ok: true });
 });
 
-router.get("/quotations/:id/download/:format", async (req, res) => {
+router.get("/quotations/:id/download/:format", requireRole("ADMIN", "CLIENT"), async (req, res) => {
   const format = String(req.params.format).toLowerCase();
   if (!["pdf", "docx"].includes(format)) {
     return res.status(400).json({ error: "Format must be pdf or docx" });
@@ -525,7 +561,10 @@ router.get("/quotations/:id/download/:format", async (req, res) => {
 
   const quotation = db.getById("quotations", Number(req.params.id));
   if (!quotation) return res.status(404).json({ error: "Quotation not found" });
-  if (req.user.role === "CLIENT" && quotation.client_id !== req.user.clientId) {
+  if (
+    req.user.role === "CLIENT" &&
+    (quotation.client_id !== req.user.clientId || quotation.status === "Draft")
+  ) {
     return res.status(403).json({ error: "Access denied" });
   }
 
@@ -555,7 +594,7 @@ router.get("/quotations/:id/download/:format", async (req, res) => {
   res.send(buf);
 });
 
-router.get("/invoices/:id/download/:format", async (req, res) => {
+router.get("/invoices/:id/download/:format", requireRole("ADMIN", "CLIENT"), async (req, res) => {
   const format = String(req.params.format).toLowerCase();
   if (!["pdf", "docx"].includes(format)) {
     return res.status(400).json({ error: "Format must be pdf or docx" });
@@ -567,7 +606,15 @@ router.get("/invoices/:id/download/:format", async (req, res) => {
     return res.status(403).json({ error: "Access denied" });
   }
 
-  const client = invoice.client_id ? db.getById("clients", invoice.client_id) : null;
+  const client =
+    (invoice.client_id ? db.getById("clients", invoice.client_id) : null) || {
+      client_name: "General / Prospective Client",
+      client_code: "STANDALONE",
+      company_name: "Standalone Invoice",
+      address: "",
+      phone: "—",
+      email: "—"
+    };
   const label = invoice.invoice_type === "PROFORMA" ? "Pro Forma Invoice" : "Invoice";
 
   if (format === "pdf") {

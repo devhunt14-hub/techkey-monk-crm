@@ -3211,7 +3211,7 @@
                     return `
                       <div class="perf-bar-col" title="${TKM.esc(s.label)}: ${s.points} pts">
                         <span class="perf-bar-val">${s.points}</span>
-                        <div class="perf-bar" style="height:${pct}%;"></div>
+                        <div class="perf-bar-track"><div class="perf-bar" style="height:${pct}%;"></div></div>
                         <span class="perf-bar-lbl">${TKM.esc(s.label)}</span>
                       </div>`;
                   })
@@ -3320,7 +3320,8 @@
             </div>
           </div>
         </div>
-      `
+      `,
+      { wide: true }
     );
   }
 
@@ -3399,7 +3400,9 @@
   }
 
   async function renderPerformanceRanking() {
-    TKM.els.contentArea.innerHTML = `<div class="card"><p style="color:var(--color-text-muted);">Loading performance rankings...</p></div>`;
+    if (!perfCache) {
+      TKM.els.contentArea.innerHTML = `<div class="card"><p style="color:var(--color-text-muted);">Loading RankPro...</p></div>`;
+    }
     let data;
     try {
       data = await loadPerformanceData();
@@ -3634,6 +3637,11 @@
 
     document.getElementById("perf-period-filter").addEventListener("change", (e) => {
       perfPeriod = e.target.value;
+      if (perfPeriod === "custom" && (!perfCustomStart || !perfCustomEnd)) {
+        const today = new Date().toISOString().slice(0, 10);
+        perfCustomStart = `${today.slice(0, 7)}-01`;
+        perfCustomEnd = today;
+      }
       renderPerformanceRanking();
     });
     document.getElementById("perf-dept-filter").addEventListener("change", (e) => {
@@ -3659,28 +3667,40 @@
     });
 
     TKM.els.contentArea.querySelectorAll("[data-approve-task]").forEach((btn) => {
-      btn.addEventListener("click", () =>
+      btn.addEventListener("click", () => {
+        if (btn.disabled) return;
+        btn.disabled = true;
         TKM.safeRun(async () => {
-          const res = await TKM.request(`/api/admin/performance/tasks/${btn.dataset.approveTask}/approve`, {
-            method: "POST"
-          });
-          TKM.toast(`Approved! Awarded +${res.transaction.points} pts.`);
-          await loadAll();
-        })
-      );
+          try {
+            const res = await TKM.request(`/api/admin/performance/tasks/${btn.dataset.approveTask}/approve`, {
+              method: "POST"
+            });
+            TKM.toast(`Approved! Awarded +${res.transaction.points} pts.`);
+            await loadAll();
+          } finally {
+            btn.disabled = false;
+          }
+        });
+      });
     });
 
     TKM.els.contentArea.querySelectorAll("[data-reject-task]").forEach((btn) => {
       btn.addEventListener("click", () => {
+        if (btn.disabled) return;
         const reason = window.prompt("Reason for rejecting this task submission:", "Needs revision before approval");
         if (reason === null) return;
+        btn.disabled = true;
         TKM.safeRun(async () => {
-          await TKM.request(`/api/admin/performance/tasks/${btn.dataset.rejectTask}/reject`, {
-            method: "POST",
-            body: JSON.stringify({ reason })
-          });
-          TKM.toast("Task submission rejected (0 points awarded).");
-          await loadAll();
+          try {
+            await TKM.request(`/api/admin/performance/tasks/${btn.dataset.rejectTask}/reject`, {
+              method: "POST",
+              body: JSON.stringify({ reason })
+            });
+            TKM.toast("Task submission rejected (0 points awarded).");
+            await loadAll();
+          } finally {
+            btn.disabled = false;
+          }
         });
       });
     });

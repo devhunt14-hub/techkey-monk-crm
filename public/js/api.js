@@ -101,27 +101,18 @@
     }
   );
 
-  function getStoredToken() {
+  function clearLegacyStoredToken() {
     try {
-      return localStorage.getItem("tkm_token") || "";
+      localStorage.removeItem("tkm_token");
     } catch {
-      return "";
+      // Ignore storage errors
     }
   }
-
-  function setStoredToken(token) {
-    try {
-      if (token) localStorage.setItem("tkm_token", token);
-      else localStorage.removeItem("tkm_token");
-    } catch {
-      // Ignore storage errors in private mode
-    }
-  }
+  clearLegacyStoredToken();
 
   let mutatingCount = 0;
 
   async function request(url, options = {}) {
-    const token = getStoredToken();
     const method = String(options.method || "GET").toUpperCase();
     const isMutation = ["POST", "PUT", "PATCH", "DELETE"].includes(method);
     if (isMutation) mutatingCount += 1;
@@ -131,7 +122,6 @@
         cache: "no-store",
         headers: {
           "Content-Type": "application/json",
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
           ...(options.headers || {})
         },
         ...options
@@ -323,9 +313,11 @@
     }
   }
 
-  function openModal(title, html) {
+  function openModal(title, html, opts = {}) {
     document.getElementById("modal-title").textContent = title;
     const modalBody = document.getElementById("modal-body");
+    const panel = document.querySelector("#app-modal .modal-panel");
+    if (panel) panel.classList.toggle("is-wide", Boolean(opts && opts.wide));
     modalBody.innerHTML = html;
     document.getElementById("app-modal").hidden = false;
     const form = modalBody.querySelector("form");
@@ -356,6 +348,8 @@
       }
     }
     modal.hidden = true;
+    const panel = modal.querySelector(".modal-panel");
+    if (panel) panel.classList.remove("is-wide");
     if (modalBody) modalBody.innerHTML = "";
   }
 
@@ -471,9 +465,7 @@
   function connectSSE() {
     if (state.sse) state.sse.close();
     sseErrorCount = 0;
-    const token = getStoredToken();
-    const sseUrl = token ? `/api/events?token=${encodeURIComponent(token)}` : "/api/events";
-    const sse = new EventSource(sseUrl);
+    const sse = new EventSource("/api/events", { withCredentials: true });
 
     // Keep periodic polling active even when SSE is connected so serverless/mobile
     // clients always pick up updates made on other instances or while backgrounded.
@@ -507,6 +499,7 @@
       task_updated: "Task status updated",
       billing_updated: "Quotation / Invoice updated",
       attendance_updated: "Attendance updated",
+      performance_updated: "RankPro performance updated",
       client_updated: "Client directory updated",
       employee_updated: "Employee directory updated",
       service_updated: "Services catalog updated"
@@ -643,14 +636,13 @@
       e.preventDefault();
       errorBox.hidden = true;
       try {
-        const { user, token } = await request("/api/auth/login", {
+        const { user } = await request("/api/auth/login", {
           method: "POST",
           body: JSON.stringify({
             identifier: identifier.value,
             password: password.value
           })
         });
-        if (token) setStoredToken(token);
         window.location.replace(ROLE_HOME[user.role] || "/");
       } catch (err) {
         errorBox.textContent = err.message;
@@ -665,7 +657,7 @@
       const res = await request("/api/auth/me");
       user = res.user;
     } catch {
-      setStoredToken("");
+      clearLegacyStoredToken();
       window.location.replace("/");
       return;
     }
@@ -696,7 +688,7 @@
 
     document.getElementById("logout-btn").addEventListener("click", async () => {
       await request("/api/auth/logout", { method: "POST" }).catch(() => {});
-      setStoredToken("");
+      clearLegacyStoredToken();
       if (state.sse) state.sse.close();
       window.location.replace("/");
     });

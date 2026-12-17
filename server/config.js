@@ -21,16 +21,24 @@ if (fs.existsSync(ENV_PATH)) {
 }
 
 const IS_VERCEL = Boolean(process.env.VERCEL);
+const IS_PRODUCTION = IS_VERCEL || process.env.NODE_ENV === "production";
+
+if (IS_PRODUCTION && (!process.env.TKM_SESSION_SECRET || !process.env.TKM_ENCRYPTION_KEY)) {
+  throw new Error(
+    "TKM_SESSION_SECRET and TKM_ENCRYPTION_KEY environment variables are required in production."
+  );
+}
 
 module.exports = {
   PORT: Number(process.env.PORT) || 3000,
   IS_VERCEL,
+  IS_PRODUCTION,
   PUBLIC_DIR: path.join(ROOT_DIR, "public"),
 
   TURSO_DATABASE_URL: process.env.TURSO_DATABASE_URL || "",
   TURSO_AUTH_TOKEN: process.env.TURSO_AUTH_TOKEN || "",
 
-  // Secrets (derive deterministic dev fallback only when env vars are unset)
+  // Secrets (dev fallback only allowed outside production)
   SESSION_SECRET:
     process.env.TKM_SESSION_SECRET ||
     crypto.createHash("sha256").update("tkm-workspace-session-dev-secret").digest("hex"),

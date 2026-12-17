@@ -45,9 +45,26 @@ function decryptField(cipherText) {
   }
 }
 
+function getLazyDb() {
+  return require("./db").db;
+}
+
+function getUserTokenVersion(userId) {
+  const raw = getLazyDb().getSetting(`token_ver:${Number(userId)}`);
+  const ver = Number(raw);
+  return Number.isInteger(ver) && ver > 0 ? ver : 1;
+}
+
+function bumpUserTokenVersion(userId) {
+  const next = getUserTokenVersion(userId) + 1;
+  getLazyDb().setSetting(`token_ver:${Number(userId)}`, String(next));
+  return next;
+}
+
 function signToken(payload) {
   const data = {
     ...payload,
+    tv: payload.tv || getUserTokenVersion(payload.id),
     exp: Date.now() + config.TOKEN_TTL_MS
   };
   const encoded = Buffer.from(JSON.stringify(data), "utf8").toString("base64url");
@@ -73,6 +90,12 @@ function verifyToken(token) {
   try {
     const payload = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8"));
     if (!payload.exp || Date.now() > payload.exp) return null;
+    if (payload.id) {
+      const currentTv = getUserTokenVersion(payload.id);
+      if (Number(payload.tv || 1) !== currentTv) return null;
+      const activeUser = getLazyDb().find("users", (u) => u.id === Number(payload.id) && u.is_active === 1);
+      if (!activeUser) return null;
+    }
     return payload;
   } catch {
     return null;
@@ -83,7 +106,6 @@ function extractToken(req) {
   const authHeader = req.headers.authorization || "";
   if (authHeader.startsWith("Bearer ")) return authHeader.slice(7).trim();
   if (req.cookies && req.cookies.tkm_token) return req.cookies.tkm_token;
-  if (req.query && typeof req.query.token === "string") return req.query.token;
   return null;
 }
 
@@ -191,6 +213,8 @@ module.exports = {
   decryptField,
   signToken,
   verifyToken,
+  getUserTokenVersion,
+  bumpUserTokenVersion,
   requireAuth,
   requireRole,
   haversineMeters,
