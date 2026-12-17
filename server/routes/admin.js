@@ -130,6 +130,7 @@ router.get("/dashboard", (req, res) => {
       collectedRevenue,
       outstandingRevenue,
       pendingQuotations,
+      totalQuotations: quotations.length,
       generatedInvoices: invoices.length
     },
     officeGeofence: getOfficeSettings(),

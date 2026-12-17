@@ -106,8 +106,8 @@
         <button type="button" class="kpi-card is-clickable" data-nav-tab="projects"><span>Completed Projects</span><strong>${k.completedProjects}</strong></button>
         <button type="button" class="kpi-card is-clickable" data-nav-tab="tasks"><span>Pending Tasks</span><strong>${k.pendingTasks}</strong></button>
         <button type="button" class="kpi-card is-clickable" data-nav-tab="attendance"><span>Today Attendance</span><strong>${k.todayAttendanceCount}</strong></button>
-        <button type="button" class="kpi-card is-clickable" data-nav-tab="billing"><span>Pending Quotations</span><strong>${k.pendingQuotations}</strong></button>
-        <button type="button" class="kpi-card is-clickable" data-nav-tab="billing"><span>Generated Invoices</span><strong>${k.generatedInvoices}</strong></button>
+        <button type="button" class="kpi-card is-clickable" data-nav-tab="billing"><span>Quotations</span><strong>${k.totalQuotations ?? k.pendingQuotations}</strong></button>
+        <button type="button" class="kpi-card is-clickable" data-nav-tab="billing"><span>Invoices</span><strong>${k.generatedInvoices}</strong></button>
       </div>
     `;
 
