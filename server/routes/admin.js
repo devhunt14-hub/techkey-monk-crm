@@ -376,7 +376,12 @@ router.get("/employees", (req, res) => {
 
   const employees = db
     .all("employees")
-    .sort((a, b) => b.id - a.id)
+    .sort((a, b) =>
+      String(a.emp_id || "").localeCompare(String(b.emp_id || ""), undefined, {
+        numeric: true,
+        sensitivity: "base"
+      })
+    )
     .map((e) => {
       const u = userMap.get(e.user_id);
       if (!u) return null;
