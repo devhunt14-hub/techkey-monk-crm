@@ -3272,7 +3272,7 @@
               </div>
             </div>
             <span class="perf-rank-pill ${detail.rank === 1 ? "gold" : detail.rank === 2 ? "silver" : detail.rank === 3 ? "bronze" : ""}">
-              Rank #${detail.rank} of ${detail.totalEmployeesRanked}
+              ${detail.rank ? `Rank #${detail.rank} of ${detail.totalEmployeesRanked}` : "Unranked"}
             </span>
           </div>
 
@@ -3443,7 +3443,7 @@
     lastPerfSignature = nextSignature;
 
     const lb = data.leaderboard || [];
-    const top3 = lb.slice(0, 3);
+    const top3 = lb.filter((r) => r.rank !== null && r.rank <= 3 && r.totalPoints > 0).slice(0, 3);
     const pending = data.pendingApprovals || [];
     const txs = data.transactions || [];
     const medalInfo = [
@@ -3598,9 +3598,11 @@
                   <tr data-perf-emp="${r.employeeId}" style="cursor:pointer;">
                     <td>
                       ${
-                        r.rank <= 3
-                          ? `<span class="perf-rank-pill ${medalInfo[r.rank - 1].cls}">#${r.rank}</span>`
-                          : `<strong>#${r.rank}</strong>`
+                        r.rank === null
+                          ? `<span style="color:var(--color-text-muted);">—</span>`
+                          : r.rank <= 3
+                            ? `<span class="perf-rank-pill ${medalInfo[r.rank - 1].cls}">#${r.rank}</span>`
+                            : `<strong>#${r.rank}</strong>`
                       }
                     </td>
                     <td>

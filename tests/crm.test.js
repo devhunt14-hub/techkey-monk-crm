@@ -325,10 +325,33 @@ test("3. RankPro Scoring, Ties, Inactive Filtering, and Workflow", () => {
   assert.equal(rep.leaderboard[0].rank, 1);
   assert.equal(rep.leaderboard[1].rank, 1); // Tied!
 
+  // Newly added employee with 0 points should remain unranked (rank: null)
+  const empUser3 = db.insert("users", {
+    username: "emp3",
+    email: "emp3@tkm.local",
+    password_hash: sec.hashPassword("Emp@123"),
+    role: "EMPLOYEE",
+    full_name: "Charlie New",
+    is_active: 1
+  }).row;
+  const emp3 = db.insert("employees", {
+    user_id: empUser3.id,
+    emp_id: "TKM-E03",
+    full_name: "Charlie New",
+    phone: "9999999993",
+    email: empUser3.email,
+    joining_date: "2026-01-01",
+    designation: "QA",
+    department: "Engineering"
+  }).row;
+  const repWithNew = perf.buildPerformanceReport({ period: "all" });
+  const newRow = repWithNew.leaderboard.find((r) => r.employeeId === emp3.id);
+  assert.equal(newRow.rank, null);
+
   // Deactivated employee filtered out
   db.updateById("users", empUser2.id, { is_active: 0 });
   const repActive = perf.buildPerformanceReport({ period: "all" });
-  assert.equal(repActive.leaderboard.length, 1);
+  assert.equal(repActive.leaderboard.some((r) => r.employeeId === emp2.id), false);
   assert.equal(repActive.leaderboard[0].employeeId, emp1.id);
 });
 

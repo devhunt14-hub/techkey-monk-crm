@@ -641,14 +641,19 @@ function buildPerformanceReport({ period = "all", startDate = "", endDate = "", 
 
   let currentRank = 0;
   let lastScoreKey = null;
-  const leaderboard = rawRows.map((row, idx) => {
+  let rankedSeq = 0;
+  const leaderboard = rawRows.map((row) => {
+    if (row.totalPoints <= 0) {
+      return { ...row, rank: null, badges: [...row.badges] };
+    }
+    rankedSeq += 1;
     const scoreKey = `${row.totalPoints}|${row.earlyCompletions}|${row.deadlineAdherencePercent}`;
     if (scoreKey !== lastScoreKey) {
-      currentRank = idx + 1;
+      currentRank = rankedSeq;
       lastScoreKey = scoreKey;
     }
     const badges = [...row.badges];
-    if (currentRank === 1 && row.totalPoints > 0) {
+    if (currentRank === 1) {
       badges.unshift("Employee of the Month");
     }
     return { ...row, rank: currentRank, badges };
@@ -732,7 +737,7 @@ function buildEmployeeDetailReport(employeeId, { period = "all", startDate = "",
 
   return {
     ...row,
-    totalEmployeesRanked: report.leaderboard.length,
+    totalEmployeesRanked: report.leaderboard.filter((r) => r.rank !== null).length,
     dailyPerformance: toSeries(dailyMap),
     weeklyPerformance: toSeries(weeklyMap),
     monthlyPerformance: toSeries(monthlyMap)

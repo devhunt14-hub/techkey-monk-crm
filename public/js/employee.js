@@ -875,7 +875,7 @@
       </div>
 
       <div class="kpi-grid">
-        <div class="kpi-card is-accent"><span>My Current Rank</span><strong>#${me.rank} <small style="font-size:0.78rem;font-weight:500;">/ ${me.totalEmployeesRanked}</small></strong></div>
+        <div class="kpi-card is-accent"><span>My Current Rank</span><strong>${me.rank ? `#${me.rank} <small style="font-size:0.78rem;font-weight:500;">/ ${me.totalEmployeesRanked}</small>` : "Unranked"}</strong></div>
         <div class="kpi-card is-accent"><span>My Total Points</span><strong>${me.totalPoints}</strong></div>
         <div class="kpi-card"><span>Completed Tasks</span><strong>${me.totalCompletedTasks}</strong></div>
         <div class="kpi-card"><span>Completed Projects</span><strong>${me.totalCompletedProjects}</strong></div>
@@ -933,7 +933,7 @@
                       .map(
                         (r) => `
                       <tr style="${Number(r.employeeId) === Number(me.employeeId) ? "background:rgba(15,23,42,0.05);" : ""}">
-                        <td>${r.rank <= 3 ? `<span class="perf-rank-pill ${medalInfo[r.rank - 1].cls}">${medalInfo[r.rank - 1].label}</span>` : `<strong>#${r.rank}</strong>`}</td>
+                        <td>${r.rank === null ? `<span style="color:var(--color-text-muted);">—</span>` : r.rank <= 3 ? `<span class="perf-rank-pill ${medalInfo[r.rank - 1].cls}">${medalInfo[r.rank - 1].label}</span>` : `<strong>#${r.rank}</strong>`}</td>
                         <td><strong>${TKM.esc(r.fullName)}</strong> ${Number(r.employeeId) === Number(me.employeeId) ? `<span class="badge badge-dark">You</span>` : ""}</td>
                         <td>${TKM.esc(r.department)}</td>
                         <td>${r.totalCompletedTasks}</td>
