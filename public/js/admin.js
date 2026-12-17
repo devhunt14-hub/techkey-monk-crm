@@ -3722,7 +3722,12 @@
   window.TKM_ADMIN = {
     mount() {
       activeTab = "overview";
-      TKM.state.onLiveRefresh = loadAll;
+      TKM.state.onLiveRefresh = (source) => {
+        if (activeTab === "performance" && !["performance_updated", "task_updated", "project_updated"].includes(source)) {
+          return;
+        }
+        loadAll();
+      };
       const adminAcctBtn = document.getElementById("admin-account-btn");
       if (adminAcctBtn && !adminAcctBtn.dataset.bound) {
         adminAcctBtn.dataset.bound = "1";

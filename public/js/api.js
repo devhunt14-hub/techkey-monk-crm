@@ -441,14 +441,14 @@
     return active.tagName === "BUTTON" && Boolean(active.closest("form"));
   }
 
-  function triggerLiveRefresh() {
+  function triggerLiveRefresh(source = "manual") {
     if (typeof state.onLiveRefresh !== "function") return;
     if (mutatingCount > 0 || isEditingInContentForm()) {
       pendingLiveRefresh = true;
       return;
     }
     pendingLiveRefresh = false;
-    state.onLiveRefresh();
+    state.onLiveRefresh(source);
   }
 
   function startPollingFallback() {
@@ -458,7 +458,7 @@
     pollTimer = setInterval(() => {
       if (document.visibilityState === "hidden") return;
       loadNotifications();
-      triggerLiveRefresh();
+      triggerLiveRefresh("poll");
     }, 8000);
   }
 
@@ -508,7 +508,7 @@
     Object.keys(eventLabels).forEach((ev) => {
       sse.addEventListener(ev, () => {
         loadNotifications();
-        triggerLiveRefresh();
+        triggerLiveRefresh(ev);
         toast(`Live Sync: ${eventLabels[ev]}`);
       });
     });

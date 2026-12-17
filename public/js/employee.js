@@ -1584,7 +1584,12 @@
   window.TKM_EMPLOYEE = {
     mount() {
       activeTab = "overview";
-      TKM.state.onLiveRefresh = loadData;
+      TKM.state.onLiveRefresh = (source) => {
+        if (activeTab === "performance" && !["performance_updated", "task_updated", "project_updated"].includes(source)) {
+          return;
+        }
+        loadData();
+      };
       loadData();
     }
   };
