@@ -32,6 +32,7 @@ self.addEventListener("push", (event) => {
       badge: "https://techkeymonk.com/assets/favicon/tkm-48.png",
       tag: payload.tag || "attendance",
       renotify: true,
+      vibrate: [200, 100, 200],
       data: { url: payload.url || "/admin" }
     })
   );

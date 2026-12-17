@@ -1,0 +1,23 @@
+{
+  "name": "Techkey Monk CRM",
+  "short_name": "TKM CRM",
+  "description": "Techkey Monk Client Management, Attendance & RankPro Workspace",
+  "start_url": "/admin",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#0f172a",
+  "icons": [
+    {
+      "src": "https://techkeymonk.com/assets/favicon/tkm-48.png",
+      "sizes": "48x48",
+      "type": "image/png"
+    },
+    {
+      "src": "https://techkeymonk.com/assets/images/tkm-logo-white.webp",
+      "sizes": "192x192",
+      "type": "image/webp",
+      "purpose": "any"
+    }
+  ]
+}

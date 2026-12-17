@@ -3735,8 +3735,29 @@
 
   async function initAdminWebPush() {
     const btn = document.getElementById("admin-push-btn");
-    if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
-      if (btn) btn.hidden = true;
+    const isIos = /iPad|iPhone|iPod/i.test(navigator.userAgent) ||
+      (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    const isStandalone = Boolean(
+      window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true
+    );
+    const pushSupported =
+      "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+
+    if (!pushSupported) {
+      if (btn) {
+        if (isIos && !isStandalone) {
+          btn.hidden = false;
+          btn.title = "Install to Home Screen on iOS to enable Push Notifications";
+          if (!btn.dataset.bound) {
+            btn.dataset.bound = "1";
+            btn.addEventListener("click", () => {
+              TKM.toast("On iPhone/iPad: tap Share -> Add to Home Screen, then open the app to enable push notifications.");
+            });
+          }
+        } else {
+          btn.hidden = true;
+        }
+      }
       return;
     }
 
@@ -3750,7 +3771,8 @@
 
     let reg = null;
     try {
-      reg = await navigator.serviceWorker.register("/sw.js");
+      await navigator.serviceWorker.register("/sw.js", { scope: "/" });
+      reg = await navigator.serviceWorker.ready;
     } catch {
       return;
     }
