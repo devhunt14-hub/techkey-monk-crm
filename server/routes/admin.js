@@ -1499,32 +1499,11 @@ router.put("/settings/geofence", (req, res) => {
   const {
     name,
     address,
-    latitude,
-    longitude,
-    mobileLatitude,
-    mobileLongitude,
-    desktopLatitude,
-    desktopLongitude,
-    radiusMeters,
-    officeWifiIps
+    officeWifiIps,
+    punchInCode
   } = req.body || {};
 
-  const mLat = Number(mobileLatitude ?? latitude);
-  const mLng = Number(mobileLongitude ?? longitude);
-  const dLat = Number(desktopLatitude ?? latitude ?? mLat);
-  const dLng = Number(desktopLongitude ?? longitude ?? mLng);
-  const rad = Number(radiusMeters);
-
-  if (
-    !Number.isFinite(mLat) ||
-    !Number.isFinite(mLng) ||
-    !Number.isFinite(dLat) ||
-    !Number.isFinite(dLng) ||
-    !Number.isFinite(rad)
-  ) {
-    return res.status(400).json({ error: "Mobile coordinates, Desktop/Laptop coordinates, and radiusMeters must be valid numbers." });
-  }
-
+  const cleanCode = String(punchInCode ?? "").trim();
   const rawIps = Array.isArray(officeWifiIps)
     ? officeWifiIps
     : String(officeWifiIps || "").split(/[\n,;]+/);
@@ -1532,17 +1511,20 @@ router.put("/settings/geofence", (req, res) => {
     new Set(rawIps.map((ip) => String(ip || "").trim()).filter(Boolean))
   );
 
+  if (!cleanCode && normalizedWifiIps.length === 0) {
+    return res.status(400).json({ error: "Please provide at least an Office Wi-Fi IP or a Punch-In Code." });
+  }
+  if (cleanCode && cleanCode.length < 3) {
+    return res.status(400).json({ error: "Punch-In Code must be at least 3 characters." });
+  }
+
+  const existing = getOfficeSettings();
   const updated = {
-    name: name || "Techkey Monk HQ",
-    address: address || "",
-    latitude: mLat,
-    longitude: mLng,
-    mobileLatitude: mLat,
-    mobileLongitude: mLng,
-    desktopLatitude: dLat,
-    desktopLongitude: dLng,
-    radiusMeters: Math.max(25, Math.min(5000, rad)),
-    officeWifiIps: normalizedWifiIps
+    ...existing,
+    name: String(name || existing.name || "Techkey Monk HQ").trim(),
+    address: String(address ?? existing.address ?? "").trim(),
+    officeWifiIps: normalizedWifiIps,
+    punchInCode: cleanCode
   };
   db.setSetting("office_geofence", JSON.stringify(updated));
   recordAudit(
@@ -1550,9 +1532,9 @@ router.put("/settings/geofence", (req, res) => {
     "GEOFENCE_UPDATED",
     "settings",
     "office_geofence",
-    `Mobile: ${mLat},${mLng} | Desktop: ${dLat},${dLng} (${updated.radiusMeters}m) | WiFi IPs: ${normalizedWifiIps.join(", ") || "None"}`
+    `${updated.name} | WiFi IPs: ${normalizedWifiIps.join(", ") || "None"} | Code: ${cleanCode ? "Configured" : "None"}`
   );
-  broadcastEvent("attendance_updated", { summary: "Office geofence configuration updated" });
+  broadcastEvent("attendance_updated", { summary: "Office Wi-Fi & Punch-In Code updated" });
   res.json({ ok: true, officeGeofence: updated });
 });
 

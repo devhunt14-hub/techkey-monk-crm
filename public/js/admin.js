@@ -1912,35 +1912,34 @@
 
   function renderAttendance() {
     const g = cache.officeGeofence;
-    const mLat = g.mobileLatitude ?? g.latitude;
-    const mLng = g.mobileLongitude ?? g.longitude;
-    const dLat = g.desktopLatitude ?? g.latitude;
-    const dLng = g.desktopLongitude ?? g.longitude;
 
     TKM.els.contentArea.innerHTML = `
       <div class="card">
         <div class="card-header">
           <div>
-            <h3>Office Geofence &amp; Wi-Fi Settings</h3>
-            <small style="color:var(--color-text-muted);">Configure authorized Office Wi-Fi Public IPs (when set, employees must be connected to Office Wi-Fi to punch in) and fallback GPS coordinates.</small>
+            <h3>Office Wi-Fi &amp; Punch-In Code Settings</h3>
+            <small style="color:var(--color-text-muted);">Configure authorized Office Wi-Fi Public IPs and the fallback Admin Punch-In Code for employees when Wi-Fi is unavailable.</small>
           </div>
         </div>
         <form id="geofence-form" class="form-grid">
           <div class="form-group"><label>Office Name</label><input id="gf-name" value="${TKM.esc(g.name)}" required></div>
-          <div class="form-group"><label>Permitted Radius (meters)</label><input type="number" id="gf-rad" value="${g.radiusMeters}" min="25" max="5000" required></div>
+          <div class="form-group">
+            <label>Fallback Punch-In Code (given by Admin)</label>
+            <div style="display:flex;gap:0.45rem;align-items:center;">
+              <input type="text" id="gf-punch-code" value="${TKM.esc(g.punchInCode || "")}" placeholder="e.g. TKM-2026" style="flex:1;">
+              <button type="button" class="btn btn-outline btn-sm" id="generate-punch-code-btn">Generate</button>
+            </div>
+            <small style="color:var(--color-text-muted);display:block;margin-top:0.2rem;">Employees enter this code to punch in when Office Wi-Fi is not available.</small>
+          </div>
           <div class="form-group full">
             <label>Authorized Office Wi-Fi Public IPs / CIDRs (comma-separated)</label>
             <div style="display:flex;gap:0.5rem;flex-wrap:wrap;align-items:center;">
-              <input type="text" id="gf-wifi-ips" style="flex:1 1 280px;" value="${TKM.esc((g.officeWifiIps || []).join(", "))}" placeholder="e.g. 49.205.112.10, 103.45.22.0/24 (leave empty to use GPS)">
+              <input type="text" id="gf-wifi-ips" style="flex:1 1 280px;" value="${TKM.esc((g.officeWifiIps || []).join(", "))}" placeholder="e.g. 49.205.112.10, 103.45.22.0/24 (leave empty to require Punch-In Code)">
               <button type="button" class="btn btn-outline btn-sm" id="use-current-wifi-ip-btn">Use Current Wi-Fi IP (${TKM.esc(cache.currentClientIp || "—")})</button>
             </div>
-            <small style="color:var(--color-text-muted);display:block;margin-top:0.25rem;">When one or more Office Wi-Fi IPs are saved, employees connected to the office Wi-Fi can punch in without GPS. Leave empty to use GPS geofence.</small>
+            <small style="color:var(--color-text-muted);display:block;margin-top:0.25rem;">When connected to Office Wi-Fi, employees punch in directly. Otherwise, they must enter the Admin Punch-In Code.</small>
           </div>
-          <div class="form-group"><label>Mobile Latitude</label><input type="number" step="any" id="gf-mlat" value="${mLat}" required></div>
-          <div class="form-group"><label>Mobile Longitude</label><input type="number" step="any" id="gf-mlng" value="${mLng}" required></div>
-          <div class="form-group"><label>Laptop / Desktop Latitude</label><input type="number" step="any" id="gf-dlat" value="${dLat}" required></div>
-          <div class="form-group"><label>Laptop / Desktop Longitude</label><input type="number" step="any" id="gf-dlng" value="${dLng}" required></div>
-          <div class="form-group full"><button type="submit" class="btn btn-dark">Save Geofence Config</button></div>
+          <div class="form-group full"><button type="submit" class="btn btn-dark">Save Attendance Config</button></div>
         </form>
       </div>
 
@@ -1994,18 +1993,22 @@
       });
     }
 
+    const genCodeBtn = document.getElementById("generate-punch-code-btn");
+    if (genCodeBtn) {
+      genCodeBtn.addEventListener("click", () => {
+        const rand = Math.floor(1000 + Math.random() * 9000);
+        document.getElementById("gf-punch-code").value = `TKM-${rand}`;
+      });
+    }
+
     document.getElementById("geofence-form").addEventListener("submit", (e) => {
       e.preventDefault();
       TKM.safeRun(async () => {
         const gfPayload = {
           name: document.getElementById("gf-name").value,
           address: g.address || "",
-          radiusMeters: Number(document.getElementById("gf-rad").value),
           officeWifiIps: document.getElementById("gf-wifi-ips").value,
-          mobileLatitude: Number(document.getElementById("gf-mlat").value),
-          mobileLongitude: Number(document.getElementById("gf-mlng").value),
-          desktopLatitude: Number(document.getElementById("gf-dlat").value),
-          desktopLongitude: Number(document.getElementById("gf-dlng").value)
+          punchInCode: document.getElementById("gf-punch-code").value
         };
         const res = await TKM.request("/api/admin/settings/geofence", {
           method: "PUT",
@@ -2013,7 +2016,7 @@
         });
         cache.officeGeofence = res.officeGeofence || gfPayload;
         renderAttendance();
-        TKM.toast("Office geofence updated.");
+        TKM.toast("Attendance configuration updated.");
         loadAll().catch(() => {});
       });
     });

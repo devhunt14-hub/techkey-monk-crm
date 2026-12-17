@@ -59,6 +59,7 @@ module.exports = {
     desktopLatitude: 11.0519611,
     desktopLongitude: 77.0146456,
     radiusMeters: 100,
-    officeWifiIps: []
+    officeWifiIps: [],
+    punchInCode: "TKM-2026"
   }
 };

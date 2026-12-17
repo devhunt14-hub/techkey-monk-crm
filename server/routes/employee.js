@@ -368,9 +368,12 @@ router.get("/dashboard", async (req, res) => {
     recentLogs,
     projectFeedback,
     officeGeofence: {
-      ...office,
+      name: office.name,
+      address: office.address,
+      officeWifiIps,
       wifiGeofenceEnabled,
       wifiConnected,
+      codePunchEnabled: Boolean(office.punchInCode),
       clientIp
     },
     bufferSettings,
@@ -747,9 +750,11 @@ const MAX_DESKTOP_GPS_ACCURACY_METERS = 500;
 
 function validateAttendanceGps(req, office, employeeId) {
   const officeWifiIps = Array.isArray(office && office.officeWifiIps) ? office.officeWifiIps : [];
-  if (officeWifiIps.length > 0) {
-    const clientIp = getClientIp(req);
-    const nowIso = new Date().toISOString();
+  const clientIp = getClientIp(req);
+  const nowIso = new Date().toISOString();
+  const wifiConnected = officeWifiIps.length > 0 && isIpInOfficeWifi(clientIp, officeWifiIps);
+
+  if (wifiConnected) {
     const wifiPayload = {
       mode: "OFFICE_WIFI",
       ip: clientIp,
@@ -757,31 +762,10 @@ function validateAttendanceGps(req, office, employeeId) {
       ua: String(req.headers["user-agent"] || "").slice(0, 120)
     };
     const geoEnc = encryptField(JSON.stringify(wifiPayload));
-
-    if (!isIpInOfficeWifi(clientIp, officeWifiIps)) {
-      db.insert("attendance_incidents", {
-        employee_id: employeeId,
-        attendance_id: null,
-        incident_type: "WIFI_OUTSIDE",
-        detected_at: nowIso,
-        resumed_at: "",
-        employee_reason: `Blocked attendance: not connected to authorized Office Wi-Fi (IP: ${clientIp || "unknown"})`,
-        inactive_minutes: 0,
-        geo_enc: geoEnc,
-        status: "LOGGED"
-      });
-      broadcastEvent("attendance_updated", { employeeId, action: "wifi-outside" });
-      return {
-        ok: false,
-        status: 403,
-        error: `Punch-in is only allowed when connected to the authorized Office Wi-Fi (your IP: ${clientIp || "unknown"}). Please connect to Office Wi-Fi and try again.`
-      };
-    }
-
     return {
       ok: true,
-      latitude: Number(office.latitude ?? office.desktopLatitude ?? 0),
-      longitude: Number(office.longitude ?? office.desktopLongitude ?? 0),
+      latitude: 0,
+      longitude: 0,
       accuracy: 0,
       distance: 0,
       geoEnc,
@@ -791,134 +775,64 @@ function validateAttendanceGps(req, office, employeeId) {
     };
   }
 
-  const { latitude, longitude, accuracy, timestamp } = req.body || {};
-  const lat = Number(latitude);
-  const lng = Number(longitude);
-  const acc = Number(accuracy);
-  const isMobile = isMobileRequest(req);
-  const maxAccuracy = isMobile ? MAX_MOBILE_GPS_ACCURACY_METERS : MAX_DESKTOP_GPS_ACCURACY_METERS;
+  const configuredCode = String((office && office.punchInCode) || "").trim();
+  const submittedCode = String((req.body && req.body.punchCode) || "").trim();
 
-  if (
-    typeof latitude !== "number" ||
-    typeof longitude !== "number" ||
-    !Number.isFinite(lat) ||
-    !Number.isFinite(lng) ||
-    lat < -90 ||
-    lat > 90 ||
-    lng < -180 ||
-    lng > 180
-  ) {
-    return { ok: false, status: 400, error: "Valid GPS latitude and longitude are required." };
-  }
-
-  if (
-    accuracy === undefined ||
-    accuracy === null ||
-    !Number.isFinite(acc) ||
-    acc <= 0
-  ) {
-    return { ok: false, status: 400, error: "Valid GPS accuracy reading is required." };
-  }
-
-  if (acc > maxAccuracy) {
-    return {
-      ok: false,
-      status: 400,
-      error: `Insufficient location accuracy (${Math.round(acc)}m; must be within ${maxAccuracy}m). Enable high-accuracy location and try again.`
-    };
-  }
-
-  const targetLat = isMobile
-    ? Number(office.mobileLatitude ?? office.latitude)
-    : Number(office.desktopLatitude ?? office.latitude);
-  const targetLng = isMobile
-    ? Number(office.mobileLongitude ?? office.longitude)
-    : Number(office.desktopLongitude ?? office.longitude);
-
-  const nowIso = new Date().toISOString();
-  const distance = haversineMeters(lat, lng, targetLat, targetLng);
-  const geoPayload = {
-    latitude: lat,
-    longitude: lng,
-    accuracy: Math.round(acc),
-    distanceMeters: Math.round(distance),
-    clientTimestamp: timestamp || null,
-    at: nowIso,
-    ua: String(req.headers["user-agent"] || "").slice(0, 120)
-  };
-  const geoEnc = encryptField(JSON.stringify(geoPayload));
-
-  // Basic suspicious location detection: (0,0) null-island or impossible travel speed (> 150 km/h from recent punch)
-  let suspiciousReason = null;
-  if (Math.abs(lat) < 0.0001 && Math.abs(lng) < 0.0001) {
-    suspiciousReason = "Suspicious null-island (0,0) GPS coordinates detected.";
-  } else {
-    const recentAtt = db
-      .all("attendance", (a) => a.employee_id === employeeId && typeof a.punch_in_lat === "number" && typeof a.punch_in_lng === "number")
-      .sort((a, b) => b.id - a.id)[0];
-    if (recentAtt) {
-      const refIso = recentAtt.punch_out_at || recentAtt.punch_in_at;
-      const refLat = recentAtt.punch_out_lat ?? recentAtt.punch_in_lat;
-      const refLng = recentAtt.punch_out_lng ?? recentAtt.punch_in_lng;
-      const elapsedHours = Math.max(1 / 3600, (Date.now() - new Date(refIso).getTime()) / 3600000);
-      if (elapsedHours < 1 && typeof refLat === "number" && typeof refLng === "number") {
-        const jumpMeters = haversineMeters(lat, lng, refLat, refLng);
-        const speedKmh = (jumpMeters / 1000) / elapsedHours;
-        if (jumpMeters > 5000 && speedKmh > 150) {
-          suspiciousReason = `Suspicious location jump (${Math.round(jumpMeters)}m in ${Math.round(elapsedHours * 60)} min).`;
-        }
-      }
-    }
-  }
-
-  if (suspiciousReason) {
-    db.insert("attendance_incidents", {
-      employee_id: employeeId,
-      attendance_id: null,
-      incident_type: "SUSPICIOUS_ACTIVITY",
-      detected_at: nowIso,
-      resumed_at: "",
-      employee_reason: suspiciousReason,
-      inactive_minutes: 0,
-      geo_enc: geoEnc,
-      status: "LOCKED"
-    });
-    broadcastEvent("attendance_updated", { employeeId, action: "suspicious-location" });
+  if (!configuredCode) {
     return {
       ok: false,
       status: 403,
-      error: `${suspiciousReason} Attendance blocked and flagged for review.`
+      error: `Punch-in requires Office Wi-Fi (your IP: ${clientIp || "unknown"}), and no Admin Punch-In Code is configured.`
     };
   }
 
-  const permittedRadius = isMobile
-    ? office.radiusMeters
-    : Math.max(office.radiusMeters, office.radiusMeters + Math.min(acc, 350));
+  if (!submittedCode) {
+    return {
+      ok: false,
+      status: 400,
+      error: "Office Wi-Fi not detected. Please enter the Admin Punch-In Code to punch in."
+    };
+  }
 
-  if (distance > permittedRadius) {
+  const codePayload = {
+    mode: "ADMIN_CODE",
+    ip: clientIp,
+    at: nowIso,
+    ua: String(req.headers["user-agent"] || "").slice(0, 120)
+  };
+  const geoEnc = encryptField(JSON.stringify(codePayload));
+
+  if (submittedCode.toLowerCase() !== configuredCode.toLowerCase()) {
     db.insert("attendance_incidents", {
       employee_id: employeeId,
       attendance_id: null,
-      incident_type: "LOCATION_EXCESS",
+      incident_type: "CODE_INVALID",
       detected_at: nowIso,
       resumed_at: "",
-      employee_reason: `Blocked attendance ${Math.round(distance)}m outside office radius (${Math.round(permittedRadius)}m, accuracy ${Math.round(acc)}m)`,
+      employee_reason: `Invalid Admin Punch-In Code attempt (IP: ${clientIp || "unknown"})`,
       inactive_minutes: 0,
       geo_enc: geoEnc,
       status: "LOGGED"
     });
-    broadcastEvent("attendance_updated", { employeeId, action: "location-excess" });
-
+    broadcastEvent("attendance_updated", { employeeId, action: "invalid-code" });
     return {
       ok: false,
       status: 403,
-      error: `Outside authorized office geofence (${Math.round(distance)}m away; permitted radius is ${Math.round(permittedRadius)}m).`,
-      distanceMeters: Math.round(distance),
-      permittedRadius: Math.round(permittedRadius)
+      error: "Invalid Admin Punch-In Code. Please check with Admin or connect to Office Wi-Fi."
     };
   }
 
-  return { ok: true, latitude: lat, longitude: lng, accuracy: Math.round(acc), distance, geoEnc, nowIso };
+  return {
+    ok: true,
+    latitude: 0,
+    longitude: 0,
+    accuracy: 0,
+    distance: 0,
+    geoEnc,
+    nowIso,
+    mode: "ADMIN_CODE",
+    clientIp
+  };
 }
 
 router.post("/attendance/punch-in", (req, res) => {

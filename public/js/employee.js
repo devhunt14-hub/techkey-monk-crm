@@ -198,13 +198,19 @@
 
   async function handlePunch(type) {
     try {
-      const wifiMode = Boolean(cache && cache.officeGeofence && cache.officeGeofence.wifiGeofenceEnabled);
+      const wifiConnected = Boolean(cache && cache.officeGeofence && cache.officeGeofence.wifiConnected);
       let payload = {};
-      if (wifiMode) {
+      if (wifiConnected) {
         TKM.toast("Verifying Office Wi-Fi...");
-      } else {
-        TKM.toast("Verifying office GPS location...");
-        payload = await getGpsCoords();
+      } else if (type === "punch-in") {
+        const codeInput = document.getElementById("emp-punch-code");
+        const punchCode = codeInput ? codeInput.value.trim() : "";
+        if (!punchCode) {
+          TKM.toast("Office Wi-Fi not connected. Please enter the Admin Punch-In Code.");
+          if (codeInput) codeInput.focus();
+          return;
+        }
+        payload = { punchCode };
       }
       const res = await TKM.request(`/api/employee/attendance/${type}`, {
         method: "POST",
@@ -214,7 +220,7 @@
         type === "punch-in"
           ? res.mode === "OFFICE_WIFI"
             ? "Punched in (Office Wi-Fi verified)"
-            : `Punched in (${res.distanceMeters}m from office)`
+            : "Punched in (Admin Code verified)"
           : `Punched out (${res.totalMinutes} mins recorded)`
       );
       await loadData();
@@ -225,17 +231,18 @@
 
   async function handleUnlockRepunch(reason) {
     try {
-      const wifiMode = Boolean(cache && cache.officeGeofence && cache.officeGeofence.wifiGeofenceEnabled);
-      let coords = {};
-      if (wifiMode) {
+      const wifiConnected = Boolean(cache && cache.officeGeofence && cache.officeGeofence.wifiConnected);
+      let payload = { reason };
+      if (wifiConnected) {
         TKM.toast("Verifying Office Wi-Fi & unlocking punch-in...");
       } else {
-        TKM.toast("Verifying GPS & unlocking punch-in...");
-        coords = await getGpsCoords();
+        const punchCode = window.prompt("Office Wi-Fi is not connected. Enter Admin Punch-In Code:");
+        if (!punchCode || !punchCode.trim()) return;
+        payload.punchCode = punchCode.trim();
       }
       await TKM.request("/api/employee/attendance/unlock-repunch", {
         method: "POST",
-        body: JSON.stringify({ reason, ...coords })
+        body: JSON.stringify(payload)
       });
       TKM.toast("Reason recorded & re-punched in!");
       await loadData();
@@ -360,17 +367,11 @@
                   ? "Punched Out — Ready to Re-Punch In"
                   : "Ready to Punch In"
             } <span style="font-size:0.74rem;font-weight:600;color:${
-              officeGeofence.wifiGeofenceEnabled
-                ? officeGeofence.wifiConnected
-                  ? "#86EFAC"
-                  : "#FCA5A5"
-                : "var(--color-canvas-soft)"
+              officeGeofence.wifiConnected ? "#86EFAC" : "#FDE68A"
             };margin-left:0.35rem;">(${
-              officeGeofence.wifiGeofenceEnabled
-                ? officeGeofence.wifiConnected
-                  ? "Office Wi-Fi Connected"
-                  : "Connect to Office Wi-Fi"
-                : `${officeGeofence.radiusMeters}m GPS`
+              officeGeofence.wifiConnected
+                ? "Office Wi-Fi Connected"
+                : "Wi-Fi Unavailable — Admin Code Required"
             })</span></div>
             <p style="font-size:0.76rem;color:rgba(255,255,255,0.72);">
               ${TKM.esc(officeGeofence.name)} &bull; In: ${
@@ -395,7 +396,11 @@
             ${
               isPunchedIn
                 ? `<button class="btn btn-primary btn-sm" id="punch-out-btn">Punch Out</button>`
-                : `<button class="btn btn-primary btn-sm" id="punch-in-btn" ${cache.todayBreak && cache.todayBreak.activeBreakType ? "disabled" : ""}>${
+                : `${
+                    !officeGeofence.wifiConnected
+                      ? `<input type="text" id="emp-punch-code" placeholder="Admin Code" style="padding:0.38rem 0.65rem;border-radius:var(--radius-sm);border:1px solid rgba(255,255,255,0.28);background:rgba(255,255,255,0.12);color:#fff;font-size:0.82rem;width:130px;" ${cache.todayBreak && cache.todayBreak.activeBreakType ? "disabled" : ""}>`
+                      : ""
+                  }<button class="btn btn-primary btn-sm" id="punch-in-btn" ${cache.todayBreak && cache.todayBreak.activeBreakType ? "disabled" : ""}>${
                     cache.todayBreak && cache.todayBreak.activeBreakType
                       ? "Break Active..."
                       : todayAttendance
