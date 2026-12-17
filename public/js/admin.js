@@ -739,7 +739,7 @@
         <div class="card-header">
           <div style="display:flex;align-items:center;gap:0.75rem;flex-wrap:wrap;">
             <h3>Employees (${filteredEmployees.length})</h3>
-            <input type="search" id="employee-search" value="${TKM.esc(employeeSearchQuery)}" placeholder="Search all employee data (ID, name, role, dept, Aadhaar, PAN, contact...)" style="padding:0.42rem 0.7rem;border:1px solid var(--color-border);border-radius:var(--radius-sm);font-size:0.84rem;min-width:260px;">
+            <input type="search" id="employee-search" value="${TKM.esc(employeeSearchQuery)}" placeholder="Search all employee data (ID, name, role, dept, Aadhaar, PAN, contact...)" style="padding:0.42rem 0.7rem;border:1px solid var(--color-border);border-radius:var(--radius-sm);font-size:0.84rem;min-width:0;width:100%;max-width:320px;flex:1 1 220px;">
             <select id="employee-dept-filter" class="slicer-select" aria-label="Filter employees by department">
               <option value="All" ${employeeDepartmentFilter === "All" ? "selected" : ""}>All Departments</option>
               ${departments
@@ -767,8 +767,8 @@
                 <div class="emp-card-head">
                   ${
                     e.photo_url
-                      ? `<img src="${TKM.esc(e.photo_url)}" alt="${TKM.esc(e.full_name)}" class="profile-avatar-lg" style="width:46px;height:46px;flex-shrink:0;">`
-                      : `<div class="profile-avatar-lg" style="width:46px;height:46px;font-size:0.9rem;flex-shrink:0;">${TKM.esc((e.full_name || "EM").slice(0, 2).toUpperCase())}</div>`
+                      ? `<img src="${TKM.esc(e.photo_url)}" alt="${TKM.esc(e.full_name)}" class="profile-avatar-lg" style="width:56px;height:56px;flex-shrink:0;">`
+                      : `<div class="profile-avatar-lg" style="width:56px;height:56px;font-size:1rem;flex-shrink:0;">${TKM.esc((e.full_name || "EM").slice(0, 2).toUpperCase())}</div>`
                   }
                   <div class="emp-card-meta">
                     <strong>${TKM.esc(e.full_name)}</strong>
@@ -1080,8 +1080,8 @@
       <div style="display:flex;align-items:center;gap:1rem;margin-bottom:1.25rem;padding-bottom:1rem;border-bottom:1px solid var(--color-border-light);">
         ${
           e.photo_url
-            ? `<img src="${TKM.esc(e.photo_url)}" alt="${TKM.esc(e.full_name)}" class="profile-avatar-lg" style="width:64px;height:64px;flex-shrink:0;">`
-            : `<div class="profile-avatar-lg" style="width:64px;height:64px;font-size:1.25rem;flex-shrink:0;">${TKM.esc((e.full_name || "EM").slice(0, 2).toUpperCase())}</div>`
+            ? `<img src="${TKM.esc(e.photo_url)}" alt="${TKM.esc(e.full_name)}" class="profile-avatar-lg" style="width:78px;height:78px;flex-shrink:0;">`
+            : `<div class="profile-avatar-lg" style="width:78px;height:78px;font-size:1.4rem;flex-shrink:0;">${TKM.esc((e.full_name || "EM").slice(0, 2).toUpperCase())}</div>`
         }
         <div>
           <h4 style="margin-bottom:0.2rem;">${TKM.esc(e.full_name)}</h4>

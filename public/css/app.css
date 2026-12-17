@@ -1147,14 +1147,17 @@ body.employee-portal .table-actions-inline {
 
 .emp-cards-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
   gap: 1rem;
   max-height: 640px;
   overflow-y: auto;
+  overflow-x: hidden;
   padding: 0.15rem;
 }
 
 .emp-card {
+  min-width: 0;
+  max-width: 100%;
   border: 1px solid var(--color-border-light);
   border-radius: var(--radius-md);
   background-color: #fff;
@@ -1205,6 +1208,7 @@ body.employee-portal .table-actions-inline {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 0.5rem;
   padding-top: 0.65rem;
   border-top: 1px solid rgba(18, 22, 32, 0.07);
