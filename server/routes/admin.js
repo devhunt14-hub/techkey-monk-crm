@@ -1704,8 +1704,8 @@ router.get("/performance/export", (req, res) => {
   res.send(lines.join("\n"));
 });
 
-router.get("/push/vapid-public-key", (req, res) => {
-  const keys = getVapidKeys();
+router.get("/push/vapid-public-key", async (req, res) => {
+  const keys = await getVapidKeys();
   res.json({ publicKey: keys.publicKey });
 });
 

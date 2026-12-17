@@ -1,10 +1,17 @@
-const webpush = require("web-push");
 const { db, createNotification } = require("./db");
 
 const VAPID_KEY = "web_push_vapid";
 const SUBS_KEY = "admin_push_subscriptions";
 
-function getVapidKeys() {
+let webpushPromise = null;
+async function loadWebPush() {
+  if (!webpushPromise) {
+    webpushPromise = import("web-push").then((mod) => mod.default || mod);
+  }
+  return webpushPromise;
+}
+
+async function getVapidKeys() {
   if (process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY) {
     return {
       publicKey: process.env.VAPID_PUBLIC_KEY,
@@ -20,15 +27,17 @@ function getVapidKeys() {
   } catch {
     // regenerate below
   }
-  const generated = webpush.generateVAPIDKeys();
+  const wp = await loadWebPush();
+  const generated = wp.generateVAPIDKeys();
   db.setSetting(VAPID_KEY, JSON.stringify(generated));
   return generated;
 }
 
-function getConfiguredWebPush() {
-  const keys = getVapidKeys();
-  webpush.setVapidDetails("mailto:admin@techkeymonk.com", keys.publicKey, keys.privateKey);
-  return { webpush, publicKey: keys.publicKey };
+async function getConfiguredWebPush() {
+  const wp = await loadWebPush();
+  const keys = await getVapidKeys();
+  wp.setVapidDetails("mailto:admin@techkeymonk.com", keys.publicKey, keys.privateKey);
+  return { webpush: wp, publicKey: keys.publicKey };
 }
 
 function getAdminSubscriptions() {
@@ -66,7 +75,7 @@ async function sendAdminPushNotification(title, body, { tag = "attendance", url 
   const subs = getAdminSubscriptions();
   if (subs.length === 0) return { sent: 0, removed: 0 };
 
-  const { webpush: wp } = getConfiguredWebPush();
+  const { webpush: wp } = await getConfiguredWebPush();
   const payload = JSON.stringify({
     title,
     body,
@@ -111,7 +120,6 @@ async function sendAdminPushNotification(title, body, { tag = "attendance", url 
 function notifyAdminsWithPush(title, message, category = "attendance", url = "/admin") {
   const admins = db.all("users", (u) => u.role === "ADMIN" && u.is_active === 1);
   admins.forEach((a) => createNotification(a.id, title, message, category));
-  // Fire-and-forget Web Push so background/screen-off devices wake up immediately
   sendAdminPushNotification(title, message, { tag: category, url }).catch(() => {});
 }
 
