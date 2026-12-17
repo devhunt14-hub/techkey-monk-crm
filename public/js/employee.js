@@ -4,12 +4,15 @@
   const TABS = [
     { id: "overview", label: "Dashboard & Timer" },
     { id: "breaks", label: "Breaks" },
+    { id: "leaves", label: "My Leaves" },
+    { id: "performance", label: "🏆 My Performance" },
     { id: "tasks", label: "My Tasks" },
     { id: "logs", label: "Project Completion Logs" },
     { id: "profile", label: "My Profile" }
   ];
 
   let activeTab = "overview";
+  let empPerfPeriod = "all";
   let cache = null;
   let loadSeq = 0;
   let timerInterval = null;
@@ -251,6 +254,8 @@
 
     if (activeTab === "overview") renderOverview();
     else if (activeTab === "breaks") renderBreaks();
+    else if (activeTab === "leaves") renderLeaves();
+    else if (activeTab === "performance") renderPerformance();
     else if (activeTab === "tasks") renderTasks();
     else if (activeTab === "logs") renderCompletionLogs();
     else renderProfile();
@@ -684,6 +689,231 @@
     }
 
     startBreakCountdownMonitor();
+  }
+
+  function renderLeaves() {
+    const myLeaves = cache.employeeLeaves || [];
+    const companyLeaves = cache.companyLeaves || [];
+    const monthPrefix = new Date().toISOString().slice(0, 7);
+    const thisMonthCount = myLeaves.filter((l) => String(l.date || "").startsWith(monthPrefix)).length;
+
+    TKM.els.contentArea.innerHTML = `
+      <div class="kpi-grid">
+        <div class="kpi-card"><span>My Total Leaves</span><strong>${myLeaves.length}</strong></div>
+        <div class="kpi-card is-accent"><span>Leaves This Month</span><strong>${thisMonthCount}</strong></div>
+        <div class="kpi-card"><span>Company Holidays</span><strong>${companyLeaves.length}</strong></div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3>My Leave History (${myLeaves.length})</h3>
+            <small style="color:var(--color-text-muted);">Leaves marked by Admin. Marked leave dates do not trigger late or salary deductions.</small>
+          </div>
+        </div>
+        <div class="table-wrap task-table-scroll">
+          <table class="data-table task-table-single">
+            <thead><tr><th>Date</th><th>Leave Type</th><th>Reason</th><th>Marked By</th></tr></thead>
+            <tbody>
+              ${
+                myLeaves.length === 0
+                  ? `<tr><td colspan="4">No leaves marked for you yet.</td></tr>`
+                  : myLeaves
+                      .map(
+                        (l) => `
+                  <tr>
+                    <td><strong>${TKM.esc(l.date)}</strong></td>
+                    <td><span class="badge badge-dark">${TKM.esc(l.leaveType || "Leave")}</span></td>
+                    <td>${TKM.esc(l.reason || "—")}</td>
+                    <td>${TKM.esc(l.markedBy || "Admin")}</td>
+                  </tr>`
+                      )
+                      .join("")
+              }
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3>Company Leaves &amp; Holidays (${companyLeaves.length})</h3>
+            <small style="color:var(--color-text-muted);">Every Sunday is automatically a weekly holiday.</small>
+          </div>
+        </div>
+        <div class="table-wrap task-table-scroll">
+          <table class="data-table task-table-single">
+            <thead><tr><th>Date</th><th>Holiday / Reason</th></tr></thead>
+            <tbody>
+              ${
+                companyLeaves.length === 0
+                  ? `<tr><td colspan="2">No company holidays added yet. Sundays are always holidays.</td></tr>`
+                  : companyLeaves
+                      .map(
+                        (l) => `
+                  <tr>
+                    <td><strong>${TKM.esc(l.date)}</strong></td>
+                    <td>${TKM.esc(l.reason || "Company Holiday")}</td>
+                  </tr>`
+                      )
+                      .join("")
+              }
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderEmpPerfBarChart(title, series) {
+    const maxPts = Math.max(1, ...(series || []).map((s) => Number(s.points || 0)));
+    return `
+      <div class="perf-chart-card">
+        <strong style="font-size:0.85rem;">${TKM.esc(title)}</strong>
+        ${
+          !series || series.length === 0
+            ? `<p style="color:var(--color-text-muted);font-size:0.82rem;margin-top:0.5rem;">No completed performance data in this period.</p>`
+            : `<div class="perf-bar-chart">
+                ${series
+                  .map((s) => {
+                    const pct = Math.max(6, Math.round((Number(s.points || 0) / maxPts) * 100));
+                    return `
+                      <div class="perf-bar-col" title="${TKM.esc(s.label)}: ${s.points} pts">
+                        <span class="perf-bar-val">${s.points}</span>
+                        <div class="perf-bar" style="height:${pct}%;"></div>
+                        <span class="perf-bar-lbl">${TKM.esc(s.label)}</span>
+                      </div>`;
+                  })
+                  .join("")}
+              </div>`
+        }
+      </div>
+    `;
+  }
+
+  async function renderPerformance() {
+    TKM.els.contentArea.innerHTML = `<div class="card"><p style="color:var(--color-text-muted);">Loading performance dashboard...</p></div>`;
+    let data;
+    try {
+      data = await TKM.request(`/api/employee/performance?period=${encodeURIComponent(empPerfPeriod)}`);
+    } catch (err) {
+      TKM.els.contentArea.innerHTML = `<div class="card"><p class="form-error">${TKM.esc(err.message)}</p></div>`;
+      return;
+    }
+
+    const me = data.myReport;
+    const lb = data.leaderboard || [];
+    const medalInfo = [
+      { cls: "gold", label: "🥇 #1" },
+      { cls: "silver", label: "🥈 #2" },
+      { cls: "bronze", label: "🥉 #3" }
+    ];
+
+    TKM.els.contentArea.innerHTML = `
+      <div class="card">
+        <div class="card-header" style="flex-wrap:wrap;gap:0.75rem;">
+          <div>
+            <h3>🏆 My Performance Dashboard</h3>
+            <small style="color:var(--color-text-muted);">Points are calculated automatically by the server upon manager approval.</small>
+          </div>
+          <select id="emp-perf-period" style="padding:0.45rem 0.7rem;border:1px solid var(--color-border-light);border-radius:var(--radius-sm);font-size:0.84rem;">
+            <option value="all" ${empPerfPeriod === "all" ? "selected" : ""}>All Time</option>
+            <option value="today" ${empPerfPeriod === "today" ? "selected" : ""}>Today</option>
+            <option value="week" ${empPerfPeriod === "week" ? "selected" : ""}>This Week</option>
+            <option value="month" ${empPerfPeriod === "month" ? "selected" : ""}>This Month</option>
+            <option value="year" ${empPerfPeriod === "year" ? "selected" : ""}>This Year</option>
+          </select>
+        </div>
+        ${
+          me.badges && me.badges.length > 0
+            ? `<div class="perf-badges-wrap" style="margin-top:0.5rem;">${me.badges.map((b) => `<span class="perf-badge-chip">${TKM.esc(b)}</span>`).join("")}</div>`
+            : ""
+        }
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi-card is-accent"><span>My Current Rank</span><strong>#${me.rank} <small style="font-size:0.78rem;font-weight:500;">/ ${me.totalEmployeesRanked}</small></strong></div>
+        <div class="kpi-card is-accent"><span>My Total Points</span><strong>${me.totalPoints}</strong></div>
+        <div class="kpi-card"><span>Completed Tasks</span><strong>${me.totalCompletedTasks}</strong></div>
+        <div class="kpi-card"><span>Completed Projects</span><strong>${me.totalCompletedProjects}</strong></div>
+        <div class="kpi-card"><span>Early Completions</span><strong>${me.earlyCompletions}</strong></div>
+        <div class="kpi-card"><span>On-Time Completions</span><strong>${me.onTimeCompletions}</strong></div>
+        <div class="kpi-card"><span>Late Completions</span><strong>${me.lateCompletions}</strong></div>
+        <div class="kpi-card"><span>Deadline Adherence</span><strong>${me.deadlineAdherencePercent}%</strong></div>
+      </div>
+
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:0.75rem;margin-bottom:1.25rem;">
+        ${renderEmpPerfBarChart("Daily Performance", me.dailyPerformance)}
+        ${renderEmpPerfBarChart("Weekly Performance", me.weeklyPerformance)}
+        ${renderEmpPerfBarChart("Monthly Performance", me.monthlyPerformance)}
+      </div>
+
+      <div class="card">
+        <div class="card-header"><h3>My Performance History (${me.transactions.length})</h3></div>
+        <div class="table-wrap task-table-scroll">
+          <table class="data-table task-table-single">
+            <thead><tr><th>Type</th><th>Title</th><th>Assigned</th><th>Due</th><th>Completed</th><th>Time Saved</th><th>Tier</th><th>Points</th></tr></thead>
+            <tbody>
+              ${
+                me.transactions.length === 0
+                  ? `<tr><td colspan="8">No approved performance points in this period yet.</td></tr>`
+                  : me.transactions
+                      .map(
+                        (tx) => `
+                  <tr>
+                    <td><span class="badge ${tx.type === "PROJECT" ? "badge-dark" : ""}">${TKM.esc(tx.type)}</span></td>
+                    <td><strong>${TKM.esc(tx.title)}</strong></td>
+                    <td>${TKM.esc(tx.assignedDate)}</td>
+                    <td>${TKM.esc(tx.dueDate)}</td>
+                    <td>${TKM.esc(tx.completedDate)}</td>
+                    <td>${tx.timeSavedDays >= 0 ? `+${tx.timeSavedDays}d` : `${tx.timeSavedDays}d`}</td>
+                    <td><small>${TKM.esc(tx.tierLabel)}</small></td>
+                    <td><strong>+${tx.points}</strong></td>
+                  </tr>`
+                      )
+                      .join("")
+              }
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      ${
+        data.showLeaderboard
+          ? `<div class="card">
+              <div class="card-header"><h3>Company Leaderboard (${lb.length})</h3></div>
+              <div class="table-wrap task-table-scroll">
+                <table class="data-table task-table-single">
+                  <thead><tr><th>Rank</th><th>Employee</th><th>Department</th><th>Completed Tasks</th><th>Projects</th><th>Early / On-Time / Late</th><th>Points</th><th>Badges</th></tr></thead>
+                  <tbody>
+                    ${lb
+                      .map(
+                        (r) => `
+                      <tr style="${Number(r.employeeId) === Number(me.employeeId) ? "background:rgba(15,23,42,0.05);" : ""}">
+                        <td>${r.rank <= 3 ? `<span class="perf-rank-pill ${medalInfo[r.rank - 1].cls}">${medalInfo[r.rank - 1].label}</span>` : `<strong>#${r.rank}</strong>`}</td>
+                        <td><strong>${TKM.esc(r.fullName)}</strong> ${Number(r.employeeId) === Number(me.employeeId) ? `<span class="badge badge-dark">You</span>` : ""}</td>
+                        <td>${TKM.esc(r.department)}</td>
+                        <td>${r.totalCompletedTasks}</td>
+                        <td>${r.totalCompletedProjects}</td>
+                        <td>${r.earlyCompletions} / ${r.onTimeCompletions} / ${r.lateCompletions}</td>
+                        <td><strong>${r.totalPoints}</strong></td>
+                        <td><div class="perf-badges-wrap">${(r.badges || []).slice(0, 2).map((b) => `<span class="perf-badge-chip">${TKM.esc(b)}</span>`).join("") || "—"}</div></td>
+                      </tr>`
+                      )
+                      .join("")}
+                  </tbody>
+                </table>
+              </div>
+            </div>`
+          : ""
+      }
+    `;
+
+    document.getElementById("emp-perf-period").addEventListener("change", (e) => {
+      empPerfPeriod = e.target.value;
+      renderPerformance();
+    });
   }
 
   function renderTasks() {

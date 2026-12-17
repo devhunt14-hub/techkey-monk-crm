@@ -1726,8 +1726,28 @@ button {
     font-size: 1.1rem;
   }
 
+  .stack-form {
+    gap: 0.7rem;
+  }
+
   .form-grid {
     grid-template-columns: 1fr;
+    gap: 0.65rem;
+  }
+
+  .form-group {
+    gap: 0.22rem;
+  }
+
+  .form-group label {
+    font-size: 0.75rem;
+  }
+
+  .form-group input,
+  .form-group select,
+  .form-group textarea {
+    padding: 0.45rem 0.68rem;
+    font-size: 0.84rem;
   }
 
   .projects-grid {
@@ -1735,12 +1755,32 @@ button {
   }
 
   .modal-backdrop {
-    padding: 0.65rem;
+    padding: 1.25rem;
   }
 
-  .modal-header,
+  .modal-panel {
+    width: 92%;
+    max-width: 400px;
+    max-height: 76vh;
+    border-radius: var(--radius-md);
+  }
+
+  .modal-header {
+    padding: 0.75rem 1rem;
+  }
+
+  .modal-header h3 {
+    font-size: 0.98rem;
+  }
+
+  .modal-close {
+    width: 28px;
+    height: 28px;
+    font-size: 1.15rem;
+  }
+
   .modal-body {
-    padding: 1rem 1.1rem;
+    padding: 0.85rem 1rem;
   }
 
   .toast {
@@ -1782,4 +1822,195 @@ button {
 
 .password-toggle-btn:hover {
   color: var(--color-text, #121620);
+}
+
+/* Employee Performance Ranking System */
+.perf-podium-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem;
+  margin-bottom: 1.25rem;
+}
+
+.perf-podium-card {
+  background: #fff;
+  border: 1px solid var(--color-border-light);
+  border-radius: var(--radius-md);
+  padding: 1.15rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  position: relative;
+  cursor: pointer;
+  transition: transform var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.perf-podium-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-md);
+}
+
+.perf-podium-card.rank-1 {
+  border-color: #eab308;
+  background: linear-gradient(180deg, rgba(250, 204, 21, 0.12) 0%, #ffffff 60%);
+}
+
+.perf-podium-card.rank-2 {
+  border-color: #94a3b8;
+  background: linear-gradient(180deg, rgba(148, 163, 184, 0.12) 0%, #ffffff 60%);
+}
+
+.perf-podium-card.rank-3 {
+  border-color: #d97706;
+  background: linear-gradient(180deg, rgba(217, 119, 6, 0.10) 0%, #ffffff 60%);
+}
+
+.perf-rank-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.22rem 0.6rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  width: fit-content;
+}
+
+.perf-rank-pill.gold {
+  background: #fef08a;
+  color: #854d0e;
+}
+
+.perf-rank-pill.silver {
+  background: #e2e8f0;
+  color: #334155;
+}
+
+.perf-rank-pill.bronze {
+  background: #fed7aa;
+  color: #9a3412;
+}
+
+.perf-emp-head {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.perf-avatar {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: var(--color-primary-dark);
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 0.9rem;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.perf-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.perf-avatar-sm {
+  width: 30px;
+  height: 30px;
+  font-size: 0.75rem;
+}
+
+.perf-badges-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.perf-badge-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0.18rem 0.5rem;
+  border-radius: 999px;
+  background: var(--color-surface-light);
+  border: 1px solid var(--color-border-light);
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--color-text-main);
+}
+
+.perf-progress-track {
+  width: 100%;
+  height: 8px;
+  background: var(--color-surface-light);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.perf-progress-fill {
+  height: 100%;
+  background: var(--color-primary-dark);
+  border-radius: 999px;
+  transition: width 0.3s ease;
+}
+
+.perf-chart-card {
+  border: 1px solid var(--color-border-light);
+  border-radius: var(--radius-md);
+  padding: 0.9rem 1rem;
+  background: #fff;
+}
+
+.perf-bar-chart {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.5rem;
+  height: 130px;
+  padding-top: 1.25rem;
+  overflow-x: auto;
+}
+
+.perf-bar-col {
+  flex: 1 0 36px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+  height: 100%;
+  justify-content: flex-end;
+}
+
+.perf-bar-val {
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--color-text-muted);
+}
+
+.perf-bar {
+  width: 100%;
+  max-width: 28px;
+  min-height: 4px;
+  border-radius: 6px 6px 0 0;
+  background: linear-gradient(180deg, #1e293b 0%, #475569 100%);
+  transition: opacity 0.2s ease;
+}
+
+.perf-bar:hover {
+  opacity: 0.85;
+}
+
+.perf-bar-lbl {
+  font-size: 0.68rem;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+@media (max-width: 900px) {
+  .perf-podium-grid {
+    grid-template-columns: 1fr;
+  }
 }

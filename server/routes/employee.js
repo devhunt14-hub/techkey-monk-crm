@@ -1,8 +1,14 @@
 const express = require("express");
-const { db, createNotification, recordAudit, getOfficeSettings, getBufferSettings } = require("../db");
+const { db, createNotification, recordAudit, getOfficeSettings, getBufferSettings, getCompanyLeaves } = require("../db");
 const { getIstParts, parseTimeMinutes } = require("../attendancePolicy");
 const { requireAuth, requireRole, decryptField, encryptField, haversineMeters, getClientIp, isIpInOfficeWifi } = require("../security");
 const { broadcastEvent } = require("../events");
+const {
+  recordTaskSubmission,
+  buildEmployeeDetailReport,
+  buildPerformanceReport,
+  getPerformanceConfig
+} = require("../performance");
 const { syncDirtyToTurso } = require("../turso");
 
 const router = express.Router();
@@ -333,6 +339,20 @@ router.get("/dashboard", async (req, res) => {
       };
     });
 
+  let employeeLeaves = [];
+  try {
+    const rawLeaves = db.getSetting("employee_leaves");
+    const parsedLeaves = rawLeaves ? JSON.parse(rawLeaves) : [];
+    if (Array.isArray(parsedLeaves)) {
+      employeeLeaves = parsedLeaves
+        .filter((l) => Number(l.employeeId) === Number(emp.id))
+        .sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")) || Number(b.id || 0) - Number(a.id || 0));
+    }
+  } catch {
+    employeeLeaves = [];
+  }
+  const companyLeaves = getCompanyLeaves();
+
   res.json({
     profile,
     tasks,
@@ -356,7 +376,9 @@ router.get("/dashboard", async (req, res) => {
     bufferSettings,
     bufferRules,
     lockedIncident,
-    todayBreak: breakCheck.state
+    todayBreak: breakCheck.state,
+    employeeLeaves,
+    companyLeaves
   });
 });
 
@@ -494,6 +516,10 @@ router.post("/tasks/:id/respond", (req, res) => {
     completion_notes: completionNotes !== undefined ? completionNotes : task.completion_notes,
     updated_at: db.nowSql()
   });
+
+  if (nextStatus === "Completed") {
+    recordTaskSubmission(task.id, req.user.employeeId, new Date().toISOString());
+  }
 
   db.insert("task_history", {
     task_id: task.id,
@@ -1289,6 +1315,43 @@ router.post("/breaks/end", (req, res) => {
   recordAudit(req.user, "BREAK_ENDED", "attendance", req.user.employeeId, `Ended ${breakType} break (${mins}m)`);
   broadcastEvent("attendance_updated", { employeeId: req.user.employeeId, action: "break-end" });
   res.json({ ok: true, todayBreak: state });
+});
+
+// Read-only Employee Performance Ranking view
+router.get("/performance", (req, res) => {
+  const { period = "all", startDate = "", endDate = "" } = req.query || {};
+  const config = getPerformanceConfig();
+  const myReport = buildEmployeeDetailReport(req.user.employeeId, { period, startDate, endDate });
+  if (!myReport) {
+    return res.status(404).json({ error: "Employee performance profile not found." });
+  }
+  let leaderboard = [];
+  if (config.showLeaderboardToEmployees) {
+    const full = buildPerformanceReport({ period, startDate, endDate, department: "All" });
+    leaderboard = full.leaderboard.map((r) => ({
+      rank: r.rank,
+      employeeId: r.employeeId,
+      empId: r.empId,
+      fullName: r.fullName,
+      photoUrl: r.photoUrl,
+      department: r.department,
+      designation: r.designation,
+      totalCompletedTasks: r.totalCompletedTasks,
+      totalCompletedProjects: r.totalCompletedProjects,
+      earlyCompletions: r.earlyCompletions,
+      onTimeCompletions: r.onTimeCompletions,
+      lateCompletions: r.lateCompletions,
+      avgCompletionDurationDays: r.avgCompletionDurationDays,
+      totalPoints: r.totalPoints,
+      badges: r.badges
+    }));
+  }
+  res.json({
+    period,
+    showLeaderboard: Boolean(config.showLeaderboardToEmployees),
+    myReport,
+    leaderboard
+  });
 });
 
 module.exports = router;

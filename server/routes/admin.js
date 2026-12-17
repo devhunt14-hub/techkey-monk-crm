@@ -3,6 +3,15 @@ const { db, createNotification, recordAudit, getOfficeSettings, getBufferSetting
 const { evaluateEmployeeDeductions, getIstParts } = require("../attendancePolicy");
 const { requireAuth, requireRole, hashPassword, signToken, encryptField, decryptField, getClientIp } = require("../security");
 const { broadcastEvent } = require("../events");
+const {
+  getPerformanceConfig,
+  setPerformanceConfig,
+  approveTaskCompletion,
+  rejectTaskCompletion,
+  awardProjectCompletion,
+  buildPerformanceReport,
+  buildEmployeeDetailReport
+} = require("../performance");
 
 const router = express.Router();
 router.use(requireAuth, requireRole("ADMIN"));
@@ -871,7 +880,11 @@ router.post("/projects", (req, res) => {
 
   if (clientIdNum) {
     const client = db.getById("clients", clientIdNum);
-    if (client) {
+    if (status === "Completed") {
+    awardProjectCompletion(project.id, req.user, completionDate || null);
+  }
+
+  if (client) {
       createNotification(
         client.user_id,
         "New Project Created",
@@ -934,6 +947,10 @@ router.put("/projects/:id", (req, res) => {
     updated_at: db.nowSql()
   });
 
+  if (nextStatus === "Completed") {
+    awardProjectCompletion(project.id, req.user);
+  }
+
   recordAudit(req.user, "PROJECT_UPDATED", "project", project.id, `${projectName} (${nextStatus})`);
   broadcastEvent("project_updated", { projectId: project.id });
   res.json({ ok: true });
@@ -985,6 +1002,10 @@ router.post("/projects/:id/logs", (req, res) => {
     progress_percent: nextProgress,
     updated_at: db.nowSql()
   });
+
+  if (status === "Completed") {
+    awardProjectCompletion(project.id, req.user, completionDate || null);
+  }
 
   if (client) {
     createNotification(client.user_id, "Project Completion Log Added", `${project.project_name}: ${cleanWork} (${status})`, "project");
@@ -1597,6 +1618,99 @@ router.delete("/services/:id", (req, res) => {
   recordAudit(req.user, "SERVICE_DELETED", "service", service.id, service.name);
   broadcastEvent("service_updated", { serviceId: service.id });
   res.json({ ok: true });
+});
+
+// Employee Performance Ranking System
+router.get("/performance", (req, res) => {
+  const { period = "all", startDate = "", endDate = "", department = "All" } = req.query || {};
+  res.json(buildPerformanceReport({ period, startDate, endDate, department }));
+});
+
+router.get("/performance/employee/:id", (req, res) => {
+  const { period = "all", startDate = "", endDate = "" } = req.query || {};
+  const detail = buildEmployeeDetailReport(Number(req.params.id), { period, startDate, endDate });
+  if (!detail) return res.status(404).json({ error: "Employee not found." });
+  res.json(detail);
+});
+
+router.put("/performance/config", (req, res) => {
+  const updated = setPerformanceConfig(req.body || {});
+  recordAudit(req.user, "PERFORMANCE_CONFIG_UPDATED", "settings", "performance_config", "Updated scoring & leaderboard rules");
+  broadcastEvent("performance_updated", { action: "config-updated" });
+  res.json({ ok: true, config: updated });
+});
+
+router.post("/performance/tasks/:id/approve", (req, res) => {
+  const result = approveTaskCompletion(Number(req.params.id), req.user);
+  if (result.error) {
+    return res.status(result.statusCode || 400).json({ error: result.error });
+  }
+  broadcastEvent("task_updated", { taskId: Number(req.params.id) });
+  broadcastEvent("performance_updated", { taskId: Number(req.params.id), employeeId: result.transaction.employeeId });
+  res.json({ ok: true, transaction: result.transaction });
+});
+
+router.post("/performance/tasks/:id/reject", (req, res) => {
+  const { reason } = req.body || {};
+  const result = rejectTaskCompletion(Number(req.params.id), req.user, reason);
+  if (result.error) {
+    return res.status(result.statusCode || 400).json({ error: result.error });
+  }
+  broadcastEvent("task_updated", { taskId: Number(req.params.id) });
+  broadcastEvent("performance_updated", { taskId: Number(req.params.id) });
+  res.json({ ok: true });
+});
+
+router.get("/performance/export", (req, res) => {
+  const { period = "all", startDate = "", endDate = "", department = "All" } = req.query || {};
+  const report = buildPerformanceReport({ period, startDate, endDate, department });
+  const headers = [
+    "Rank",
+    "Emp ID",
+    "Employee Name",
+    "Department",
+    "Designation",
+    "Assigned Tasks",
+    "Completed Tasks",
+    "Completed Projects",
+    "Early Completions",
+    "On-Time Completions",
+    "Late Completions",
+    "Avg Duration (Days)",
+    "Avg Time Saved (Days)",
+    "Deadline Adherence (%)",
+    "Total Performance Points",
+    "Badges"
+  ];
+  const csvEscape = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const lines = [
+    headers.map(csvEscape).join(","),
+    ...report.leaderboard.map((r) =>
+      [
+        r.rank,
+        r.empId,
+        r.fullName,
+        r.department,
+        r.designation,
+        r.totalAssignedTasks,
+        r.totalCompletedTasks,
+        r.totalCompletedProjects,
+        r.earlyCompletions,
+        r.onTimeCompletions,
+        r.lateCompletions,
+        r.avgCompletionDurationDays,
+        r.avgTimeSavedDays,
+        r.deadlineAdherencePercent,
+        r.totalPoints,
+        r.badges.join(" | ")
+      ]
+        .map(csvEscape)
+        .join(",")
+    )
+  ];
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", `attachment; filename="employee-performance-${period}.csv"`);
+  res.send(lines.join("\n"));
 });
 
 module.exports = router;

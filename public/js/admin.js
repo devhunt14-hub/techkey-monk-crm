@@ -10,6 +10,8 @@
     { id: "projects", label: "Projects" },
     { id: "completion-logs", label: "Completion Logs" },
     { id: "attendance", label: "Employee Attendance" },
+    { id: "leaves", label: "Employee Leave" },
+    { id: "performance", label: "🏆 Employee Performance Ranking" },
     { id: "buffer", label: "Buffer & Breaks" },
     { id: "billing", label: "Quotation & Invoices" }
   ];
@@ -25,6 +27,12 @@
   let employeeDepartmentFilter = "All";
   let projectLogsFilter = "All";
   let serviceCategoryFilter = "All";
+  let leaveEmployeeFilter = "All";
+  let perfPeriod = "all";
+  let perfDepartment = "All";
+  let perfCustomStart = "";
+  let perfCustomEnd = "";
+  let perfCache = null;
   let cache = {};
   let loadSeq = 0;
 
@@ -81,6 +89,8 @@
     else if (activeTab === "completion-logs") renderCompletionLogs();
     else if (activeTab === "tasks") renderTasks();
     else if (activeTab === "attendance") renderAttendance();
+    else if (activeTab === "leaves") renderEmployeeLeaves();
+    else if (activeTab === "performance") renderPerformanceRanking();
     else if (activeTab === "buffer") renderBuffer();
     else renderBilling();
   }
@@ -1901,9 +1911,6 @@
 
   function renderAttendance() {
     const g = cache.officeGeofence;
-    const leaves = cache.companyLeaves || [];
-    const empLeaves = cache.employeeLeaves || [];
-    const todayDateStr = new Date().toISOString().slice(0, 10);
     const mLat = g.mobileLatitude ?? g.latitude;
     const mLng = g.mobileLongitude ?? g.longitude;
     const dLat = g.desktopLatitude ?? g.latitude;
@@ -1934,103 +1941,6 @@
           <div class="form-group"><label>Laptop / Desktop Longitude</label><input type="number" step="any" id="gf-dlng" value="${dLng}" required></div>
           <div class="form-group full"><button type="submit" class="btn btn-dark">Save Geofence Config</button></div>
         </form>
-      </div>
-
-      <div class="card">
-        <div class="card-header">
-          <div>
-            <h3>Company Leaves &amp; Holidays (${leaves.length})</h3>
-            <small style="color:var(--color-text-muted);">Every Sunday is automatically a weekly holiday. No salary deduction on Sundays or Company Leaves.</small>
-          </div>
-        </div>
-        <form id="company-leave-form" class="form-grid" style="margin-bottom:1rem;">
-          <div class="form-group"><label>Leave Date</label><input type="date" id="cl-leave-date" required></div>
-          <div class="form-group"><label>Holiday / Leave Reason</label><input type="text" id="cl-leave-reason" placeholder="e.g. Pongal, Republic Day, Company Off" required></div>
-          <div class="form-group full"><button type="submit" class="btn btn-dark btn-sm">+ Add Company Leave</button></div>
-        </form>
-        <div class="table-wrap task-table-scroll">
-          <table class="data-table task-table-single">
-            <thead><tr><th>Date</th><th>Reason</th><th>Actions</th></tr></thead>
-            <tbody>
-              ${
-                leaves.length === 0
-                  ? `<tr><td colspan="3">No company leaves added yet. Sundays are always holidays.</td></tr>`
-                  : leaves
-                      .map(
-                        (l) => `
-                  <tr>
-                    <td><strong>${TKM.esc(l.date)}</strong></td>
-                    <td>${TKM.esc(l.reason)}</td>
-                    <td>
-                      <div class="table-actions-inline">
-                        <button type="button" class="table-icon-btn is-danger" data-del-leave="${TKM.esc(l.date)}" data-tooltip="Delete" title="Delete" aria-label="Delete">${TKM.icons.trash}</button>
-                      </div>
-                    </td>
-                  </tr>`
-                      )
-                      .join("")
-              }
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="card-header">
-          <div>
-            <h3>Mark Employee Leave (${empLeaves.length})</h3>
-            <small style="color:var(--color-text-muted);">Mark individual employee leave dates. Marked leave dates will not trigger late/salary deductions.</small>
-          </div>
-        </div>
-        <form id="employee-leave-form" class="form-grid" style="margin-bottom:1rem;">
-          <div class="form-group">
-            <label>Employee</label>
-            <select id="el-emp-id" required>
-              <option value="">Select Employee</option>
-              ${(cache.employees || []).map((e) => `<option value="${e.id}">${TKM.esc(e.full_name)} (${TKM.esc(e.emp_id)})</option>`).join("")}
-            </select>
-          </div>
-          <div class="form-group"><label>Leave Date</label><input type="date" id="el-leave-date" value="${TKM.esc(todayDateStr)}" required></div>
-          <div class="form-group">
-            <label>Leave Type</label>
-            <select id="el-leave-type" required>
-              <option value="Casual Leave">Casual Leave</option>
-              <option value="Sick Leave">Sick Leave</option>
-              <option value="Paid Leave">Paid Leave</option>
-              <option value="Unpaid Leave">Unpaid Leave</option>
-              <option value="Half Day Leave">Half Day Leave</option>
-            </select>
-          </div>
-          <div class="form-group"><label>Reason (Optional)</label><input type="text" id="el-leave-reason" placeholder="e.g. Personal, Medical, Family event"></div>
-          <div class="form-group full"><button type="submit" class="btn btn-dark btn-sm">+ Mark Employee Leave</button></div>
-        </form>
-        <div class="table-wrap task-table-scroll">
-          <table class="data-table task-table-single">
-            <thead><tr><th>Employee</th><th>Date</th><th>Leave Type</th><th>Reason</th><th>Actions</th></tr></thead>
-            <tbody>
-              ${
-                empLeaves.length === 0
-                  ? `<tr><td colspan="5">No employee leaves marked yet.</td></tr>`
-                  : empLeaves
-                      .map(
-                        (l) => `
-                  <tr>
-                    <td><strong>${TKM.esc(l.full_name)}</strong> <small style="color:var(--color-text-muted);">(${TKM.esc(l.emp_id)})</small></td>
-                    <td>${TKM.esc(l.date)}</td>
-                    <td><span class="badge badge-dark">${TKM.esc(l.leaveType || "Leave")}</span></td>
-                    <td>${TKM.esc(l.reason || "—")}</td>
-                    <td>
-                      <div class="table-actions-inline">
-                        <button type="button" class="table-icon-btn is-danger" data-del-emp-leave="${l.id}" data-tooltip="Remove Leave" title="Remove Leave" aria-label="Remove Leave">${TKM.icons.trash}</button>
-                      </div>
-                    </td>
-                  </tr>`
-                      )
-                      .join("")
-              }
-            </tbody>
-          </table>
-        </div>
       </div>
 
       <div class="card">
@@ -2105,6 +2015,136 @@
         TKM.toast("Office geofence updated.");
         loadAll().catch(() => {});
       });
+    });
+  }
+
+  function renderEmployeeLeaves() {
+    const leaves = cache.companyLeaves || [];
+    const empLeaves = cache.employeeLeaves || [];
+    const todayDateStr = new Date().toISOString().slice(0, 10);
+    const monthPrefix = todayDateStr.slice(0, 7);
+    const monthEmpLeavesCount = empLeaves.filter((l) => String(l.date || "").startsWith(monthPrefix)).length;
+
+    const filteredEmpLeaves =
+      leaveEmployeeFilter === "All"
+        ? empLeaves
+        : empLeaves.filter((l) => String(l.employeeId) === String(leaveEmployeeFilter));
+
+    TKM.els.contentArea.innerHTML = `
+      <div class="kpi-grid">
+        <div class="kpi-card"><span>Total Employee Leaves</span><strong>${empLeaves.length}</strong></div>
+        <div class="kpi-card is-accent"><span>Leaves This Month</span><strong>${monthEmpLeavesCount}</strong></div>
+        <div class="kpi-card"><span>Company Holidays</span><strong>${leaves.length}</strong></div>
+      </div>
+
+      <div class="card">
+        <div class="card-header" style="flex-wrap:wrap;gap:0.75rem;">
+          <div>
+            <h3>Mark Employee Leave (${filteredEmpLeaves.length})</h3>
+            <small style="color:var(--color-text-muted);">Mark individual employee leave dates. Marked leave dates will not trigger late/salary deductions.</small>
+          </div>
+          <div style="display:flex;align-items:center;gap:0.5rem;">
+            <select id="leave-emp-filter" style="padding:0.45rem 0.7rem;border:1px solid var(--color-border-light);border-radius:var(--radius-sm);font-size:0.84rem;">
+              <option value="All" ${leaveEmployeeFilter === "All" ? "selected" : ""}>All Employees</option>
+              ${(cache.employees || []).map((e) => `<option value="${e.id}" ${String(leaveEmployeeFilter) === String(e.id) ? "selected" : ""}>${TKM.esc(e.full_name)} (${TKM.esc(e.emp_id)})</option>`).join("")}
+            </select>
+          </div>
+        </div>
+        <form id="employee-leave-form" class="form-grid" style="margin-bottom:1rem;">
+          <div class="form-group">
+            <label>Employee</label>
+            <select id="el-emp-id" required>
+              <option value="">Select Employee</option>
+              ${(cache.employees || []).map((e) => `<option value="${e.id}">${TKM.esc(e.full_name)} (${TKM.esc(e.emp_id)})</option>`).join("")}
+            </select>
+          </div>
+          <div class="form-group"><label>Leave Date</label><input type="date" id="el-leave-date" value="${TKM.esc(todayDateStr)}" required></div>
+          <div class="form-group">
+            <label>Leave Type</label>
+            <select id="el-leave-type" required>
+              <option value="Casual Leave">Casual Leave</option>
+              <option value="Sick Leave">Sick Leave</option>
+              <option value="Paid Leave">Paid Leave</option>
+              <option value="Unpaid Leave">Unpaid Leave</option>
+              <option value="Half Day Leave">Half Day Leave</option>
+            </select>
+          </div>
+          <div class="form-group"><label>Reason (Optional)</label><input type="text" id="el-leave-reason" placeholder="e.g. Personal, Medical, Family event"></div>
+          <div class="form-group full"><button type="submit" class="btn btn-dark btn-sm">+ Mark Employee Leave</button></div>
+        </form>
+        <div class="table-wrap task-table-scroll">
+          <table class="data-table task-table-single">
+            <thead><tr><th>Employee</th><th>Date</th><th>Leave Type</th><th>Reason</th><th>Marked By</th><th>Actions</th></tr></thead>
+            <tbody>
+              ${
+                filteredEmpLeaves.length === 0
+                  ? `<tr><td colspan="6">No employee leaves found.</td></tr>`
+                  : filteredEmpLeaves
+                      .map(
+                        (l) => `
+                  <tr>
+                    <td><strong>${TKM.esc(l.full_name)}</strong> <small style="color:var(--color-text-muted);">(${TKM.esc(l.emp_id)})</small></td>
+                    <td>${TKM.esc(l.date)}</td>
+                    <td><span class="badge badge-dark">${TKM.esc(l.leaveType || "Leave")}</span></td>
+                    <td>${TKM.esc(l.reason || "—")}</td>
+                    <td>${TKM.esc(l.markedBy || "Admin")}</td>
+                    <td>
+                      <div class="table-actions-inline">
+                        <button type="button" class="table-icon-btn is-danger" data-del-emp-leave="${l.id}" data-tooltip="Remove Leave" title="Remove Leave" aria-label="Remove Leave">${TKM.icons.trash}</button>
+                      </div>
+                    </td>
+                  </tr>`
+                      )
+                      .join("")
+              }
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3>Company Leaves &amp; Holidays (${leaves.length})</h3>
+            <small style="color:var(--color-text-muted);">Every Sunday is automatically a weekly holiday. No salary deduction on Sundays or Company Leaves.</small>
+          </div>
+        </div>
+        <form id="company-leave-form" class="form-grid" style="margin-bottom:1rem;">
+          <div class="form-group"><label>Leave Date</label><input type="date" id="cl-leave-date" required></div>
+          <div class="form-group"><label>Holiday / Leave Reason</label><input type="text" id="cl-leave-reason" placeholder="e.g. Pongal, Republic Day, Company Off" required></div>
+          <div class="form-group full"><button type="submit" class="btn btn-dark btn-sm">+ Add Company Leave</button></div>
+        </form>
+        <div class="table-wrap task-table-scroll">
+          <table class="data-table task-table-single">
+            <thead><tr><th>Date</th><th>Reason</th><th>Actions</th></tr></thead>
+            <tbody>
+              ${
+                leaves.length === 0
+                  ? `<tr><td colspan="3">No company leaves added yet. Sundays are always holidays.</td></tr>`
+                  : leaves
+                      .map(
+                        (l) => `
+                  <tr>
+                    <td><strong>${TKM.esc(l.date)}</strong></td>
+                    <td>${TKM.esc(l.reason)}</td>
+                    <td>
+                      <div class="table-actions-inline">
+                        <button type="button" class="table-icon-btn is-danger" data-del-leave="${TKM.esc(l.date)}" data-tooltip="Delete" title="Delete" aria-label="Delete">${TKM.icons.trash}</button>
+                      </div>
+                    </td>
+                  </tr>`
+                      )
+                      .join("")
+              }
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+
+    document.getElementById("leave-emp-filter").addEventListener("change", (e) => {
+      leaveEmployeeFilter = e.target.value || "All";
+      renderEmployeeLeaves();
     });
 
     document.getElementById("company-leave-form").addEventListener("submit", (e) => {
@@ -2583,8 +2623,11 @@
           <div class="form-group full" style="border-top:1px solid var(--color-border);padding-top:0.6rem;margin-top:0.2rem;">
             <strong style="font-size:0.85rem;">BILL TO (Optional)</strong>
           </div>
-          <div class="form-group" id="qf-client-wrap"><label>Select Client (Optional) <small style="font-weight:400;color:var(--color-text-muted);">(Double-tap to type)</small></label>
-            <select id="qf-client"><option value="">No Client / Custom Bill To</option>${cache.clients.map((c) => `<option value="${c.id}" ${isEdit && c.id === q.client_id ? "selected" : ""}>${TKM.esc(c.company_name)} (${TKM.esc(c.client_name)})</option>`).join("")}</select>
+          <div class="form-group" id="qf-client-wrap"><label id="qf-client-label">Select Client (Optional) <small style="font-weight:400;color:var(--color-text-muted);">(Double-tap to type)</small></label>
+            <div id="qf-client-select-box" style="display:flex;gap:0.35rem;align-items:center;">
+              <select id="qf-client" style="flex:1;"><option value="">No Client / Custom Bill To</option>${cache.clients.map((c) => `<option value="${c.id}" ${isEdit && c.id === q.client_id ? "selected" : ""}>${TKM.esc(c.company_name)} (${TKM.esc(c.client_name)})</option>`).join("")}</select>
+              <button type="button" class="btn btn-sm" id="qf-client-type-btn" title="Switch to typing client name">Type</button>
+            </div>
             <div id="qf-client-type-box" style="display:none;gap:0.35rem;align-items:center;">
               <input type="text" id="qf-client-search" list="qf-client-datalist" placeholder="Type client or company name..." style="flex:1;">
               <button type="button" class="btn btn-sm" id="qf-client-back-btn" title="Switch back to dropdown">List</button>
@@ -2765,7 +2808,11 @@
         }
       });
 
+      const qfClientWrap = document.getElementById("qf-client-wrap");
+      const qfClientLabel = document.getElementById("qf-client-label");
+      const qfClientSelectBox = document.getElementById("qf-client-select-box");
       const qfClientSelect = document.getElementById("qf-client");
+      const qfClientTypeBtn = document.getElementById("qf-client-type-btn");
       const qfClientTypeBox = document.getElementById("qf-client-type-box");
       const qfClientSearch = document.getElementById("qf-client-search");
       const qfClientBackBtn = document.getElementById("qf-client-back-btn");
@@ -2779,7 +2826,7 @@
       };
 
       const switchToTypeClient = () => {
-        qfClientSelect.hidden = true;
+        qfClientSelectBox.style.display = "none";
         qfClientTypeBox.style.display = "flex";
         const selectedOpt = qfClientSelect.selectedOptions[0];
         if (qfClientSelect.value && selectedOpt) {
@@ -2789,18 +2836,27 @@
       };
 
       let lastClientTap = 0;
-      qfClientSelect.addEventListener("dblclick", switchToTypeClient);
-      qfClientSelect.addEventListener("touchend", () => {
+      const handleClientDoubleTap = (e) => {
+        if (qfClientTypeBox.style.display !== "none") return;
+        if (e.target && e.target.closest("button")) return;
         const now = Date.now();
-        if (now - lastClientTap < 350) {
+        if (now - lastClientTap < 400) {
+          if (e.cancelable) e.preventDefault();
+          lastClientTap = 0;
           switchToTypeClient();
+          return;
         }
         lastClientTap = now;
-      });
+      };
+
+      qfClientSelect.addEventListener("dblclick", switchToTypeClient);
+      qfClientLabel.addEventListener("dblclick", switchToTypeClient);
+      qfClientWrap.addEventListener("touchend", handleClientDoubleTap, { passive: false });
+      qfClientTypeBtn.addEventListener("click", switchToTypeClient);
 
       qfClientBackBtn.addEventListener("click", () => {
         qfClientTypeBox.style.display = "none";
-        qfClientSelect.hidden = false;
+        qfClientSelectBox.style.display = "flex";
       });
 
       qfClientSearch.addEventListener("input", () => {
@@ -3097,6 +3153,511 @@
         });
       })
     );
+  }
+
+  function renderPerfAvatar(name, photoUrl, small = false) {
+    const cls = small ? "perf-avatar perf-avatar-sm" : "perf-avatar";
+    if (photoUrl) {
+      return `<div class="${cls}"><img src="${TKM.esc(photoUrl)}" alt="${TKM.esc(name)}"></div>`;
+    }
+    const initials = String(name || "EM")
+      .split(/\s+/)
+      .map((w) => w[0])
+      .filter(Boolean)
+      .slice(0, 2)
+      .join("")
+      .toUpperCase();
+    return `<div class="${cls}">${TKM.esc(initials || "EM")}</div>`;
+  }
+
+  function renderPerfBarChart(title, series) {
+    const maxPts = Math.max(1, ...(series || []).map((s) => Number(s.points || 0)));
+    return `
+      <div class="perf-chart-card">
+        <strong style="font-size:0.85rem;">${TKM.esc(title)}</strong>
+        ${
+          !series || series.length === 0
+            ? `<p style="color:var(--color-text-muted);font-size:0.82rem;margin-top:0.5rem;">No completed performance data in this period.</p>`
+            : `<div class="perf-bar-chart">
+                ${series
+                  .map((s) => {
+                    const pct = Math.max(6, Math.round((Number(s.points || 0) / maxPts) * 100));
+                    return `
+                      <div class="perf-bar-col" title="${TKM.esc(s.label)}: ${s.points} pts">
+                        <span class="perf-bar-val">${s.points}</span>
+                        <div class="perf-bar" style="height:${pct}%;"></div>
+                        <span class="perf-bar-lbl">${TKM.esc(s.label)}</span>
+                      </div>`;
+                  })
+                  .join("")}
+              </div>`
+        }
+      </div>
+    `;
+  }
+
+  async function loadPerformanceData() {
+    const qs = new URLSearchParams({
+      period: perfPeriod,
+      department: perfDepartment,
+      startDate: perfCustomStart,
+      endDate: perfCustomEnd
+    });
+    perfCache = await TKM.request(`/api/admin/performance?${qs.toString()}`);
+    return perfCache;
+  }
+
+  async function openEmployeePerformanceModal(employeeId) {
+    const qs = new URLSearchParams({
+      period: perfPeriod,
+      startDate: perfCustomStart,
+      endDate: perfCustomEnd
+    });
+    const detail = await TKM.request(`/api/admin/performance/employee/${employeeId}?${qs.toString()}`);
+    TKM.openModal(
+      `Performance Report — ${detail.fullName}`,
+      `
+        <div style="display:flex;flex-direction:column;gap:1rem;">
+          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:0.75rem;">
+            <div class="perf-emp-head">
+              ${renderPerfAvatar(detail.fullName, detail.photoUrl)}
+              <div>
+                <strong style="font-size:1rem;">${TKM.esc(detail.fullName)}</strong>
+                <div style="font-size:0.8rem;color:var(--color-text-muted);">${TKM.esc(detail.empId)} · ${TKM.esc(detail.department)} · ${TKM.esc(detail.designation)}</div>
+              </div>
+            </div>
+            <span class="perf-rank-pill ${detail.rank === 1 ? "gold" : detail.rank === 2 ? "silver" : detail.rank === 3 ? "bronze" : ""}">
+              Rank #${detail.rank} of ${detail.totalEmployeesRanked}
+            </span>
+          </div>
+
+          ${
+            detail.badges && detail.badges.length > 0
+              ? `<div class="perf-badges-wrap">${detail.badges.map((b) => `<span class="perf-badge-chip">${TKM.esc(b)}</span>`).join("")}</div>`
+              : ""
+          }
+
+          <div class="kpi-grid" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:0.65rem;">
+            <div class="kpi-card is-accent"><span>Total Points</span><strong>${detail.totalPoints}</strong></div>
+            <div class="kpi-card"><span>Assigned Tasks</span><strong>${detail.totalAssignedTasks}</strong></div>
+            <div class="kpi-card"><span>Completed Tasks</span><strong>${detail.totalCompletedTasks}</strong></div>
+            <div class="kpi-card"><span>Pending Tasks</span><strong>${detail.pendingTasks}</strong></div>
+            <div class="kpi-card"><span>Overdue Tasks</span><strong>${detail.overdueTasks}</strong></div>
+            <div class="kpi-card"><span>Completed Projects</span><strong>${detail.totalCompletedProjects}</strong></div>
+            <div class="kpi-card"><span>Avg Time Saved</span><strong>${detail.avgTimeSavedDays}d</strong></div>
+            <div class="kpi-card"><span>Deadline Adherence</span><strong>${detail.deadlineAdherencePercent}%</strong></div>
+          </div>
+
+          <div>
+            <div style="display:flex;justify-content:space-between;font-size:0.8rem;margin-bottom:0.3rem;">
+              <span>Deadline Adherence</span>
+              <strong>${detail.deadlineAdherencePercent}% (${detail.earlyCompletions} Early · ${detail.onTimeCompletions} On-Time · ${detail.lateCompletions} Late)</strong>
+            </div>
+            <div class="perf-progress-track">
+              <div class="perf-progress-fill" style="width:${detail.deadlineAdherencePercent}%;"></div>
+            </div>
+          </div>
+
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:0.75rem;">
+            ${renderPerfBarChart("Daily Performance", detail.dailyPerformance)}
+            ${renderPerfBarChart("Weekly Performance", detail.weeklyPerformance)}
+            ${renderPerfBarChart("Monthly Performance", detail.monthlyPerformance)}
+          </div>
+
+          <div>
+            <strong style="font-size:0.88rem;display:block;margin-bottom:0.5rem;">Task &amp; Project Completion History (${detail.transactions.length})</strong>
+            <div class="table-wrap task-table-scroll" style="max-height:240px;">
+              <table class="data-table task-table-single">
+                <thead><tr><th>Type</th><th>Title</th><th>Assigned</th><th>Due</th><th>Completed</th><th>Time Saved</th><th>Status</th><th>Points</th></tr></thead>
+                <tbody>
+                  ${
+                    detail.transactions.length === 0
+                      ? `<tr><td colspan="8">No approved performance transactions in this period.</td></tr>`
+                      : detail.transactions
+                          .map(
+                            (tx) => `
+                      <tr>
+                        <td><span class="badge ${tx.type === "PROJECT" ? "badge-dark" : ""}">${TKM.esc(tx.type)}</span></td>
+                        <td><strong>${TKM.esc(tx.title)}</strong></td>
+                        <td>${TKM.esc(tx.assignedDate)}</td>
+                        <td>${TKM.esc(tx.dueDate)}</td>
+                        <td>${TKM.esc(tx.completedDate)}</td>
+                        <td>${tx.timeSavedDays >= 0 ? `+${tx.timeSavedDays}d` : `${tx.timeSavedDays}d`}</td>
+                        <td><small>${TKM.esc(tx.tierLabel)}</small></td>
+                        <td><strong>+${tx.points}</strong></td>
+                      </tr>`
+                          )
+                          .join("")
+                  }
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      `
+    );
+  }
+
+  function openPerformanceConfigModal(cfg) {
+    const t = cfg.taskScoring;
+    const p = cfg.projectScoring;
+    TKM.openModal(
+      "Configure Performance Scoring",
+      `
+        <form id="perf-config-form" class="form-grid">
+          <div class="form-group full"><strong style="font-size:0.85rem;">Task Completion Points</strong></div>
+          <div class="form-group"><label>4+ days early</label><input type="number" min="0" id="pc-t-e4" value="${t.early4Plus}" required></div>
+          <div class="form-group"><label>3 days early</label><input type="number" min="0" id="pc-t-e3" value="${t.early3}" required></div>
+          <div class="form-group"><label>2 days early</label><input type="number" min="0" id="pc-t-e2" value="${t.early2}" required></div>
+          <div class="form-group"><label>1 day early</label><input type="number" min="0" id="pc-t-e1" value="${t.early1}" required></div>
+          <div class="form-group"><label>On deadline</label><input type="number" min="0" id="pc-t-on" value="${t.onTime}" required></div>
+          <div class="form-group"><label>1 day late</label><input type="number" min="0" id="pc-t-l1" value="${t.late1}" required></div>
+          <div class="form-group"><label>2 days late</label><input type="number" min="0" id="pc-t-l2" value="${t.late2}" required></div>
+          <div class="form-group"><label>3 days late</label><input type="number" min="0" id="pc-t-l3" value="${t.late3}" required></div>
+          <div class="form-group"><label>4+ days late</label><input type="number" min="0" id="pc-t-l4" value="${t.late4Plus}" required></div>
+
+          <div class="form-group full" style="border-top:1px solid var(--color-border-light);padding-top:0.6rem;"><strong style="font-size:0.85rem;">Project Completion Points</strong></div>
+          <div class="form-group"><label>5+ days early</label><input type="number" min="0" id="pc-p-e5" value="${p.early5Plus}" required></div>
+          <div class="form-group"><label>3–4 days early</label><input type="number" min="0" id="pc-p-e34" value="${p.early3to4}" required></div>
+          <div class="form-group"><label>1–2 days early</label><input type="number" min="0" id="pc-p-e12" value="${p.early1to2}" required></div>
+          <div class="form-group"><label>On deadline</label><input type="number" min="0" id="pc-p-on" value="${p.onTime}" required></div>
+          <div class="form-group"><label>1–2 days late</label><input type="number" min="0" id="pc-p-l12" value="${p.late1to2}" required></div>
+          <div class="form-group"><label>3–5 days late</label><input type="number" min="0" id="pc-p-l35" value="${p.late3to5}" required></div>
+          <div class="form-group"><label>More than 5 days late</label><input type="number" min="0" id="pc-p-l6" value="${p.late6Plus}" required></div>
+
+          <div class="form-group full" style="border-top:1px solid var(--color-border-light);padding-top:0.6rem;">
+            <label style="display:flex;align-items:center;gap:0.5rem;cursor:pointer;">
+              <input type="checkbox" id="pc-show-lb" ${cfg.showLeaderboardToEmployees ? "checked" : ""} style="width:auto;">
+              <span>Allow employees to view Company Leaderboard</span>
+            </label>
+          </div>
+          <div class="form-group full"><button type="submit" class="btn btn-dark">Save Scoring Rules</button></div>
+        </form>
+      `
+    );
+
+    document.getElementById("perf-config-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      TKM.safeRun(async () => {
+        await TKM.request("/api/admin/performance/config", {
+          method: "PUT",
+          body: JSON.stringify({
+            taskScoring: {
+              early4Plus: Number(document.getElementById("pc-t-e4").value),
+              early3: Number(document.getElementById("pc-t-e3").value),
+              early2: Number(document.getElementById("pc-t-e2").value),
+              early1: Number(document.getElementById("pc-t-e1").value),
+              onTime: Number(document.getElementById("pc-t-on").value),
+              late1: Number(document.getElementById("pc-t-l1").value),
+              late2: Number(document.getElementById("pc-t-l2").value),
+              late3: Number(document.getElementById("pc-t-l3").value),
+              late4Plus: Number(document.getElementById("pc-t-l4").value)
+            },
+            projectScoring: {
+              early5Plus: Number(document.getElementById("pc-p-e5").value),
+              early3to4: Number(document.getElementById("pc-p-e34").value),
+              early1to2: Number(document.getElementById("pc-p-e12").value),
+              onTime: Number(document.getElementById("pc-p-on").value),
+              late1to2: Number(document.getElementById("pc-p-l12").value),
+              late3to5: Number(document.getElementById("pc-p-l35").value),
+              late6Plus: Number(document.getElementById("pc-p-l6").value)
+            },
+            showLeaderboardToEmployees: document.getElementById("pc-show-lb").checked
+          })
+        });
+        TKM.closeModal();
+        TKM.toast("Performance scoring rules updated.");
+        renderPerformanceRanking();
+      });
+    });
+  }
+
+  async function renderPerformanceRanking() {
+    TKM.els.contentArea.innerHTML = `<div class="card"><p style="color:var(--color-text-muted);">Loading performance rankings...</p></div>`;
+    let data;
+    try {
+      data = await loadPerformanceData();
+    } catch (err) {
+      TKM.els.contentArea.innerHTML = `<div class="card"><p class="form-error">${TKM.esc(err.message)}</p></div>`;
+      return;
+    }
+
+    const lb = data.leaderboard || [];
+    const top3 = lb.slice(0, 3);
+    const pending = data.pendingApprovals || [];
+    const txs = data.transactions || [];
+    const medalInfo = [
+      { cls: "gold", label: "🥇 #1 Gold" },
+      { cls: "silver", label: "🥈 #2 Silver" },
+      { cls: "bronze", label: "🥉 #3 Bronze" }
+    ];
+
+    const exportQs = new URLSearchParams({
+      period: perfPeriod,
+      department: perfDepartment,
+      startDate: perfCustomStart,
+      endDate: perfCustomEnd
+    }).toString();
+
+    TKM.els.contentArea.innerHTML = `
+      <div class="card">
+        <div class="card-header" style="flex-wrap:wrap;gap:0.75rem;">
+          <div>
+            <h3>🏆 Employee Performance Ranking</h3>
+            <small style="color:var(--color-text-muted);">Server-calculated rankings based on approved task &amp; project completion timelines.</small>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:0.5rem;align-items:center;">
+            <select id="perf-period-filter" style="padding:0.45rem 0.7rem;border:1px solid var(--color-border-light);border-radius:var(--radius-sm);font-size:0.84rem;">
+              <option value="all" ${perfPeriod === "all" ? "selected" : ""}>All Time</option>
+              <option value="today" ${perfPeriod === "today" ? "selected" : ""}>Today</option>
+              <option value="week" ${perfPeriod === "week" ? "selected" : ""}>This Week</option>
+              <option value="month" ${perfPeriod === "month" ? "selected" : ""}>This Month</option>
+              <option value="year" ${perfPeriod === "year" ? "selected" : ""}>This Year</option>
+              <option value="custom" ${perfPeriod === "custom" ? "selected" : ""}>Custom Date Range</option>
+            </select>
+            <select id="perf-dept-filter" style="padding:0.45rem 0.7rem;border:1px solid var(--color-border-light);border-radius:var(--radius-sm);font-size:0.84rem;">
+              <option value="All" ${perfDepartment === "All" ? "selected" : ""}>All Departments</option>
+              ${(data.departments || []).map((d) => `<option value="${TKM.esc(d)}" ${perfDepartment === d ? "selected" : ""}>${TKM.esc(d)}</option>`).join("")}
+            </select>
+            <button type="button" class="btn btn-outline btn-sm" id="perf-config-btn">Configure Scoring</button>
+            <a href="/api/admin/performance/export?${exportQs}" class="btn btn-dark btn-sm" download>Export CSV</a>
+          </div>
+        </div>
+        ${
+          perfPeriod === "custom"
+            ? `<div style="display:flex;flex-wrap:wrap;gap:0.6rem;align-items:flex-end;margin-top:0.5rem;">
+                <div class="form-group" style="min-width:150px;"><label>From</label><input type="date" id="perf-custom-start" value="${TKM.esc(perfCustomStart)}"></div>
+                <div class="form-group" style="min-width:150px;"><label>To</label><input type="date" id="perf-custom-end" value="${TKM.esc(perfCustomEnd)}"></div>
+                <button type="button" class="btn btn-dark btn-sm" id="perf-apply-custom-btn">Apply Range</button>
+              </div>`
+            : ""
+        }
+      </div>
+
+      ${
+        top3.length > 0
+          ? `<div class="perf-podium-grid">
+              ${top3
+                .map(
+                  (emp, idx) => `
+                <div class="perf-podium-card rank-${idx + 1}" data-perf-emp="${emp.employeeId}">
+                  <span class="perf-rank-pill ${medalInfo[idx].cls}">${medalInfo[idx].label}</span>
+                  <div class="perf-emp-head">
+                    ${renderPerfAvatar(emp.fullName, emp.photoUrl)}
+                    <div>
+                      <strong>${TKM.esc(emp.fullName)}</strong>
+                      <div style="font-size:0.78rem;color:var(--color-text-muted);">${TKM.esc(emp.department)} · ${TKM.esc(emp.designation)}</div>
+                    </div>
+                  </div>
+                  <div style="display:flex;justify-content:space-between;align-items:baseline;">
+                    <strong style="font-size:1.35rem;">${emp.totalPoints} pts</strong>
+                    <small style="color:var(--color-text-muted);">${emp.totalCompletedTasks} Tasks · ${emp.totalCompletedProjects} Projects</small>
+                  </div>
+                  <div class="perf-progress-track"><div class="perf-progress-fill" style="width:${emp.deadlineAdherencePercent}%;"></div></div>
+                  <div class="perf-badges-wrap">
+                    ${(emp.badges || []).slice(0, 3).map((b) => `<span class="perf-badge-chip">${TKM.esc(b)}</span>`).join("")}
+                  </div>
+                </div>`
+                )
+                .join("")}
+            </div>`
+          : ""
+      }
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3>Pending Task Completion Approvals (${pending.length})</h3>
+            <small style="color:var(--color-text-muted);">Points are awarded automatically only after manager approval of completed tasks.</small>
+          </div>
+        </div>
+        <div class="table-wrap task-table-scroll">
+          <table class="data-table task-table-single">
+            <thead><tr><th>Task</th><th>Employee</th><th>Assigned</th><th>Due</th><th>Completed</th><th>Time Saved</th><th>Preview Pts</th><th>Actions</th></tr></thead>
+            <tbody>
+              ${
+                pending.length === 0
+                  ? `<tr><td colspan="8">No completed tasks awaiting approval.</td></tr>`
+                  : pending
+                      .map(
+                        (p) => `
+                  <tr>
+                    <td><strong>${TKM.esc(p.title)}</strong><br><small style="color:var(--color-text-muted);">${TKM.esc(p.priority)}</small></td>
+                    <td><strong>${TKM.esc(p.employeeName)}</strong> <small>(${TKM.esc(p.empId)})</small></td>
+                    <td>${TKM.esc(p.assignedDate)}</td>
+                    <td>${TKM.esc(p.dueDate)}</td>
+                    <td>${TKM.esc(p.completedDate)}</td>
+                    <td>${p.timeSavedDays >= 0 ? `+${p.timeSavedDays}d` : `${p.timeSavedDays}d`}</td>
+                    <td><strong>+${p.previewPoints}</strong> <small>(${TKM.esc(p.previewTier)})</small></td>
+                    <td>
+                      <div class="table-actions-inline">
+                        <button type="button" class="btn btn-dark btn-sm" data-approve-task="${p.taskId}">Approve</button>
+                        <button type="button" class="btn btn-outline btn-sm" data-reject-task="${p.taskId}">Reject</button>
+                      </div>
+                    </td>
+                  </tr>`
+                      )
+                      .join("")
+              }
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3>Employee Leaderboard (${lb.length})</h3>
+            <small style="color:var(--color-text-muted);">Click any employee row to view their detailed performance report, charts, and history.</small>
+          </div>
+        </div>
+        <div class="table-wrap task-table-scroll">
+          <table class="data-table task-table-single">
+            <thead>
+              <tr>
+                <th>Rank</th>
+                <th>Employee</th>
+                <th>Department</th>
+                <th>Designation</th>
+                <th>Assigned</th>
+                <th>Completed</th>
+                <th>Projects</th>
+                <th>Early / On-Time / Late</th>
+                <th>Avg Duration</th>
+                <th>Points</th>
+                <th>Badges</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${
+                lb.length === 0
+                  ? `<tr><td colspan="11">No employees found for the selected filter.</td></tr>`
+                  : lb
+                      .map(
+                        (r) => `
+                  <tr data-perf-emp="${r.employeeId}" style="cursor:pointer;">
+                    <td>
+                      ${
+                        r.rank <= 3
+                          ? `<span class="perf-rank-pill ${medalInfo[r.rank - 1].cls}">#${r.rank}</span>`
+                          : `<strong>#${r.rank}</strong>`
+                      }
+                    </td>
+                    <td>
+                      <div class="perf-emp-head">
+                        ${renderPerfAvatar(r.fullName, r.photoUrl, true)}
+                        <div><strong>${TKM.esc(r.fullName)}</strong><br><small style="color:var(--color-text-muted);">${TKM.esc(r.empId)}</small></div>
+                      </div>
+                    </td>
+                    <td>${TKM.esc(r.department)}</td>
+                    <td>${TKM.esc(r.designation)}</td>
+                    <td>${r.totalAssignedTasks}</td>
+                    <td>${r.totalCompletedTasks}</td>
+                    <td>${r.totalCompletedProjects}</td>
+                    <td><span style="color:#16a34a;font-weight:600;">${r.earlyCompletions}</span> / <span>${r.onTimeCompletions}</span> / <span style="color:#dc2626;font-weight:600;">${r.lateCompletions}</span></td>
+                    <td>${r.avgCompletionDurationDays}d</td>
+                    <td><strong>${r.totalPoints}</strong></td>
+                    <td><div class="perf-badges-wrap">${(r.badges || []).slice(0, 2).map((b) => `<span class="perf-badge-chip">${TKM.esc(b)}</span>`).join("") || "—"}</div></td>
+                  </tr>`
+                      )
+                      .join("")
+              }
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3>Performance Transaction History (${txs.length})</h3>
+            <small style="color:var(--color-text-muted);">Permanent server-verified ledger of all approved task &amp; project points.</small>
+          </div>
+        </div>
+        <div class="table-wrap task-table-scroll">
+          <table class="data-table task-table-single">
+            <thead><tr><th>Type</th><th>Title</th><th>Employee</th><th>Assigned</th><th>Due</th><th>Completed</th><th>Allotted / Actual</th><th>Time Saved</th><th>Tier</th><th>Points</th></tr></thead>
+            <tbody>
+              ${
+                txs.length === 0
+                  ? `<tr><td colspan="10">No approved performance transactions in this period.</td></tr>`
+                  : txs
+                      .slice(0, 50)
+                      .map(
+                        (tx) => `
+                  <tr>
+                    <td><span class="badge ${tx.type === "PROJECT" ? "badge-dark" : ""}">${TKM.esc(tx.type)}</span></td>
+                    <td><strong>${TKM.esc(tx.title)}</strong></td>
+                    <td>${TKM.esc(tx.employeeName)} <small>(${TKM.esc(tx.empId)})</small></td>
+                    <td>${TKM.esc(tx.assignedDate)}</td>
+                    <td>${TKM.esc(tx.dueDate)}</td>
+                    <td>${TKM.esc(tx.completedDate)}</td>
+                    <td>${tx.allottedDays}d / ${tx.actualDays}d</td>
+                    <td>${tx.timeSavedDays >= 0 ? `+${tx.timeSavedDays}d` : `${tx.timeSavedDays}d`}</td>
+                    <td><small>${TKM.esc(tx.tierLabel)}</small></td>
+                    <td><strong>+${tx.points}</strong></td>
+                  </tr>`
+                      )
+                      .join("")
+              }
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+
+    document.getElementById("perf-period-filter").addEventListener("change", (e) => {
+      perfPeriod = e.target.value;
+      renderPerformanceRanking();
+    });
+    document.getElementById("perf-dept-filter").addEventListener("change", (e) => {
+      perfDepartment = e.target.value;
+      renderPerformanceRanking();
+    });
+    const applyCustomBtn = document.getElementById("perf-apply-custom-btn");
+    if (applyCustomBtn) {
+      applyCustomBtn.addEventListener("click", () => {
+        perfCustomStart = document.getElementById("perf-custom-start").value;
+        perfCustomEnd = document.getElementById("perf-custom-end").value;
+        renderPerformanceRanking();
+      });
+    }
+    document.getElementById("perf-config-btn").addEventListener("click", () => {
+      openPerformanceConfigModal(data.config);
+    });
+
+    TKM.els.contentArea.querySelectorAll("[data-perf-emp]").forEach((el) => {
+      el.addEventListener("click", () => {
+        TKM.safeRun(() => openEmployeePerformanceModal(Number(el.dataset.perfEmp)));
+      });
+    });
+
+    TKM.els.contentArea.querySelectorAll("[data-approve-task]").forEach((btn) => {
+      btn.addEventListener("click", () =>
+        TKM.safeRun(async () => {
+          const res = await TKM.request(`/api/admin/performance/tasks/${btn.dataset.approveTask}/approve`, {
+            method: "POST"
+          });
+          TKM.toast(`Approved! Awarded +${res.transaction.points} pts.`);
+          await loadAll();
+        })
+      );
+    });
+
+    TKM.els.contentArea.querySelectorAll("[data-reject-task]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const reason = window.prompt("Reason for rejecting this task submission:", "Needs revision before approval");
+        if (reason === null) return;
+        TKM.safeRun(async () => {
+          await TKM.request(`/api/admin/performance/tasks/${btn.dataset.rejectTask}/reject`, {
+            method: "POST",
+            body: JSON.stringify({ reason })
+          });
+          TKM.toast("Task submission rejected (0 points awarded).");
+          await loadAll();
+        });
+      });
+    });
   }
 
   window.TKM_ADMIN = {
