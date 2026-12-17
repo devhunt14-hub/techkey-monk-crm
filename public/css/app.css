@@ -1036,6 +1036,42 @@ button {
   padding: 0.55rem 0.7rem;
 }
 
+/* Remove left-right scroll in Employee portal */
+body.employee-portal,
+body.employee-portal .app-shell,
+body.employee-portal .main-wrap,
+body.employee-portal .content-area {
+  overflow-x: hidden;
+  max-width: 100%;
+}
+
+body.employee-portal .table-wrap,
+body.employee-portal .task-table-scroll {
+  overflow-x: hidden;
+}
+
+body.employee-portal .data-table {
+  width: 100%;
+  table-layout: auto;
+}
+
+body.employee-portal .task-table-single th,
+body.employee-portal .task-table-single td {
+  white-space: normal;
+  word-break: break-word;
+}
+
+body.employee-portal .task-cell-ellipsis {
+  max-width: none;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+}
+
+body.employee-portal .table-actions-inline {
+  flex-wrap: wrap;
+}
+
 .task-cell-ellipsis {
   max-width: 220px;
   overflow: hidden;
