@@ -2592,11 +2592,11 @@
         termsList = String(q.terms).split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
       }
 
-      const cgstDefault = isEdit ? Number(q.cgst_rate || 0) : 0;
-      const sgstDefault = isEdit ? Number(q.sgst_rate || 0) : 0;
+      const cgstDefault = isEdit ? Number(q.cgst_rate || 0) : 9;
+      const sgstDefault = isEdit ? Number(q.sgst_rate || 0) : 9;
       const gstDefault = isEdit
-        ? Number(q.gst_rate !== undefined ? q.gst_rate : (q.cgst_rate || q.sgst_rate ? 0 : q.tax_rate || 0))
-        : 8;
+        ? Number((Number(q.cgst_rate || 0) + Number(q.sgst_rate || 0) + Number(q.gst_rate || 0)) || q.tax_rate || 0)
+        : 18;
 
       TKM.openModal(
         isEdit ? `Edit Quotation — ${q.quotation_number}` : "Create Quotation",
@@ -2659,7 +2659,7 @@
 
           <div class="form-group"><label>CGST (%)</label><input type="number" step="0.01" min="0" id="qf-cgst" value="${cgstDefault}"></div>
           <div class="form-group"><label>SGST (%)</label><input type="number" step="0.01" min="0" id="qf-sgst" value="${sgstDefault}"></div>
-          <div class="form-group"><label>GST (%)</label><input type="number" step="0.01" min="0" id="qf-gst" value="${gstDefault}"></div>
+          <div class="form-group"><label>Total GST (%)</label><input type="number" step="0.01" min="0" id="qf-gst" value="${gstDefault}"></div>
           <div class="form-group"><label>Discount (INR)</label><input type="number" step="0.01" min="0" id="qf-disc" value="${isEdit ? Number(q.discount || 0) : 0}"></div>
 
           <div class="form-group full" id="qf-totals-preview" style="background:var(--color-bg-subtle, #f6f8fa);padding:0.75rem 1rem;border-radius:8px;border:1px solid var(--color-border);font-size:0.9rem;"></div>
@@ -2695,19 +2695,19 @@
         }, 0);
         const cgstRate = Number(document.getElementById("qf-cgst").value || 0);
         const sgstRate = Number(document.getElementById("qf-sgst").value || 0);
-        const gstRate = Number(document.getElementById("qf-gst").value || 0);
+        const gstRate = +(cgstRate + sgstRate).toFixed(2);
         const disc = Number(document.getElementById("qf-disc").value || 0);
 
         const cgstAmt = +(subtotal * (cgstRate / 100)).toFixed(2);
         const sgstAmt = +(subtotal * (sgstRate / 100)).toFixed(2);
-        const gstAmt = +(subtotal * (gstRate / 100)).toFixed(2);
-        const total = Math.max(0, +(subtotal + cgstAmt + sgstAmt + gstAmt - disc).toFixed(2));
+        const totalTaxAmt = +(cgstAmt + sgstAmt).toFixed(2);
+        const total = Math.max(0, +(subtotal + totalTaxAmt - disc).toFixed(2));
 
         totalsPreview.innerHTML = `
           <div style="display:flex;justify-content:space-between;"><span>Subtotal</span><strong>${TKM.formatINR(subtotal)}</strong></div>
           <div style="display:flex;justify-content:space-between;"><span>CGST (${cgstRate}%)</span><span>${TKM.formatINR(cgstAmt)}</span></div>
           <div style="display:flex;justify-content:space-between;"><span>SGST (${sgstRate}%)</span><span>${TKM.formatINR(sgstAmt)}</span></div>
-          <div style="display:flex;justify-content:space-between;"><span>GST (${gstRate}%)</span><span>${TKM.formatINR(gstAmt)}</span></div>
+          <div style="display:flex;justify-content:space-between;"><span>Total GST (${gstRate}%)</span><span>${TKM.formatINR(totalTaxAmt)}</span></div>
           <div style="display:flex;justify-content:space-between;"><span>Discount</span><span>- ${TKM.formatINR(disc)}</span></div>
           <div style="display:flex;justify-content:space-between;margin-top:0.35rem;padding-top:0.35rem;border-top:1px solid var(--color-border);font-size:1rem;"><strong>Total Price</strong><strong>${TKM.formatINR(total)}</strong></div>
         `;
@@ -2796,9 +2796,24 @@
         if (inputs.length > 0) inputs[inputs.length - 1].focus();
       });
 
-      ["qf-cgst", "qf-sgst", "qf-gst", "qf-disc"].forEach((id) => {
-        document.getElementById(id).addEventListener("input", updateTotalsPreview);
+      const cgstInput = document.getElementById("qf-cgst");
+      const sgstInput = document.getElementById("qf-sgst");
+      const gstInput = document.getElementById("qf-gst");
+      const syncFromSplitGst = () => {
+        const sum = +(Number(cgstInput.value || 0) + Number(sgstInput.value || 0)).toFixed(2);
+        gstInput.value = sum;
+        updateTotalsPreview();
+      };
+      cgstInput.addEventListener("input", syncFromSplitGst);
+      sgstInput.addEventListener("input", syncFromSplitGst);
+      gstInput.addEventListener("input", () => {
+        const totalGst = Math.max(0, Number(gstInput.value || 0));
+        const half = +(totalGst / 2).toFixed(2);
+        cgstInput.value = half;
+        sgstInput.value = +(totalGst - half).toFixed(2);
+        updateTotalsPreview();
       });
+      document.getElementById("qf-disc").addEventListener("input", updateTotalsPreview);
 
       const issuedDateEl = document.getElementById("qf-issued-date");
       const validDateEl = document.getElementById("qf-valid-date");
@@ -2916,7 +2931,7 @@
             })(),
             cgstRate: Number(document.getElementById("qf-cgst").value || 0),
             sgstRate: Number(document.getElementById("qf-sgst").value || 0),
-            gstRate: Number(document.getElementById("qf-gst").value || 0),
+            gstRate: 0,
             discount: Number(document.getElementById("qf-disc").value || 0),
             termsList: termsList.map((t) => String(t || "").trim()).filter(Boolean),
             bankDetails: {
