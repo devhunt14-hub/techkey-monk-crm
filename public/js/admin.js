@@ -3825,6 +3825,7 @@
             return;
           }
           await subscribeAndSync();
+          await TKM.request("/api/admin/push/test", { method: "POST" }).catch(() => {});
           TKM.toast("Background push notifications enabled (works even when screen is off).");
         })
       );

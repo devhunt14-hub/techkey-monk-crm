@@ -117,10 +117,17 @@ async function sendAdminPushNotification(title, body, { tag = "attendance", url 
   return { sent, removed: expiredEndpoints.length };
 }
 
-function notifyAdminsWithPush(title, message, category = "attendance", url = "/admin") {
+async function notifyAdminsWithPush(title, message, category = "attendance", url = "/admin") {
   const admins = db.all("users", (u) => u.role === "ADMIN" && u.is_active === 1);
   admins.forEach((a) => createNotification(a.id, title, message, category));
-  sendAdminPushNotification(title, message, { tag: category, url }).catch(() => {});
+  try {
+    await Promise.race([
+      sendAdminPushNotification(title, message, { tag: category, url }),
+      new Promise((resolve) => setTimeout(resolve, 3500))
+    ]);
+  } catch {
+    // Ignore transient push errors so attendance action still succeeds
+  }
 }
 
 module.exports = {

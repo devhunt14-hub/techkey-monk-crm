@@ -836,7 +836,7 @@ function validateAttendanceGps(req, office, employeeId) {
   };
 }
 
-router.post("/attendance/punch-in", (req, res) => {
+router.post("/attendance/punch-in", async (req, res) => {
   const bufferSettings = getBufferSettings();
   if (isAfterShiftEnd(bufferSettings)) {
     return res.status(403).json({
@@ -913,7 +913,7 @@ router.post("/attendance/punch-in", (req, res) => {
   );
   const isRepunch = existingTodayCount > 0;
   const modeLabel = mode === "OFFICE_WIFI" ? "Office Wi-Fi" : "Admin Code";
-  notifyAdminsWithPush(
+  await notifyAdminsWithPush(
     isRepunch ? "Employee Re-Punched In" : "Employee Punched In",
     `${req.user.full_name} (${req.user.empId || "EMP"}) ${isRepunch ? "re-punched in" : "punched in"} via ${modeLabel}.`,
     "attendance",
@@ -983,7 +983,7 @@ router.post("/attendance/incident", (req, res) => {
   res.json({ ok: true, locked: true });
 });
 
-router.post("/attendance/unlock-repunch", (req, res) => {
+router.post("/attendance/unlock-repunch", async (req, res) => {
   const bufferSettings = getBufferSettings();
   if (isAfterShiftEnd(bufferSettings)) {
     return res.status(403).json({
@@ -1045,7 +1045,7 @@ router.post("/attendance/unlock-repunch", (req, res) => {
     attRes.lastInsertRowid,
     `Unlocked & re-punched in: ${String(reason).trim()}`
   );
-  notifyAdminsWithPush(
+  await notifyAdminsWithPush(
     "Employee Re-Punched In",
     `${req.user.full_name} (${req.user.empId || "EMP"}) unlocked & re-punched in: ${String(reason).trim().slice(0, 80)}`,
     "attendance",
@@ -1159,7 +1159,7 @@ router.post("/breaks/claim-morning", (req, res) => {
   res.json({ ok: true, todayBreak: state });
 });
 
-router.post("/breaks/start", (req, res) => {
+router.post("/breaks/start", async (req, res) => {
   const { type } = req.body || {};
   if (!["morning", "lunch", "evening"].includes(type)) {
     return res.status(400).json({ error: "Break type must be morning, lunch, or evening." });
@@ -1213,7 +1213,7 @@ router.post("/breaks/start", (req, res) => {
   state.activeBreakStart = nowIso;
   saveTodayBreakState(req.user.employeeId, state);
   recordAudit(req.user, "BREAK_STARTED", "attendance", req.user.employeeId, `Started ${type} break`);
-  notifyAdminsWithPush(
+  await notifyAdminsWithPush(
     "Employee Started Break",
     `${req.user.full_name} (${req.user.empId || "EMP"}) started ${type} break.`,
     "attendance",

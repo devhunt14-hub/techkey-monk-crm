@@ -4,7 +4,8 @@ const { evaluateEmployeeDeductions, getIstParts } = require("../attendancePolicy
 const { requireAuth, requireRole, hashPassword, signToken, bumpUserTokenVersion, encryptField, decryptField, getClientIp } = require("../security");
 const config = require("../config");
 const { broadcastEvent } = require("../events");
-const { getVapidKeys, saveAdminSubscription, removeAdminSubscription } = require("../push");
+const { syncDirtyToTurso } = require("../turso");
+const { getVapidKeys, saveAdminSubscription, removeAdminSubscription, sendAdminPushNotification } = require("../push");
 const {
   getPerformanceConfig,
   setPerformanceConfig,
@@ -1706,7 +1707,20 @@ router.get("/performance/export", (req, res) => {
 
 router.get("/push/vapid-public-key", async (req, res) => {
   const keys = await getVapidKeys();
+  if (db.consumeDirtyTables().length > 0) {
+    db.setSetting("web_push_vapid", JSON.stringify(keys));
+    await syncDirtyToTurso(db).catch(() => {});
+  }
   res.json({ publicKey: keys.publicKey });
+});
+
+router.post("/push/test", async (req, res) => {
+  const result = await sendAdminPushNotification(
+    "Techkey Monk CRM",
+    "Background push notifications are active on this device.",
+    { tag: "test", url: "/admin" }
+  );
+  res.json({ ok: true, ...result });
 });
 
 router.post("/push/subscribe", (req, res) => {
