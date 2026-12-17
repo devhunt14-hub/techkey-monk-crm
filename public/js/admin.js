@@ -11,8 +11,8 @@
     { id: "completion-logs", label: "Completion Logs" },
     { id: "attendance", label: "Employee Attendance" },
     { id: "leaves", label: "Employee Leave" },
-    { id: "performance", label: "Employee Performance Ranking" },
     { id: "buffer", label: "Buffer & Breaks" },
+    { id: "performance", label: "RankPro" },
     { id: "billing", label: "Quotation & Invoices" }
   ];
 
@@ -3429,7 +3429,7 @@
       <div class="card">
         <div class="card-header" style="flex-wrap:wrap;gap:0.75rem;">
           <div>
-            <h3>${perfIconSvg("trophy")} Employee Performance Ranking</h3>
+            <h3>${perfIconSvg("trophy")} RankPro</h3>
             <small style="color:var(--color-text-muted);">Server-calculated rankings based on approved task &amp; project completion timelines.</small>
           </div>
           <div style="display:flex;flex-wrap:wrap;gap:0.5rem;align-items:center;">
