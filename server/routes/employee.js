@@ -3,6 +3,7 @@ const { db, createNotification, recordAudit, getOfficeSettings, getBufferSetting
 const { getIstParts, parseTimeMinutes } = require("../attendancePolicy");
 const { requireAuth, requireRole, decryptField, encryptField, haversineMeters, getClientIp, isIpInOfficeWifi } = require("../security");
 const { broadcastEvent } = require("../events");
+const { notifyAdminsWithPush } = require("../push");
 const {
   recordTaskSubmission,
   buildEmployeeDetailReport,
@@ -872,6 +873,10 @@ router.post("/attendance/punch-in", (req, res) => {
   const { latitude, longitude, accuracy, distance, geoEnc, nowIso, mode, clientIp } = gps;
 
   const todayStr = new Date().toISOString().slice(0, 10);
+  const existingTodayCount = db.all(
+    "attendance",
+    (a) => a.employee_id === req.user.employeeId && a.work_date === todayStr
+  ).length;
   const active = db.find(
     "attendance",
     (a) => a.employee_id === req.user.employeeId && a.work_date === todayStr && a.status === "Active"
@@ -904,9 +909,17 @@ router.post("/attendance/punch-in", (req, res) => {
     result.lastInsertRowid,
     mode === "OFFICE_WIFI"
       ? `Punched in via Office Wi-Fi (${clientIp})`
-      : `Punched in (${Math.round(distance)}m from office, accuracy ${accuracy}m, encrypted)`
+      : `Punched in via Admin Code (${clientIp || "offline"})`
   );
-  broadcastEvent("attendance_updated", { employeeId: req.user.employeeId, action: "punch-in" });
+  const isRepunch = existingTodayCount > 0;
+  const modeLabel = mode === "OFFICE_WIFI" ? "Office Wi-Fi" : "Admin Code";
+  notifyAdminsWithPush(
+    isRepunch ? "Employee Re-Punched In" : "Employee Punched In",
+    `${req.user.full_name} (${req.user.empId || "EMP"}) ${isRepunch ? "re-punched in" : "punched in"} via ${modeLabel}.`,
+    "attendance",
+    "/admin"
+  );
+  broadcastEvent("attendance_updated", { employeeId: req.user.employeeId, action: isRepunch ? "repunch" : "punch-in" });
 
   res.status(201).json({
     ok: true,
@@ -1031,6 +1044,12 @@ router.post("/attendance/unlock-repunch", (req, res) => {
     "attendance",
     attRes.lastInsertRowid,
     `Unlocked & re-punched in: ${String(reason).trim()}`
+  );
+  notifyAdminsWithPush(
+    "Employee Re-Punched In",
+    `${req.user.full_name} (${req.user.empId || "EMP"}) unlocked & re-punched in: ${String(reason).trim().slice(0, 80)}`,
+    "attendance",
+    "/admin"
   );
   broadcastEvent("attendance_updated", { employeeId: req.user.employeeId, action: "repunch" });
 
@@ -1194,6 +1213,12 @@ router.post("/breaks/start", (req, res) => {
   state.activeBreakStart = nowIso;
   saveTodayBreakState(req.user.employeeId, state);
   recordAudit(req.user, "BREAK_STARTED", "attendance", req.user.employeeId, `Started ${type} break`);
+  notifyAdminsWithPush(
+    "Employee Started Break",
+    `${req.user.full_name} (${req.user.empId || "EMP"}) started ${type} break.`,
+    "attendance",
+    "/admin"
+  );
   broadcastEvent("attendance_updated", { employeeId: req.user.employeeId, action: "break-start" });
   res.json({ ok: true, todayBreak: state, punchedOut: autoPunchedOut });
 });

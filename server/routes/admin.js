@@ -4,6 +4,7 @@ const { evaluateEmployeeDeductions, getIstParts } = require("../attendancePolicy
 const { requireAuth, requireRole, hashPassword, signToken, bumpUserTokenVersion, encryptField, decryptField, getClientIp } = require("../security");
 const config = require("../config");
 const { broadcastEvent } = require("../events");
+const { getVapidKeys, saveAdminSubscription, removeAdminSubscription } = require("../push");
 const {
   getPerformanceConfig,
   setPerformanceConfig,
@@ -1701,6 +1702,28 @@ router.get("/performance/export", (req, res) => {
   res.setHeader("Content-Type", "text/csv; charset=utf-8");
   res.setHeader("Content-Disposition", `attachment; filename="employee-performance-${period}.csv"`);
   res.send(lines.join("\n"));
+});
+
+router.get("/push/vapid-public-key", (req, res) => {
+  const keys = getVapidKeys();
+  res.json({ publicKey: keys.publicKey });
+});
+
+router.post("/push/subscribe", (req, res) => {
+  const { subscription } = req.body || {};
+  if (!subscription || !subscription.endpoint) {
+    return res.status(400).json({ error: "Valid push subscription is required." });
+  }
+  saveAdminSubscription(req.user.id, subscription);
+  res.json({ ok: true });
+});
+
+router.post("/push/unsubscribe", (req, res) => {
+  const { endpoint } = req.body || {};
+  if (endpoint) {
+    removeAdminSubscription(endpoint);
+  }
+  res.json({ ok: true });
 });
 
 module.exports = router;

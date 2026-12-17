@@ -3722,6 +3722,93 @@
     });
   }
 
+  function urlBase64ToUint8Array(base64String) {
+    const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
+    const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
+    const rawData = window.atob(base64);
+    const outputArray = new Uint8Array(rawData.length);
+    for (let i = 0; i < rawData.length; ++i) {
+      outputArray[i] = rawData.charCodeAt(i);
+    }
+    return outputArray;
+  }
+
+  async function initAdminWebPush() {
+    const btn = document.getElementById("admin-push-btn");
+    if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
+      if (btn) btn.hidden = true;
+      return;
+    }
+
+    const setBtnState = (enabled) => {
+      if (!btn) return;
+      btn.style.color = enabled ? "#16a34a" : "";
+      btn.title = enabled
+        ? "Background Push Notifications Active (click to disable)"
+        : "Enable Background Push Notifications";
+    };
+
+    let reg = null;
+    try {
+      reg = await navigator.serviceWorker.register("/sw.js");
+    } catch {
+      return;
+    }
+
+    const subscribeAndSync = async () => {
+      const { publicKey } = await TKM.request("/api/admin/push/vapid-public-key");
+      let sub = await reg.pushManager.getSubscription();
+      if (!sub) {
+        sub = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(publicKey)
+        });
+      }
+      await TKM.request("/api/admin/push/subscribe", {
+        method: "POST",
+        body: JSON.stringify({ subscription: sub.toJSON ? sub.toJSON() : sub })
+      });
+      setBtnState(true);
+    };
+
+    try {
+      const existing = await reg.pushManager.getSubscription();
+      if (existing && Notification.permission === "granted") {
+        await subscribeAndSync();
+      } else {
+        setBtnState(false);
+      }
+    } catch {
+      setBtnState(false);
+    }
+
+    if (btn && !btn.dataset.bound) {
+      btn.dataset.bound = "1";
+      btn.addEventListener("click", () =>
+        TKM.safeRun(async () => {
+          const currentSub = await reg.pushManager.getSubscription();
+          if (currentSub) {
+            await TKM.request("/api/admin/push/unsubscribe", {
+              method: "POST",
+              body: JSON.stringify({ endpoint: currentSub.endpoint })
+            });
+            await currentSub.unsubscribe();
+            setBtnState(false);
+            TKM.toast("Background push notifications disabled.");
+            return;
+          }
+          const perm = await Notification.requestPermission();
+          if (perm !== "granted") {
+            TKM.toast("Please allow browser notifications to receive background alerts.");
+            return;
+          }
+          await subscribeAndSync();
+          TKM.toast("Background push notifications enabled (works even when screen is off).");
+        })
+      );
+    }
+  }
+
   window.TKM_ADMIN = {
     mount() {
       activeTab = "overview";
@@ -3731,6 +3818,7 @@
         }
         loadAll();
       };
+      initAdminWebPush();
       const adminAcctBtn = document.getElementById("admin-account-btn");
       if (adminAcctBtn && !adminAcctBtn.dataset.bound) {
         adminAcctBtn.dataset.bound = "1";
