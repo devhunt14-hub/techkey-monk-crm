@@ -71,7 +71,7 @@
       nextQuotationNumber: quotations.nextQuotationNumber || "",
       invoices: invoices.invoices
     };
-    renderCurrent();
+    TKM.preserveScroll(renderCurrent);
   }
 
   function renderCurrent() {
@@ -173,7 +173,11 @@
 
     menu.addEventListener("click", (e) => e.stopPropagation());
     root.querySelectorAll("input[type='checkbox']").forEach((cb) => {
-      cb.addEventListener("change", updateLabel);
+      cb.addEventListener("change", () => {
+        updateLabel();
+        menu.hidden = true;
+        btn.setAttribute("aria-expanded", "false");
+      });
     });
   }
 
@@ -848,6 +852,8 @@
           <form id="edit-emp-form" class="form-grid">
             <div class="form-group"><label>Employee ID</label><input id="ee-empid" value="${TKM.esc(e.emp_id)}" required></div>
             <div class="form-group"><label>Full Name</label><input id="ee-name" value="${TKM.esc(e.full_name)}" required></div>
+            <div class="form-group"><label>Username</label><input id="ee-username" value="${TKM.esc(e.username || "")}" required></div>
+            <div class="form-group"><label>Password (Optional)</label><input type="password" id="ee-password" value="${TKM.esc(e.password || "")}" minlength="6" placeholder="Leave blank to keep or enter new password"></div>
             <div class="form-group"><label>Phone Number</label><input id="ee-phone" value="${TKM.esc(e.phone)}" required></div>
             <div class="form-group"><label>Emergency Contact</label><input id="ee-emergency" value="${TKM.esc(e.emergency_contact || "")}" placeholder="e.g. Name - Phone" required></div>
             <div class="form-group"><label>Email ID</label><input type="email" id="ee-email" value="${TKM.esc(e.email)}" required></div>
@@ -904,6 +910,8 @@
               body: JSON.stringify({
                 empId: document.getElementById("ee-empid").value.trim(),
                 fullName: document.getElementById("ee-name").value,
+                username: document.getElementById("ee-username").value.trim(),
+                password: document.getElementById("ee-password").value || undefined,
                 phone: document.getElementById("ee-phone").value,
                 email: document.getElementById("ee-email").value,
                 designation: document.getElementById("ee-desig").value,
@@ -1084,6 +1092,7 @@
 
       <div class="emp-profile-grid">
         <div class="emp-profile-field"><span>Username</span><strong>${TKM.esc(e.username || "—")}</strong></div>
+        <div class="emp-profile-field"><span>Password</span><strong>${TKM.esc(e.password || "Not stored (reset to view)")}</strong></div>
         <div class="emp-profile-field"><span>Joining Date</span><strong>${TKM.esc(e.joining_date || "—")}</strong></div>
         <div class="emp-profile-field"><span>Phone</span><strong>${TKM.esc(e.phone || "—")}</strong></div>
         <div class="emp-profile-field"><span>Email</span><strong>${TKM.esc(e.email || "—")}</strong></div>

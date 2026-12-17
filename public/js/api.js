@@ -329,6 +329,8 @@
     if (panel) panel.classList.toggle("is-wide", Boolean(opts && opts.wide));
     modalBody.innerHTML = html;
     document.getElementById("app-modal").hidden = false;
+    document.documentElement.style.overflow = "hidden";
+    document.body.style.overflow = "hidden";
     const form = modalBody.querySelector("form");
     if (form) {
       restoreModalDraft(form, title);
@@ -357,9 +359,33 @@
       }
     }
     modal.hidden = true;
+    document.documentElement.style.overflow = "";
+    document.body.style.overflow = "";
     const panel = modal.querySelector(".modal-panel");
     if (panel) panel.classList.remove("is-wide");
     if (modalBody) modalBody.innerHTML = "";
+  }
+
+  function preserveScroll(fn) {
+    const winX = window.scrollX;
+    const winY = window.scrollY;
+    const contentEl = document.getElementById("content-area");
+    const scrollers = contentEl
+      ? Array.from(contentEl.querySelectorAll(".table-wrap, .task-table-scroll")).map((el) => ({
+          top: el.scrollTop,
+          left: el.scrollLeft
+        }))
+      : [];
+    fn();
+    if (contentEl) {
+      Array.from(contentEl.querySelectorAll(".table-wrap, .task-table-scroll")).forEach((el, idx) => {
+        if (scrollers[idx]) {
+          el.scrollTop = scrollers[idx].top;
+          el.scrollLeft = scrollers[idx].left;
+        }
+      });
+    }
+    window.scrollTo(winX, winY);
   }
 
   async function loadNotifications() {
@@ -862,6 +888,7 @@
     toast,
     openModal,
     closeModal,
+    preserveScroll,
     renderNav,
     loadNotifications,
     applyFont,

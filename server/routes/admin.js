@@ -398,6 +398,7 @@ router.get("/employees", (req, res) => {
       return {
         ...e,
         username: u.username,
+        password: decryptField(db.getSetting(`emp_pw:${e.id}`) || ""),
         is_active: u.is_active,
         completed_tasks,
         active_tasks,
@@ -502,6 +503,7 @@ router.post("/employees", (req, res) => {
       designation: designation.trim(),
       department: department.trim()
     });
+    db.setSetting(`emp_pw:${eRes.lastInsertRowid}`, encryptField(String(password)));
 
     recordAudit(req.user, "EMPLOYEE_CREATED", "employee", eRes.lastInsertRowid, `${fullName} (${empId})`);
     broadcastEvent("employee_updated", { employeeId: eRes.lastInsertRowid, summary: `New employee added: ${fullName}` });
@@ -526,6 +528,8 @@ router.put("/employees/:id", (req, res) => {
     fullName,
     phone,
     email,
+    username,
+    password,
     aadhaar,
     pan,
     salary,
@@ -560,6 +564,20 @@ router.put("/employees/:id", (req, res) => {
   }
 
   try {
+    if (password && String(password).length > 0 && String(password).length < 6) {
+      return res.status(400).json({ error: "Password must be at least 6 characters." });
+    }
+    const cleanUsername = username !== undefined ? String(username).trim().toLowerCase() : "";
+    if (cleanUsername) {
+      const conflict = db.find(
+        "users",
+        (u) => u.id !== emp.user_id && String(u.username || "").toLowerCase() === cleanUsername
+      );
+      if (conflict) {
+        return res.status(400).json({ error: "Username is already in use." });
+      }
+    }
+
     const cleanPhoto = sanitizePhotoUrl(photoUrl);
     db.updateById("employees", emp.id, {
       emp_id: nextEmpId,
@@ -580,10 +598,18 @@ router.put("/employees/:id", (req, res) => {
       designation: designation.trim(),
       department: department.trim()
     });
-    db.updateById("users", emp.user_id, {
+    const userPatch = {
       full_name: fullName.trim(),
       email: email.trim().toLowerCase()
-    });
+    };
+    if (cleanUsername) {
+      userPatch.username = cleanUsername;
+    }
+    if (password && String(password).length >= 6) {
+      userPatch.password_hash = hashPassword(String(password));
+      db.setSetting(`emp_pw:${emp.id}`, encryptField(String(password)));
+    }
+    db.updateById("users", emp.user_id, userPatch);
 
     recordAudit(req.user, "EMPLOYEE_UPDATED", "employee", emp.id, `${fullName} (${nextEmpId})`);
     broadcastEvent("employee_updated", { employeeId: emp.id });
@@ -623,6 +649,7 @@ router.patch("/employees/:id/reset-password", (req, res) => {
   }
   if (hasPassword) {
     userPatch.password_hash = hashPassword(String(newPassword));
+    db.setSetting(`emp_pw:${emp.id}`, encryptField(String(newPassword)));
   }
 
   db.updateById("users", emp.user_id, userPatch);
@@ -651,10 +678,11 @@ router.delete("/employees/:id", (req, res) => {
   const emp = db.getById("employees", Number(req.params.id));
   if (!emp) return res.status(404).json({ error: "Employee not found." });
 
-  // Clean up employee-specific settings caches (breaks, heartbeat, leaves)
+  // Clean up employee-specific settings caches (breaks, heartbeat, leaves, password)
   const breakPrefix = `emp_break:${emp.id}:`;
   const hbKey = `emp_heartbeat:${emp.id}`;
-  db.all("settings", (s) => String(s.key || "").startsWith(breakPrefix) || s.key === hbKey)
+  const pwKey = `emp_pw:${emp.id}`;
+  db.all("settings", (s) => String(s.key || "").startsWith(breakPrefix) || s.key === hbKey || s.key === pwKey)
     .forEach((s) => db.deleteSetting(s.key));
   const remainingLeaves = getEmployeeLeaves().filter((l) => Number(l.employeeId) !== emp.id);
   setEmployeeLeaves(remainingLeaves);

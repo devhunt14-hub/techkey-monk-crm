@@ -1354,6 +1354,7 @@ button {
   justify-content: center;
   padding: 1rem;
   z-index: 200;
+  overscroll-behavior: contain;
 }
 
 .modal-panel {
@@ -1392,6 +1393,7 @@ button {
 .modal-body {
   padding: 1.35rem 1.4rem;
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 /* Timer box */

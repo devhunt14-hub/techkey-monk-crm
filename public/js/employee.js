@@ -39,7 +39,7 @@
     if (avatarEl && cache.profile && cache.profile.photo_url) {
       avatarEl.innerHTML = `<img src="${TKM.esc(cache.profile.photo_url)}" alt="${TKM.esc(cache.profile.full_name)}" style="width:100%;height:100%;object-fit:cover;border-radius:50%;">`;
     }
-    renderCurrent();
+    TKM.preserveScroll(renderCurrent);
   }
 
   function clearWorkTimer() {

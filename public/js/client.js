@@ -16,7 +16,7 @@
     const next = await TKM.request("/api/client/dashboard");
     if (seq !== loadSeq) return;
     cache = next;
-    renderCurrent();
+    TKM.preserveScroll(renderCurrent);
   }
 
   function renderCurrent() {
