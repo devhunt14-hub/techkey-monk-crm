@@ -380,15 +380,28 @@
                     <td><div class="task-cell-ellipsis" title="${TKM.esc(c.services || "—")}">${TKM.esc(c.services || "—")}</div></td>
                     <td>${TKM.esc(c.phone)}${c.phone_2 ? `<br><small style="color:var(--color-text-muted)">${TKM.esc(c.phone_2)}</small>` : ""}</td>
                     <td><div class="task-cell-ellipsis" title="${TKM.esc(c.email)}">${TKM.esc(c.email)}</div></td>
-                    <td>${
-                      Array.isArray(c.assigned_employees) && c.assigned_employees.length > 0
-                        ? c.assigned_employees
-                            .map((ae) => `<span class="badge badge-gray" style="margin:0.1rem 0.2rem 0.1rem 0;"><strong>${TKM.esc(ae.full_name)}</strong> (${TKM.esc(ae.department || "General")})</span>`)
-                            .join("")
-                        : c.assigned_employee_name
-                          ? `<strong>${TKM.esc(c.assigned_employee_name)}</strong>`
-                          : `<span class="badge badge-amber">Unassigned</span>`
-                    }</td>
+                    <td>
+                      <div class="client-assign-inline">
+                        <select class="client-assign-select" data-client-assign-select="${c.id}" aria-label="Assigned employee for ${TKM.esc(c.company_name)}">
+                          ${
+                            Array.isArray(c.assigned_employees) && c.assigned_employees.length > 1
+                              ? `<option value="__multi__" selected>${c.assigned_employees.length} Assigned: ${TKM.esc(c.assigned_employees.map((ae) => ae.full_name).join(", "))}</option>`
+                              : ""
+                          }
+                          <option value="" ${!c.assigned_employees || c.assigned_employees.length === 0 ? "selected" : ""}>Unassigned</option>
+                          ${(cache.employees || [])
+                            .map((emp) => {
+                              const isSelected =
+                                Array.isArray(c.assigned_employees) &&
+                                c.assigned_employees.length === 1 &&
+                                Number(c.assigned_employees[0].id) === Number(emp.id);
+                              return `<option value="${emp.id}" ${isSelected ? "selected" : ""}>${TKM.esc(emp.full_name)} (${TKM.esc(emp.department || "General")})</option>`;
+                            })
+                            .join("")}
+                        </select>
+                        <button type="button" class="table-icon-btn" data-assign-client="${c.id}" data-tooltip="Edit Assigned Employees" title="Edit Assigned Employees" aria-label="Edit Assigned Employees">${TKM.icons.edit}</button>
+                      </div>
+                    </td>
                     <td><strong>${c.project_count}</strong></td>
                     <td>
                       <div class="table-actions-inline">
@@ -434,6 +447,23 @@
           title: `Reset Client Password — ${c.company_name}`,
           endpoint: `/api/admin/clients/${clientId}/reset-password`,
           label: c.company_name
+        });
+      })
+    );
+
+    TKM.els.contentArea.querySelectorAll("[data-client-assign-select]").forEach((sel) =>
+      sel.addEventListener("change", () => {
+        const val = sel.value;
+        if (val === "__multi__") return;
+        const clientId = Number(sel.dataset.clientAssignSelect);
+        const assignedEmployeeIds = val ? [Number(val)] : [];
+        TKM.safeRun(async () => {
+          await TKM.request(`/api/admin/clients/${clientId}/assign`, {
+            method: "PATCH",
+            body: JSON.stringify({ assignedEmployeeIds })
+          });
+          TKM.toast("Client assignment updated.");
+          await loadAll();
         });
       })
     );
@@ -2782,27 +2812,34 @@
 
       const updateTotalsPreview = () => {
         const rows = Array.from(itemsContainer.querySelectorAll(".qf-item-row"));
-        const subtotal = rows.reduce((sum, row) => {
-          const qty = Number(row.querySelector(".qf-item-qty").value || 0);
-          const price = Number(row.querySelector(".qf-item-price").value || 0);
-          return sum + qty * price;
-        }, 0);
+        const subtotal = +rows
+          .reduce((sum, row) => {
+            const qty = Number(row.querySelector(".qf-item-qty").value || 0);
+            const price = Number(row.querySelector(".qf-item-price").value || 0);
+            return sum + qty * price;
+          }, 0)
+          .toFixed(2);
         const cgstRate = Number(document.getElementById("qf-cgst").value || 0);
         const sgstRate = Number(document.getElementById("qf-sgst").value || 0);
-        const gstRate = +(cgstRate + sgstRate).toFixed(2);
-        const disc = Number(document.getElementById("qf-disc").value || 0);
+        const gstInputVal = Number(document.getElementById("qf-gst").value || 0);
+        const useCombinedGst = cgstRate === 0 && sgstRate === 0 && gstInputVal > 0;
+        const gstRate = useCombinedGst ? +gstInputVal.toFixed(2) : +(cgstRate + sgstRate).toFixed(2);
+        const disc = Math.max(0, +Number(document.getElementById("qf-disc").value || 0).toFixed(2));
+        const taxableAmount = Math.max(0, +(subtotal - disc).toFixed(2));
 
-        const cgstAmt = +(subtotal * (cgstRate / 100)).toFixed(2);
-        const sgstAmt = +(subtotal * (sgstRate / 100)).toFixed(2);
-        const totalTaxAmt = +(cgstAmt + sgstAmt).toFixed(2);
-        const total = Math.max(0, +(subtotal + totalTaxAmt - disc).toFixed(2));
+        const cgstAmt = +(taxableAmount * (cgstRate / 100)).toFixed(2);
+        const sgstAmt = +(taxableAmount * (sgstRate / 100)).toFixed(2);
+        const combinedGstAmt = useCombinedGst ? +(taxableAmount * (gstRate / 100)).toFixed(2) : 0;
+        const totalTaxAmt = +(cgstAmt + sgstAmt + combinedGstAmt).toFixed(2);
+        const total = +(taxableAmount + totalTaxAmt).toFixed(2);
 
         totalsPreview.innerHTML = `
           <div style="display:flex;justify-content:space-between;"><span>Subtotal</span><strong>${TKM.formatINR(subtotal)}</strong></div>
+          ${disc > 0 ? `<div style="display:flex;justify-content:space-between;"><span>Discount</span><span>- ${TKM.formatINR(disc)}</span></div><div style="display:flex;justify-content:space-between;"><span>Taxable Value</span><span>${TKM.formatINR(taxableAmount)}</span></div>` : ""}
           <div style="display:flex;justify-content:space-between;"><span>CGST (${cgstRate}%)</span><span>${TKM.formatINR(cgstAmt)}</span></div>
           <div style="display:flex;justify-content:space-between;"><span>SGST (${sgstRate}%)</span><span>${TKM.formatINR(sgstAmt)}</span></div>
           <div style="display:flex;justify-content:space-between;"><span>Total GST (${gstRate}%)</span><span>${TKM.formatINR(totalTaxAmt)}</span></div>
-          <div style="display:flex;justify-content:space-between;"><span>Discount</span><span>- ${TKM.formatINR(disc)}</span></div>
+          ${disc === 0 ? `<div style="display:flex;justify-content:space-between;"><span>Discount</span><span>- ${TKM.formatINR(disc)}</span></div>` : ""}
           <div style="display:flex;justify-content:space-between;margin-top:0.35rem;padding-top:0.35rem;border-top:1px solid var(--color-border);font-size:1rem;"><strong>Total Price</strong><strong>${TKM.formatINR(total)}</strong></div>
         `;
       };
@@ -3025,7 +3062,11 @@
             })(),
             cgstRate: Number(document.getElementById("qf-cgst").value || 0),
             sgstRate: Number(document.getElementById("qf-sgst").value || 0),
-            gstRate: 0,
+            gstRate:
+              Number(document.getElementById("qf-cgst").value || 0) === 0 &&
+              Number(document.getElementById("qf-sgst").value || 0) === 0
+                ? Number(document.getElementById("qf-gst").value || 0)
+                : 0,
             discount: Number(document.getElementById("qf-disc").value || 0),
             termsList: termsList.map((t) => String(t || "").trim()).filter(Boolean),
             bankDetails: {
@@ -3950,7 +3991,35 @@
         if (activeTab === "performance" && !["performance_updated", "task_updated", "project_updated"].includes(source)) {
           return;
         }
-        loadAll();
+        const downloadDbBtn = document.getElementById("download-db-json-btn");
+      if (downloadDbBtn && !downloadDbBtn.dataset.bound) {
+        downloadDbBtn.dataset.bound = "1";
+        downloadDbBtn.addEventListener("click", () =>
+          TKM.safeRun(async () => {
+            const dropdown = document.getElementById("font-settings-dropdown");
+            if (dropdown) dropdown.hidden = true;
+            const res = await fetch("/api/admin/database/export", { credentials: "include" });
+            if (!res.ok) {
+              const err = await res.json().catch(() => ({}));
+              throw new Error(err.error || "Failed to export database.");
+            }
+            const blob = await res.blob();
+            const disposition = res.headers.get("Content-Disposition") || "";
+            const match = disposition.match(/filename="([^"]+)"/);
+            const filename = match ? match[1] : `techkeymonk-database-${new Date().toISOString().slice(0, 10)}.json`;
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            URL.revokeObjectURL(url);
+            TKM.toast("Database JSON downloaded.");
+          })
+        );
+      }
+      loadAll();
       };
       initAdminWebPush();
       const adminAcctBtn = document.getElementById("admin-account-btn");
@@ -3973,6 +4042,34 @@
             }
           });
         });
+      }
+      const downloadDbBtn = document.getElementById("download-db-json-btn");
+      if (downloadDbBtn && !downloadDbBtn.dataset.bound) {
+        downloadDbBtn.dataset.bound = "1";
+        downloadDbBtn.addEventListener("click", () =>
+          TKM.safeRun(async () => {
+            const dropdown = document.getElementById("font-settings-dropdown");
+            if (dropdown) dropdown.hidden = true;
+            const res = await fetch("/api/admin/database/export", { credentials: "include" });
+            if (!res.ok) {
+              const err = await res.json().catch(() => ({}));
+              throw new Error(err.error || "Failed to export database.");
+            }
+            const blob = await res.blob();
+            const disposition = res.headers.get("Content-Disposition") || "";
+            const match = disposition.match(/filename="([^"]+)"/);
+            const filename = match ? match[1] : `techkeymonk-database-${new Date().toISOString().slice(0, 10)}.json`;
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            URL.revokeObjectURL(url);
+            TKM.toast("Database JSON downloaded.");
+          })
+        );
       }
       loadAll();
     }

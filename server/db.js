@@ -443,6 +443,7 @@ function setClientAssignedEmployeeIds(clientId, empIds) {
 
 module.exports = {
   db,
+  TABLE_NAMES,
   createNotification,
   recordAudit,
   getOfficeSettings,

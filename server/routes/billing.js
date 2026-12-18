@@ -37,22 +37,23 @@ function validateBillingNumbers(items, taxRate, discount, cgstRate, sgstRate, gs
 }
 
 function computeTotals(items, taxRate, discount, cgstRate, sgstRate, gstRate) {
-  const subtotal = items.reduce(
-    (sum, item) => sum + Number(item.qty || 1) * Number(item.unitPrice || 0),
-    0
-  );
+  const subtotal = +items
+    .reduce((sum, item) => sum + Number(item.qty || 1) * Number(item.unitPrice || 0), 0)
+    .toFixed(2);
   const hasSplitTax = cgstRate !== undefined || sgstRate !== undefined || gstRate !== undefined;
   const cgstRateVal = hasSplitTax ? Number(cgstRate || 0) : 0;
   const sgstRateVal = hasSplitTax ? Number(sgstRate || 0) : 0;
   const gstRateVal = hasSplitTax ? Number(gstRate || 0) : Number(taxRate ?? 8);
 
-  const cgstAmount = +(subtotal * (cgstRateVal / 100)).toFixed(2);
-  const sgstAmount = +(subtotal * (sgstRateVal / 100)).toFixed(2);
-  const gstAmount = +(subtotal * (gstRateVal / 100)).toFixed(2);
+  const disc = Math.max(0, +Number(discount || 0).toFixed(2));
+  const taxableAmount = Math.max(0, +(subtotal - disc).toFixed(2));
+
+  const cgstAmount = +(taxableAmount * (cgstRateVal / 100)).toFixed(2);
+  const sgstAmount = +(taxableAmount * (sgstRateVal / 100)).toFixed(2);
+  const gstAmount = +(taxableAmount * (gstRateVal / 100)).toFixed(2);
   const rate = +(cgstRateVal + sgstRateVal + gstRateVal).toFixed(2);
   const taxAmount = +(cgstAmount + sgstAmount + gstAmount).toFixed(2);
-  const disc = Number(discount || 0);
-  const grandTotal = Math.max(0, +(subtotal + taxAmount - disc).toFixed(2));
+  const grandTotal = +(taxableAmount + taxAmount).toFixed(2);
   return {
     subtotal,
     taxRate: rate,

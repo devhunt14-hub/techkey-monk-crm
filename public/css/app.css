@@ -2069,3 +2069,30 @@ body.employee-portal .table-actions-inline {
     grid-template-columns: 1fr;
   }
 }
+
+.client-assign-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 185px;
+  max-width: 240px;
+}
+
+.client-assign-select {
+  flex: 1;
+  min-width: 135px;
+  max-width: 195px;
+  padding: 0.3rem 0.45rem;
+  font-size: 0.8rem;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: var(--color-surface, #ffffff);
+  color: var(--color-text);
+  text-overflow: ellipsis;
+}
+
+.settings-dropdown-divider {
+  height: 1px;
+  background: var(--color-border);
+  margin: 0.45rem 0;
+}

@@ -1,5 +1,5 @@
 const express = require("express");
-const { db, createNotification, recordAudit, getOfficeSettings, getBufferSettings, getCompanyLeaves, setCompanyLeaves, getClientAssignedEmployeeIds, setClientAssignedEmployeeIds, ALLOWED_UI_FONTS, nextCode } = require("../db");
+const { db, TABLE_NAMES, createNotification, recordAudit, getOfficeSettings, getBufferSettings, getCompanyLeaves, setCompanyLeaves, getClientAssignedEmployeeIds, setClientAssignedEmployeeIds, ALLOWED_UI_FONTS, nextCode } = require("../db");
 const { evaluateEmployeeDeductions, getIstParts } = require("../attendancePolicy");
 const { requireAuth, requireRole, hashPassword, signToken, bumpUserTokenVersion, encryptField, decryptField, getClientIp } = require("../security");
 const config = require("../config");
@@ -1819,6 +1819,27 @@ router.post("/push/unsubscribe", (req, res) => {
     removeAdminSubscription(endpoint);
   }
   res.json({ ok: true });
+});
+
+router.get("/database/export", (req, res) => {
+  const tablesData = {};
+  for (const table of TABLE_NAMES) {
+    const rows = db.all(table);
+    tablesData[table] =
+      table === "users"
+        ? rows.map(({ password_hash, ...safeUser }) => safeUser)
+        : rows;
+  }
+  const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
+  const payload = {
+    exportedAt: new Date().toISOString(),
+    exportedBy: req.user.username,
+    database: "techkeymonk",
+    tables: tablesData
+  };
+  res.setHeader("Content-Type", "application/json; charset=utf-8");
+  res.setHeader("Content-Disposition", `attachment; filename="techkeymonk-database-${stamp}.json"`);
+  res.send(JSON.stringify(payload, null, 2));
 });
 
 module.exports = router;
