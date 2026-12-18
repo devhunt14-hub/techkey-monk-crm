@@ -35,9 +35,10 @@
   let perfCache = null;
   let lastPerfSignature = "";
   let cache = {};
+  let lastCacheSignature = "";
   let loadSeq = 0;
 
-  async function loadAll() {
+  async function loadAll(source = "manual") {
     const seq = ++loadSeq;
     const [dash, clients, services, employees, projects, tasks, attendance, quotations, invoices] =
       await Promise.all([
@@ -52,7 +53,7 @@
         TKM.request("/api/billing/invoices")
       ]);
     if (seq !== loadSeq) return;
-    cache = {
+    const nextCache = {
       dash,
       clients: clients.clients,
       services: services.services,
@@ -71,6 +72,12 @@
       nextQuotationNumber: quotations.nextQuotationNumber || "",
       invoices: invoices.invoices
     };
+    const nextSignature = JSON.stringify(nextCache);
+    cache = nextCache;
+    if ((source === "poll" || source === "visibility") && nextSignature === lastCacheSignature) {
+      return;
+    }
+    lastCacheSignature = nextSignature;
     TKM.preserveScroll(renderCurrent);
   }
 
@@ -363,60 +370,78 @@
           </div>
           <button class="btn btn-primary btn-sm" id="add-client-btn">+ Onboard Client</button>
         </div>
-        <div class="table-wrap task-table-scroll">
-          <table class="data-table task-table-single">
-            <thead><tr><th>Client ID</th><th>Client</th><th>Company</th><th>Services</th><th>Phone</th><th>Email</th><th>Assigned To</th><th>Projects</th><th>Actions</th></tr></thead>
-            <tbody>
-              ${
-                filteredClients.length === 0
-                  ? `<tr><td colspan="9">${clientServiceFilter === "All" ? 'No clients onboarded yet. Click "+ Onboard Client" to add one.' : `No clients found for "${TKM.esc(clientServiceFilter)}".`}</td></tr>`
-                  : filteredClients
-                      .map(
-                        (c) => `
-                  <tr>
-                    <td><span class="badge badge-dark">${TKM.esc(c.client_code)}</span></td>
-                    <td><div class="task-cell-ellipsis" title="${TKM.esc(c.client_name)}"><strong>${TKM.esc(c.client_name)}</strong></div></td>
-                    <td><div class="task-cell-ellipsis" title="${TKM.esc(c.company_name)}">${TKM.esc(c.company_name)}</div></td>
-                    <td><div class="task-cell-ellipsis" title="${TKM.esc(c.services || "—")}">${TKM.esc(c.services || "—")}</div></td>
-                    <td>${TKM.esc(c.phone)}${c.phone_2 ? `<br><small style="color:var(--color-text-muted)">${TKM.esc(c.phone_2)}</small>` : ""}</td>
-                    <td><div class="task-cell-ellipsis" title="${TKM.esc(c.email)}">${TKM.esc(c.email)}</div></td>
-                    <td>
-                      <div class="client-assign-inline">
-                        <select class="client-assign-select" data-client-assign-select="${c.id}" aria-label="Assigned employee for ${TKM.esc(c.company_name)}">
-                          ${
-                            Array.isArray(c.assigned_employees) && c.assigned_employees.length > 1
-                              ? `<option value="__multi__" selected>${c.assigned_employees.length} Assigned: ${TKM.esc(c.assigned_employees.map((ae) => ae.full_name).join(", "))}</option>`
-                              : ""
-                          }
-                          <option value="" ${!c.assigned_employees || c.assigned_employees.length === 0 ? "selected" : ""}>Unassigned</option>
-                          ${(cache.employees || [])
-                            .map((emp) => {
-                              const isSelected =
-                                Array.isArray(c.assigned_employees) &&
-                                c.assigned_employees.length === 1 &&
-                                Number(c.assigned_employees[0].id) === Number(emp.id);
-                              return `<option value="${emp.id}" ${isSelected ? "selected" : ""}>${TKM.esc(emp.full_name)} (${TKM.esc(emp.department || "General")})</option>`;
-                            })
-                            .join("")}
-                        </select>
-                        <button type="button" class="table-icon-btn" data-assign-client="${c.id}" data-tooltip="Edit Assigned Employees" title="Edit Assigned Employees" aria-label="Edit Assigned Employees">${TKM.icons.edit}</button>
-                      </div>
-                    </td>
-                    <td><strong>${c.project_count}</strong></td>
-                    <td>
-                      <div class="table-actions-inline">
-                        <button type="button" class="table-icon-btn" data-assign-client="${c.id}" data-tooltip="Assign" title="Assign" aria-label="Assign">${TKM.icons.assign}</button>
-                        <button type="button" class="table-icon-btn" data-edit-client="${c.id}" data-tooltip="Edit" title="Edit" aria-label="Edit">${TKM.icons.edit}</button>
-                        <button type="button" class="table-icon-btn" data-reset-client-pw="${c.id}" data-tooltip="Reset Password" title="Reset Password" aria-label="Reset Password">${TKM.icons.key}</button>
-                        <button type="button" class="table-icon-btn is-danger" data-del-client="${c.id}" data-tooltip="Delete" title="Delete" aria-label="Delete">${TKM.icons.trash}</button>
-                      </div>
-                    </td>
-                  </tr>`
-                      )
-                      .join("")
-              }
-            </tbody>
-          </table>
+        <div class="client-cards-grid">
+          ${
+            filteredClients.length === 0
+              ? `<div style="grid-column:1/-1;padding:1rem;color:var(--color-text-muted);">${
+                  clientServiceFilter === "All" && !q
+                    ? 'No clients onboarded yet. Click "+ Onboard Client" to add one.'
+                    : `No clients found${clientServiceFilter !== "All" ? ` for "${TKM.esc(clientServiceFilter)}"` : ""}${q ? ` matching "${TKM.esc(clientSearchQuery)}"` : ""}.`
+                }</div>`
+              : filteredClients
+                  .map(
+                    (c) => `
+              <div class="client-card">
+                <div class="emp-card-head">
+                  <div class="profile-avatar-lg" style="width:48px;height:48px;font-size:0.95rem;flex-shrink:0;">${TKM.esc((c.company_name || c.client_name || "CL").slice(0, 2).toUpperCase())}</div>
+                  <div class="emp-card-meta">
+                    <strong title="${TKM.esc(c.company_name)}">${TKM.esc(c.company_name)}</strong>
+                    <small title="${TKM.esc(c.client_name)}">${TKM.esc(c.client_name)}</small>
+                  </div>
+                  <span class="badge badge-dark">${TKM.esc(c.client_code)}</span>
+                </div>
+
+                <div class="client-card-details">
+                  <div class="client-card-row">
+                    <span>Services</span>
+                    <span class="client-card-val" title="${TKM.esc(c.services || "—")}">${TKM.esc(c.services || "—")}</span>
+                  </div>
+                  <div class="client-card-row">
+                    <span>Phone</span>
+                    <span class="client-card-val">${TKM.esc(c.phone)}${c.phone_2 ? ` · ${TKM.esc(c.phone_2)}` : ""}</span>
+                  </div>
+                  <div class="client-card-row">
+                    <span>Email</span>
+                    <span class="client-card-val" title="${TKM.esc(c.email)}">${TKM.esc(c.email)}</span>
+                  </div>
+                  <div class="client-card-row">
+                    <span>Assigned To</span>
+                    <div class="client-assign-inline">
+                      <select class="client-assign-select" data-client-assign-select="${c.id}" aria-label="Assigned employee for ${TKM.esc(c.company_name)}">
+                        ${
+                          Array.isArray(c.assigned_employees) && c.assigned_employees.length > 1
+                            ? `<option value="__multi__" selected>${c.assigned_employees.length} Assigned: ${TKM.esc(c.assigned_employees.map((ae) => ae.full_name).join(", "))}</option>`
+                            : ""
+                        }
+                        <option value="" ${!c.assigned_employees || c.assigned_employees.length === 0 ? "selected" : ""}>Unassigned</option>
+                        ${(cache.employees || [])
+                          .map((emp) => {
+                            const isSelected =
+                              Array.isArray(c.assigned_employees) &&
+                              c.assigned_employees.length === 1 &&
+                              Number(c.assigned_employees[0].id) === Number(emp.id);
+                            return `<option value="${emp.id}" ${isSelected ? "selected" : ""}>${TKM.esc(emp.full_name)} (${TKM.esc(emp.department || "General")})</option>`;
+                          })
+                          .join("")}
+                      </select>
+                      <button type="button" class="table-icon-btn" data-assign-client="${c.id}" data-tooltip="Edit Assigned Employees" title="Edit Assigned Employees" aria-label="Edit Assigned Employees">${TKM.icons.edit}</button>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="emp-card-footer">
+                  <small style="color:var(--color-text-muted);"><strong>${c.project_count}</strong> Project${Number(c.project_count) === 1 ? "" : "s"}</small>
+                  <div class="table-actions-inline">
+                    <button type="button" class="table-icon-btn" data-assign-client="${c.id}" data-tooltip="Assign" title="Assign" aria-label="Assign">${TKM.icons.assign}</button>
+                    <button type="button" class="table-icon-btn" data-edit-client="${c.id}" data-tooltip="Edit" title="Edit" aria-label="Edit">${TKM.icons.edit}</button>
+                    <button type="button" class="table-icon-btn" data-reset-client-pw="${c.id}" data-tooltip="Reset Password" title="Reset Password" aria-label="Reset Password">${TKM.icons.key}</button>
+                    <button type="button" class="table-icon-btn is-danger" data-del-client="${c.id}" data-tooltip="Delete" title="Delete" aria-label="Delete">${TKM.icons.trash}</button>
+                  </div>
+                </div>
+              </div>`
+                  )
+                  .join("")
+          }
         </div>
       </div>
     `;
@@ -3991,35 +4016,7 @@
         if (activeTab === "performance" && !["performance_updated", "task_updated", "project_updated"].includes(source)) {
           return;
         }
-        const downloadDbBtn = document.getElementById("download-db-json-btn");
-      if (downloadDbBtn && !downloadDbBtn.dataset.bound) {
-        downloadDbBtn.dataset.bound = "1";
-        downloadDbBtn.addEventListener("click", () =>
-          TKM.safeRun(async () => {
-            const dropdown = document.getElementById("font-settings-dropdown");
-            if (dropdown) dropdown.hidden = true;
-            const res = await fetch("/api/admin/database/export", { credentials: "include" });
-            if (!res.ok) {
-              const err = await res.json().catch(() => ({}));
-              throw new Error(err.error || "Failed to export database.");
-            }
-            const blob = await res.blob();
-            const disposition = res.headers.get("Content-Disposition") || "";
-            const match = disposition.match(/filename="([^"]+)"/);
-            const filename = match ? match[1] : `techkeymonk-database-${new Date().toISOString().slice(0, 10)}.json`;
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement("a");
-            a.href = url;
-            a.download = filename;
-            document.body.appendChild(a);
-            a.click();
-            a.remove();
-            URL.revokeObjectURL(url);
-            TKM.toast("Database JSON downloaded.");
-          })
-        );
-      }
-      loadAll();
+        loadAll(source);
       };
       initAdminWebPush();
       const adminAcctBtn = document.getElementById("admin-account-btn");

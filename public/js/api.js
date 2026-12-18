@@ -370,22 +370,23 @@
     const winX = window.scrollX;
     const winY = window.scrollY;
     const contentEl = document.getElementById("content-area");
+    const selector = ".table-wrap, .task-table-scroll, .emp-cards-grid, .client-cards-grid";
     const scrollers = contentEl
-      ? Array.from(contentEl.querySelectorAll(".table-wrap, .task-table-scroll")).map((el) => ({
+      ? Array.from(contentEl.querySelectorAll(selector)).map((el) => ({
           top: el.scrollTop,
           left: el.scrollLeft
         }))
       : [];
     fn();
     if (contentEl) {
-      Array.from(contentEl.querySelectorAll(".table-wrap, .task-table-scroll")).forEach((el, idx) => {
+      Array.from(contentEl.querySelectorAll(selector)).forEach((el, idx) => {
         if (scrollers[idx]) {
           el.scrollTop = scrollers[idx].top;
           el.scrollLeft = scrollers[idx].left;
         }
       });
     }
-    window.scrollTo(winX, winY);
+    window.scrollTo({ left: winX, top: winY, behavior: "instant" });
   }
 
   async function loadNotifications() {
