@@ -472,11 +472,14 @@ function buildPdfBuffer(docType, record, client) {
     }
 
     if ((isQuotation || isProforma || isFinalInvoice) && fs.existsSync(DOCUMENT_LAST_PAGE_PATH)) {
-      if (useQuotationBg) {
-        doc.removeListener("pageAdded", drawQuotationBg);
+      const FOOTER_START_Y = 615;
+      if (y > FOOTER_START_Y - 10) {
+        doc.addPage();
       }
-      doc.addPage({ margin: 0, size: "A4" });
+      doc.save();
+      doc.rect(0, FOOTER_START_Y, doc.page.width, doc.page.height - FOOTER_START_Y).clip();
       doc.image(DOCUMENT_LAST_PAGE_PATH, 0, 0, { width: doc.page.width, height: doc.page.height });
+      doc.restore();
     }
 
     doc.end();
@@ -748,30 +751,8 @@ async function buildDocxBuffer(docType, record, client) {
         ]
       };
 
-  const sections = [sectionConfig];
-  if ((isQuotation || isProforma || isFinalInvoice) && fs.existsSync(DOCUMENT_LAST_PAGE_PATH)) {
-    sections.push({
-      properties: {
-        page: {
-          margin: { top: 0, bottom: 0, left: 0, right: 0 }
-        }
-      },
-      children: [
-        new Paragraph({
-          children: [
-            new ImageRun({
-              type: "jpg",
-              data: fs.readFileSync(DOCUMENT_LAST_PAGE_PATH),
-              transformation: { width: 794, height: 1123 }
-            })
-          ]
-        })
-      ]
-    });
-  }
-
   const wordDoc = new Document({
-    sections
+    sections: [sectionConfig]
   });
 
   return Packer.toBuffer(wordDoc);
