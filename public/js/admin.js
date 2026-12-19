@@ -3036,13 +3036,16 @@
           <div class="form-group full" style="border-top:1px solid var(--color-border);padding-top:0.6rem;margin-top:0.2rem;">
             <label style="display:flex;align-items:center;gap:0.5rem;cursor:pointer;font-weight:600;font-size:0.85rem;">
               <input type="checkbox" id="qf-planb-toggle" style="width:auto;" ${isEdit && (() => { const pb = safeParse(q.plan_b_json, null); return pb && pb.enabled; })() ? "checked" : ""}>
-              <span>Include Plan B (Copy of Plan A with custom price)</span>
+              <span>Add Plan B (Optional)</span>
             </label>
           </div>
           <div class="form-group full" id="qf-planb-wrap" hidden style="background:rgba(37,99,235,0.04);border:1px solid rgba(37,99,235,0.2);border-radius:8px;padding:0.75rem;">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;flex-wrap:wrap;margin-bottom:0.5rem;">
-              <strong style="font-size:0.85rem;color:#2563eb;">Plan B — Enter Pricing Manually (Other details same as Plan A)</strong>
-              <button type="button" class="btn btn-outline btn-sm" id="qf-planb-copy-btn">Copy Prices from Plan A</button>
+              <div>
+                <strong style="font-size:0.88rem;color:#2563eb;">Plan B</strong>
+                <div style="font-size:0.76rem;color:var(--color-text-muted);">Same services &amp; terms as Plan A — enter prices below</div>
+              </div>
+              <button type="button" class="btn btn-outline btn-sm" id="qf-planb-copy-btn">Copy Plan A Prices</button>
             </div>
             <div id="qf-planb-items" style="display:flex;flex-direction:column;gap:0.5rem;"></div>
             <div id="qf-planb-totals" style="margin-top:0.6rem;font-size:0.85rem;font-weight:600;text-align:right;"></div>
@@ -3492,7 +3495,7 @@
         </div>
         ${
           hasPlanB
-            ? `<h4 style="margin:0.85rem 0 0.4rem;color:#2563eb;">Plan B (Alternative Pricing)</h4>
+            ? `<h4 style="margin:0.85rem 0 0.4rem;color:#2563eb;">Plan B</h4>
                ${renderItemsTable(planB.items, "#2563eb")}
                <div style="text-align:right;font-size:0.9rem;margin-bottom:0.85rem;">
                  <div>Plan B Subtotal: <strong>${TKM.formatINR(planB.subtotal || 0)}</strong></div>

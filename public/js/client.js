@@ -505,7 +505,7 @@
           ${hasPlanB ? `<h4 class="doc-type-quotation" style="margin-bottom:0.35rem;">Plan A</h4>` : ""}
           ${renderTbl(items, "#dc2626")}
           <div style="text-align:right;font-size:0.95rem;margin-bottom:0.75rem;">Total: <strong class="doc-type-quotation">${TKM.formatINR(q.grand_total)}</strong></div>
-          ${hasPlanB ? `<h4 style="color:#2563eb;margin-bottom:0.35rem;">Plan B (Alternative Pricing)</h4>${renderTbl(planB.items, "#2563eb")}<div style="text-align:right;font-size:0.95rem;margin-bottom:0.75rem;">Plan B Total: <strong style="color:#2563eb;">${TKM.formatINR(planB.grandTotal || 0)}</strong></div>` : ""}
+          ${hasPlanB ? `<h4 style="color:#2563eb;margin-bottom:0.35rem;">Plan B</h4>${renderTbl(planB.items, "#2563eb")}<div style="text-align:right;font-size:0.95rem;margin-bottom:0.75rem;">Plan B Total: <strong style="color:#2563eb;">${TKM.formatINR(planB.grandTotal || 0)}</strong></div>` : ""}
           <div style="display:flex;gap:0.5rem;flex-wrap:wrap;margin-top:0.85rem;">
             <a class="btn btn-primary btn-sm" href="/api/billing/quotations/${q.id}/download/pdf" target="_blank">Download PDF</a>
             <a class="btn btn-outline btn-sm" href="/api/billing/quotations/${q.id}/download/docx" target="_blank">Download DOCX</a>

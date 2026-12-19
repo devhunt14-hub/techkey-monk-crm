@@ -381,7 +381,7 @@ function buildPdfBuffer(docType, record, client) {
     if (hasPlanB) {
       y += 14;
       ensureSpace(76);
-      doc.fillColor("#2563EB").fontSize(11).font(fontBold).text("PLAN B (ALTERNATIVE PRICING)", 48, y);
+      doc.fillColor("#2563EB").fontSize(11).font(fontBold).text("PLAN B", 48, y);
       y += 18;
       drawTableHeader();
 
@@ -644,7 +644,7 @@ async function buildDocxBuffer(docType, record, client) {
             ? [
                 new Paragraph({ text: "" }),
                 new Paragraph({
-                  children: [new TextRun({ text: "PLAN B (ALTERNATIVE PRICING)", bold: true, font: "Poppins", size: 24, color: "2563EB" })]
+                  children: [new TextRun({ text: "PLAN B", bold: true, font: "Poppins", size: 24, color: "2563EB" })]
                 }),
                 new Table({
                   width: { size: 100, type: WidthType.PERCENTAGE },
