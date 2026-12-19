@@ -2391,11 +2391,9 @@ body.employee-portal .table-actions-inline {
   border: 1px solid rgba(234, 179, 8, 0.35);
 }
 
-/* Mobile Back/Forward History Buttons */
+/* Mobile Back/Forward History Buttons (hidden; swipe left/right active) */
 .mobile-history-nav {
-  display: none;
-  align-items: center;
-  gap: 0.25rem;
+  display: none !important;
 }
 
 .mobile-hist-btn {
@@ -2418,26 +2416,41 @@ body.employee-portal .table-actions-inline {
 
 /* Prevent 360-degree / diagonal free-pan on mobile leaderboard & tables */
 html,
-body {
+body,
+.app-shell,
+.main-wrap {
   overflow-x: hidden;
   max-width: 100%;
 }
 
 .perf-podium-grid,
-.perf-podium-card {
+.perf-podium-card,
+.card {
   touch-action: pan-y;
 }
 
 .table-wrap,
 .task-table-scroll {
+  overflow-x: auto;
+  overflow-y: hidden;
+  max-width: 100%;
   touch-action: pan-x pan-y;
-  overscroll-behavior-x: contain;
+  overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
+}
+
+@media (hover: none), (max-width: 900px) {
+  .perf-podium-card:hover,
+  .kpi-card:hover,
+  .client-card:hover,
+  .emp-card:hover {
+    transform: none !important;
+  }
 }
 
 @media (max-width: 900px) {
   .mobile-history-nav {
-    display: inline-flex;
+    display: none !important;
   }
 
   .topbar {

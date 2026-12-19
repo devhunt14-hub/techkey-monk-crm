@@ -1530,37 +1530,61 @@
           <h3>Projects (${cache.projects.length})</h3>
           <button class="btn btn-primary btn-sm" id="add-proj-btn">+ Assign New Project</button>
         </div>
-        <div class="table-wrap task-table-scroll">
-          <table class="data-table task-table-single">
-            <thead><tr><th>Project</th><th>Category</th><th>Client</th><th>Assigned To</th><th>Progress</th><th>Status</th><th>Live Link</th><th>Actions</th></tr></thead>
-            <tbody>
-              ${
-                cache.projects.length === 0
-                  ? `<tr><td colspan="8">No projects created yet.</td></tr>`
-                  : cache.projects
-                      .map(
-                        (p) => `
-                  <tr>
-                    <td><div class="task-cell-ellipsis" title="${TKM.esc(p.project_name)}"><strong>${TKM.esc(p.project_name)}</strong></div></td>
-                    <td>${TKM.esc(p.category)}</td>
-                    <td><div class="task-cell-ellipsis" title="${TKM.esc(p.company_name)}">${TKM.esc(p.company_name)}</div></td>
-                    <td>${TKM.esc(p.assigned_employee_name || "Unassigned")}</td>
-                    <td>${p.progress_percent}%</td>
-                    <td>${TKM.statusBadge(p.status)}</td>
-                    <td>${p.live_link ? `<a href="${TKM.esc(p.live_link)}" target="_blank" style="color:var(--color-accent);">Open &nearr;</a>` : "—"}</td>
-                    <td>
-                      <div class="table-actions-inline">
-                        <button type="button" class="table-icon-btn" data-proj-logs="${p.id}" data-tooltip="Logs (${p.completion_logs.length})" title="Logs (${p.completion_logs.length})" aria-label="Logs">${TKM.icons.logs}</button>
-                        <button type="button" class="table-icon-btn" data-edit-proj="${p.id}" data-tooltip="Edit" title="Edit" aria-label="Edit">${TKM.icons.edit}</button>
-                        <button type="button" class="table-icon-btn is-danger" data-del-proj="${p.id}" data-tooltip="Delete" title="Delete" aria-label="Delete">${TKM.icons.trash}</button>
-                      </div>
-                    </td>
-                  </tr>`
-                      )
-                      .join("")
-              }
-            </tbody>
-          </table>
+        <div class="emp-cards-grid">
+          ${
+            cache.projects.length === 0
+              ? `<p style="font-size:0.88rem;color:var(--color-text-muted);grid-column:1/-1;">No projects created yet.</p>`
+              : cache.projects
+                  .map(
+                    (p) => `
+              <div class="client-card">
+                <div class="emp-card-head">
+                  <div class="profile-avatar-lg" style="width:46px;height:46px;font-size:0.9rem;flex-shrink:0;">${TKM.esc((p.project_name || "PR").slice(0, 2).toUpperCase())}</div>
+                  <div class="emp-card-meta">
+                    <strong title="${TKM.esc(p.project_name)}">${TKM.esc(p.project_name)}</strong>
+                    <small title="${TKM.esc(p.category)}">${TKM.esc(p.category || "General")}</small>
+                  </div>
+                  ${TKM.statusBadge(p.status)}
+                </div>
+
+                <div class="client-card-details">
+                  <div class="client-card-row">
+                    <span>Client</span>
+                    <span class="client-card-val" title="${TKM.esc(p.company_name || "Internal")}">${TKM.esc(p.company_name || "Internal Project")}</span>
+                  </div>
+                  <div class="client-card-row">
+                    <span>Assigned To</span>
+                    <span class="client-card-val">${TKM.esc(p.assigned_employee_name || "Unassigned")}</span>
+                  </div>
+                  <div class="client-card-row">
+                    <span>Progress</span>
+                    <span class="client-card-val"><strong>${Number(p.progress_percent || 0)}%</strong></span>
+                  </div>
+                  <div class="perf-progress-track" style="margin:0.2rem 0 0.35rem;">
+                    <div class="perf-progress-fill" style="width:${Math.min(100, Math.max(0, Number(p.progress_percent || 0)))}%;"></div>
+                  </div>
+                  ${
+                    p.live_link
+                      ? `<div class="client-card-row">
+                          <span>Live Link</span>
+                          <a href="${TKM.esc(/^https?:\/\//i.test(p.live_link) ? p.live_link : `https://${p.live_link}`)}" target="_blank" rel="noopener noreferrer" style="color:var(--color-accent);font-weight:600;font-size:0.82rem;">Open &nearr;</a>
+                        </div>`
+                      : ""
+                  }
+                </div>
+
+                <div class="emp-card-footer">
+                  <small style="color:var(--color-text-muted);"><strong>${(p.completion_logs || []).length}</strong> Log${(p.completion_logs || []).length === 1 ? "" : "s"}</small>
+                  <div class="table-actions-inline">
+                    <button type="button" class="table-icon-btn" data-proj-logs="${p.id}" data-tooltip="Logs (${(p.completion_logs || []).length})" title="Logs (${(p.completion_logs || []).length})" aria-label="Logs">${TKM.icons.logs}</button>
+                    <button type="button" class="table-icon-btn" data-edit-proj="${p.id}" data-tooltip="Edit" title="Edit" aria-label="Edit">${TKM.icons.edit}</button>
+                    <button type="button" class="table-icon-btn is-danger" data-del-proj="${p.id}" data-tooltip="Delete" title="Delete" aria-label="Delete">${TKM.icons.trash}</button>
+                  </div>
+                </div>
+              </div>`
+                  )
+                  .join("")
+          }
         </div>
       </div>
     `;
@@ -3393,10 +3417,11 @@
         </div>`;
 
       TKM.openModal(
-        `Quotation Preview — ${q.quotation_number}`,
+        `Quotation #${q.id} — ${q.quotation_number}`,
         `
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.5rem;margin-bottom:0.85rem;padding-bottom:0.75rem;border-bottom:1px solid var(--color-border-light);">
           <div>
+            <div style="font-size:0.76rem;color:var(--color-text-muted);font-weight:600;">Quotation ID: #${q.id}</div>
             <strong class="doc-type-quotation" style="font-size:1.05rem;">${TKM.esc(q.quotation_number)}</strong>
             <div style="font-size:0.84rem;color:var(--color-text-muted);">Issued: ${TKM.esc(q.quotation_date || "—")} &bull; Valid Until: ${TKM.esc(q.validity_date || "—")}</div>
           </div>
@@ -3428,11 +3453,19 @@
         }
         ${termsList.length > 0 ? `<div style="margin-top:0.6rem;"><strong>Terms &amp; Conditions</strong><ol style="padding-left:1.2rem;font-size:0.84rem;color:var(--color-text-muted);margin-top:0.25rem;">${termsList.map((t) => `<li>${TKM.esc(t)}</li>`).join("")}</ol></div>` : ""}
         <div style="display:flex;gap:0.5rem;flex-wrap:wrap;margin-top:1rem;">
+          <button type="button" class="btn btn-dark btn-sm" id="qp-edit-btn">Edit Quotation</button>
           <a class="btn btn-primary btn-sm" href="/api/billing/quotations/${q.id}/download/pdf" target="_blank">Download PDF</a>
           <a class="btn btn-outline btn-sm" href="/api/billing/quotations/${q.id}/download/docx" target="_blank">Download DOCX</a>
         </div>`,
         { wide: true }
       );
+      const qpEditBtn = document.getElementById("qp-edit-btn");
+      if (qpEditBtn) {
+        qpEditBtn.addEventListener("click", () => {
+          TKM.closeModal();
+          openQuotationModal(q);
+        });
+      }
     }
 
     const toggleQuotesBtn = document.getElementById("toggle-all-quotes-btn");
