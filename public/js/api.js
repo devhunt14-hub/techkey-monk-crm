@@ -645,6 +645,16 @@
     if (fwdBtn) fwdBtn.disabled = navHistory.index < 0 || navHistory.index >= navHistory.stack.length - 1;
   }
 
+  function playSwipeSlideIn(delta) {
+    const content = document.getElementById("content-area");
+    if (!content) return;
+    content.classList.remove("is-swiping", "is-swipe-settling", "is-slide-in-left", "is-slide-in-right");
+    content.style.transform = "";
+    content.style.opacity = "";
+    void content.offsetWidth;
+    content.classList.add(delta < 0 ? "is-slide-in-left" : "is-slide-in-right");
+  }
+
   function navigateHistory(delta) {
     if (!navHistory.onSelect) return;
     const nextIdx = navHistory.index + delta;
@@ -652,7 +662,15 @@
     navHistory.index = nextIdx;
     navHistory.suppressPush = true;
     updateMobileHistoryButtons();
+    try {
+      window.history.replaceState({ tkmTab: navHistory.stack[nextIdx], tkmIdx: nextIdx }, "");
+    } catch {
+      // Ignore history errors
+    }
     navHistory.onSelect(navHistory.stack[nextIdx]);
+    if (window.innerWidth <= 900) {
+      playSwipeSlideIn(delta);
+    }
   }
 
   function bindMobileSwipeHistory() {
@@ -664,48 +682,179 @@
     if (backBtn) backBtn.addEventListener("click", () => navigateHistory(-1));
     if (fwdBtn) fwdBtn.addEventListener("click", () => navigateHistory(1));
 
+    window.addEventListener("popstate", (e) => {
+      if (!navHistory.onSelect) return;
+      const st = e.state;
+      if (!st || typeof st.tkmIdx !== "number") return;
+      if (st.tkmIdx < 0 || st.tkmIdx >= navHistory.stack.length) return;
+      const delta = st.tkmIdx - navHistory.index;
+      navHistory.index = st.tkmIdx;
+      navHistory.suppressPush = true;
+      updateMobileHistoryButtons();
+      navHistory.onSelect(navHistory.stack[st.tkmIdx]);
+      if (window.innerWidth <= 900 && delta !== 0) {
+        playSwipeSlideIn(delta);
+      }
+    });
+
+    let indicatorEl = null;
+    function getIndicator() {
+      if (!indicatorEl) {
+        indicatorEl = document.createElement("div");
+        indicatorEl.className = "tkm-swipe-indicator";
+        indicatorEl.setAttribute("aria-hidden", "true");
+        document.body.appendChild(indicatorEl);
+      }
+      return indicatorEl;
+    }
+
+    function hideIndicator() {
+      if (indicatorEl) {
+        indicatorEl.classList.remove("is-visible", "is-left", "is-right");
+      }
+    }
+
     let startX = 0;
     let startY = 0;
-    let startTarget = null;
+    let startTime = 0;
+    let lastDx = 0;
+    let lockAxis = null; // null | "horizontal" | "vertical"
+    let activeTouch = false;
+    let rafId = 0;
+
+    function resetContentTransform(animate) {
+      const content = document.getElementById("content-area");
+      if (!content) return;
+      content.classList.remove("is-swiping");
+      if (animate) {
+        content.classList.add("is-swipe-settling");
+        content.style.transform = "translate3d(0, 0, 0)";
+        content.style.opacity = "1";
+        setTimeout(() => {
+          content.classList.remove("is-swipe-settling");
+          content.style.transform = "";
+          content.style.opacity = "";
+        }, 210);
+      } else {
+        content.classList.remove("is-swipe-settling");
+        content.style.transform = "";
+        content.style.opacity = "";
+      }
+    }
 
     document.addEventListener(
       "touchstart",
       (e) => {
+        activeTouch = false;
+        lockAxis = null;
+        lastDx = 0;
         if (!e.touches || e.touches.length !== 1) return;
-        startX = e.touches[0].clientX;
-        startY = e.touches[0].clientY;
-        startTarget = e.target;
-      },
-      { passive: true }
-    );
-
-    document.addEventListener(
-      "touchend",
-      (e) => {
-        if (!e.changedTouches || e.changedTouches.length !== 1) return;
         if (window.innerWidth > 900) return;
         const modal = document.getElementById("app-modal");
         if (modal && !modal.hidden) return;
         const sidebar = document.getElementById("sidebar");
         if (sidebar && sidebar.classList.contains("is-open")) return;
-        if (startTarget && startTarget.closest(".table-wrap, .perf-bar-chart, input, select, textarea")) return;
-        // Avoid conflicting with iOS Safari edge-back gesture on very left edge
-        if (startX < 24) return;
-
-        const dx = e.changedTouches[0].clientX - startX;
-        const dy = e.changedTouches[0].clientY - startY;
-        if (Math.abs(dx) < 65 || Math.abs(dy) > 45 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
-
-        if (dx < 0) {
-          // Swipe Left -> previously viewed option (Backward)
-          navigateHistory(-1);
-        } else {
-          // Swipe Right -> Forward
-          navigateHistory(1);
+        const target = e.target;
+        if (target && target.closest(".table-wrap, .task-table-scroll, .perf-bar-chart, input, select, textarea, button, a, [data-dl-menu]")) {
+          return;
         }
+        startX = e.touches[0].clientX;
+        startY = e.touches[0].clientY;
+        startTime = Date.now();
+        activeTouch = true;
       },
       { passive: true }
     );
+
+    document.addEventListener(
+      "touchmove",
+      (e) => {
+        if (!activeTouch || !e.touches || e.touches.length !== 1) return;
+        const dx = e.touches[0].clientX - startX;
+        const dy = e.touches[0].clientY - startY;
+
+        if (!lockAxis) {
+          if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+          if (Math.abs(dy) >= Math.abs(dx) * 0.85) {
+            lockAxis = "vertical";
+            activeTouch = false;
+            return;
+          }
+          lockAxis = "horizontal";
+        }
+
+        if (lockAxis !== "horizontal") return;
+        lastDx = dx;
+
+        const canBack = navHistory.index > 0;
+        const canForward = navHistory.index >= 0 && navHistory.index < navHistory.stack.length - 1;
+        const goingBack = dx > 0;
+        const allowed = goingBack ? canBack : canForward;
+
+        if (rafId) cancelAnimationFrame(rafId);
+        rafId = requestAnimationFrame(() => {
+          const content = document.getElementById("content-area");
+          if (!content) return;
+          content.classList.remove("is-swipe-settling", "is-slide-in-left", "is-slide-in-right");
+          content.classList.add("is-swiping");
+
+          const offset = allowed ? Math.max(-110, Math.min(110, dx * 0.55)) : Math.max(-18, Math.min(18, dx * 0.14));
+          content.style.transform = `translate3d(${offset}px, 0, 0)`;
+          content.style.opacity = allowed ? String(Math.max(0.82, 1 - Math.abs(offset) / 480)) : "1";
+
+          const ind = getIndicator();
+          if (allowed && Math.abs(dx) >= 28) {
+            ind.className = `tkm-swipe-indicator is-visible ${goingBack ? "is-left" : "is-right"}`;
+            ind.innerHTML = goingBack ? "&lsaquo; Back" : "Forward &rsaquo;";
+          } else {
+            hideIndicator();
+          }
+        });
+      },
+      { passive: true }
+    );
+
+    function finishSwipe() {
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      hideIndicator();
+      if (!activeTouch || lockAxis !== "horizontal") {
+        activeTouch = false;
+        lockAxis = null;
+        return;
+      }
+      activeTouch = false;
+      lockAxis = null;
+
+      const dx = lastDx;
+      const elapsed = Math.max(1, Date.now() - startTime);
+      const velocity = Math.abs(dx) / elapsed;
+      const isEdgeLeft = startX <= 36;
+      const isEdgeRight = startX >= window.innerWidth - 36;
+      const threshold = isEdgeLeft || isEdgeRight ? 50 : 68;
+      const triggered = Math.abs(dx) >= threshold || (velocity > 0.45 && Math.abs(dx) >= 35);
+
+      const canBack = navHistory.index > 0;
+      const canForward = navHistory.index >= 0 && navHistory.index < navHistory.stack.length - 1;
+
+      if (triggered && dx > 0 && canBack) {
+        navigateHistory(-1);
+      } else if (triggered && dx < 0 && canForward) {
+        navigateHistory(1);
+      } else {
+        resetContentTransform(true);
+      }
+    }
+
+    document.addEventListener("touchend", finishSwipe, { passive: true });
+    document.addEventListener("touchcancel", () => {
+      activeTouch = false;
+      lockAxis = null;
+      hideIndicator();
+      resetContentTransform(true);
+    }, { passive: true });
   }
 
   function renderNav(tabs, activeId, onSelect) {
@@ -715,10 +864,23 @@
 
     if (navHistory.suppressPush) {
       navHistory.suppressPush = false;
+    } else if (navHistory.stack.length === 0) {
+      navHistory.stack = [activeId];
+      navHistory.index = 0;
+      try {
+        window.history.replaceState({ tkmTab: activeId, tkmIdx: 0 }, "");
+      } catch {
+        // Ignore history errors
+      }
     } else if (navHistory.stack[navHistory.index] !== activeId) {
       navHistory.stack = navHistory.stack.slice(0, navHistory.index + 1);
       navHistory.stack.push(activeId);
       navHistory.index = navHistory.stack.length - 1;
+      try {
+        window.history.pushState({ tkmTab: activeId, tkmIdx: navHistory.index }, "");
+      } catch {
+        // Ignore history errors
+      }
     }
     updateMobileHistoryButtons();
 
