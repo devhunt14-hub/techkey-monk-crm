@@ -2766,7 +2766,7 @@
       <div class="card">
         <div class="card-header">
           <h3><span class="doc-type-quotation">Quotations</span> (${allQuotes.length})</h3>
-          <button class="btn btn-primary btn-sm" id="new-quote-btn">+ Create <span class="doc-type-quotation" style="color:#fff;">Quotation</span></button>
+          <button class="btn btn-primary btn-sm" id="new-quote-btn">+ Create <strong style="font-weight:800;">Quotation</strong></button>
         </div>
         <div class="quote-table-desktop">
           <div class="table-wrap task-table-scroll">
