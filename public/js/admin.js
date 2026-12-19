@@ -125,7 +125,7 @@
       renderCurrent();
     });
     document.getElementById("topbar-title").textContent =
-      `Admin Dashboard — ${TABS.find((t) => t.id === activeTab).label}`;
+      TABS.find((t) => t.id === activeTab).label;
 
     if (activeTab === "overview") renderOverview();
     else if (activeTab === "clients") renderClients();
