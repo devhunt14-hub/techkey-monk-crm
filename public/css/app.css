@@ -1352,20 +1352,25 @@ body.employee-portal .table-actions-inline {
   align-items: center;
   justify-content: space-between;
   gap: 0.6rem;
+  min-width: 0;
+  width: 100%;
 }
 
 .client-card-row > span:first-child {
   color: var(--color-text-muted);
   font-size: 0.77rem;
   flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .client-card-val {
+  flex: 1;
   min-width: 0;
   text-align: right;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  word-break: normal;
 }
 
 .emp-card-head {
@@ -1413,6 +1418,12 @@ body.employee-portal .table-actions-inline {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.75rem 1rem;
   font-size: 0.86rem;
+  min-width: 0;
+  width: 100%;
+}
+
+.emp-profile-field {
+  min-width: 0;
 }
 
 .emp-profile-field span {
@@ -1422,11 +1433,21 @@ body.employee-portal .table-actions-inline {
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--color-text-muted);
+  white-space: nowrap;
 }
 
 .emp-profile-field strong {
+  display: block;
   color: var(--color-text-main);
-  word-break: break-word;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  word-break: normal;
+}
+
+.emp-profile-field[style*="grid-column"] strong {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .data-table {
@@ -2105,6 +2126,33 @@ body.employee-portal .table-actions-inline {
 @media (max-width: 600px) {
   .emp-profile-grid {
     grid-template-columns: 1fr;
+    gap: 0.2rem;
+  }
+
+  .emp-profile-field {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.42rem 0;
+    border-bottom: 1px solid rgba(18, 22, 32, 0.06);
+  }
+
+  .emp-profile-field strong {
+    flex: 1;
+    min-width: 0;
+    text-align: right;
+  }
+
+  .emp-profile-field[style*="grid-column"] {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.2rem;
+  }
+
+  .emp-profile-field[style*="grid-column"] strong {
+    width: 100%;
+    text-align: left;
   }
 
   .project-meta-grid {
@@ -2560,14 +2608,26 @@ body,
   }
 
   .client-assign-inline {
+    flex: 1;
     min-width: 0;
     max-width: 100%;
-    width: 100%;
+    width: auto;
+    justify-content: flex-end;
   }
 
   .client-assign-select {
     min-width: 0;
     max-width: 100%;
+  }
+
+  .emp-card .task-cell-ellipsis {
+    flex: 1;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .modal-body {
+    overflow-x: hidden;
   }
 
   .quote-card-actions {
