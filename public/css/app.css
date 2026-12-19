@@ -2447,11 +2447,9 @@ body.employee-portal .table-actions-inline {
   border: 1px solid rgba(234, 179, 8, 0.35);
 }
 
-/* Back/Forward History Arrow Buttons */
+/* Mobile Back/Forward History Arrow Buttons (hidden on desktop, visible on mobile) */
 .mobile-history-nav {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.3rem;
+  display: none;
 }
 
 .mobile-hist-btn {
