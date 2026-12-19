@@ -2447,9 +2447,11 @@ body.employee-portal .table-actions-inline {
   border: 1px solid rgba(234, 179, 8, 0.35);
 }
 
-/* Mobile Back/Forward History Buttons (hidden; swipe left/right active) */
+/* Back/Forward History Arrow Buttons */
 .mobile-history-nav {
-  display: none !important;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
 }
 
 .mobile-hist-btn {
@@ -2463,6 +2465,11 @@ body.employee-portal .table-actions-inline {
   align-items: center;
   justify-content: center;
   transition: opacity var(--transition-fast), background var(--transition-fast);
+}
+
+.mobile-hist-btn:not(:disabled):hover {
+  background-color: var(--color-surface-light);
+  border-color: rgba(18, 22, 32, 0.28);
 }
 
 .mobile-hist-btn:disabled {
@@ -2505,7 +2512,9 @@ body,
 
 @media (max-width: 900px) {
   .mobile-history-nav {
-    display: none !important;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
   }
 
   .topbar {
