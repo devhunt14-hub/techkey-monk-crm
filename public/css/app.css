@@ -1364,13 +1364,15 @@ body.employee-portal .table-actions-inline {
 }
 
 .client-card-val {
-  flex: 1;
+  flex: 1 1 0%;
   min-width: 0;
+  max-width: 100%;
   text-align: right;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   word-break: normal;
+  -webkit-text-size-adjust: 100%;
 }
 
 .emp-card-head {
@@ -2134,14 +2136,23 @@ body.employee-portal .table-actions-inline {
     align-items: center;
     justify-content: space-between;
     gap: 0.75rem;
+    min-width: 0;
+    width: 100%;
     padding: 0.42rem 0;
     border-bottom: 1px solid rgba(18, 22, 32, 0.06);
   }
 
+  .emp-profile-field span {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+
   .emp-profile-field strong {
-    flex: 1;
+    flex: 1 1 0%;
     min-width: 0;
+    max-width: 100%;
     text-align: right;
+    -webkit-text-size-adjust: 100%;
   }
 
   .emp-profile-field[style*="grid-column"] {
@@ -2608,7 +2619,7 @@ body,
   }
 
   .client-assign-inline {
-    flex: 1;
+    flex: 1 1 0%;
     min-width: 0;
     max-width: 100%;
     width: auto;
@@ -2616,18 +2627,25 @@ body,
   }
 
   .client-assign-select {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    font-size: 16px;
+  }
+
+  .emp-card .task-cell-ellipsis {
+    flex: 1 1 0%;
     min-width: 0;
     max-width: 100%;
   }
 
-  .emp-card .task-cell-ellipsis {
-    flex: 1;
-    min-width: 0;
-    max-width: 100%;
+  .modal-backdrop {
+    padding: max(0.6rem, env(safe-area-inset-top)) max(0.6rem, env(safe-area-inset-right)) max(0.6rem, env(safe-area-inset-bottom)) max(0.6rem, env(safe-area-inset-left));
   }
 
   .modal-body {
     overflow-x: hidden;
+    -webkit-overflow-scrolling: touch;
   }
 
   .quote-card-actions {
@@ -2638,8 +2656,8 @@ body,
   }
 
   .modal-panel {
-    width: calc(100vw - 1.2rem);
+    width: 100%;
     max-width: 100%;
-    margin: 0.6rem;
+    margin: 0;
   }
 }
