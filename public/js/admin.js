@@ -2796,8 +2796,8 @@
                       <td>
                         <div class="table-actions-inline">
                           <button type="button" class="table-icon-btn" data-view-q="${q.id}" data-tooltip="View Quotation" title="View Quotation" aria-label="View Quotation">${TKM.icons.eye}</button>
-                          <a class="table-icon-btn" href="/api/billing/quotations/${q.id}/download/pdf" target="_blank" data-tooltip="Download PDF" title="Download PDF" aria-label="Download PDF">${TKM.icons.pdf}</a>
-                          <a class="table-icon-btn" href="/api/billing/quotations/${q.id}/download/docx" target="_blank" data-tooltip="Download DOCX" title="Download DOCX" aria-label="Download DOCX">${TKM.icons.docx}</a>
+                          <button type="button" class="table-icon-btn" data-dl-menu data-pdf-url="/api/billing/quotations/${q.id}/download/pdf" data-docx-url="/api/billing/quotations/${q.id}/download/docx" data-tooltip="Download" title="Download" aria-label="Download" aria-haspopup="menu" aria-expanded="false">${TKM.icons.download}</button>
+                          <button type="button" class="table-icon-btn is-whatsapp" data-wa-q="${q.id}" data-tooltip="Share PDF on WhatsApp" title="Share PDF on WhatsApp" aria-label="Share PDF on WhatsApp">${TKM.icons.whatsapp}</button>
                           <button type="button" class="table-icon-btn" data-edit-q="${q.id}" data-tooltip="Edit" title="Edit" aria-label="Edit">${TKM.icons.edit}</button>
                           ${q.status === "Draft" ? `<button type="button" class="table-icon-btn" data-send-q="${q.id}" data-tooltip="Send" title="Send" aria-label="Send">${TKM.icons.send}</button>` : ""}
                           ${!q.admin_verified ? `<button type="button" class="table-icon-btn" data-proforma="${q.id}" data-tooltip="Convert to Pro Forma" title="Convert to Pro Forma" aria-label="Convert to Pro Forma">${TKM.icons.arrowRight}</button>` : ""}
@@ -2851,8 +2851,8 @@
                 </div>
                 <div class="quote-card-actions">
                   <button type="button" class="table-icon-btn" data-view-q="${q.id}" title="View Quotation" aria-label="View Quotation">${TKM.icons.eye}</button>
-                  <a class="table-icon-btn" href="/api/billing/quotations/${q.id}/download/pdf" target="_blank" title="Download PDF" aria-label="Download PDF">${TKM.icons.pdf}</a>
-                  <a class="table-icon-btn" href="/api/billing/quotations/${q.id}/download/docx" target="_blank" title="Download DOCX" aria-label="Download DOCX">${TKM.icons.docx}</a>
+                  <button type="button" class="table-icon-btn" data-dl-menu data-pdf-url="/api/billing/quotations/${q.id}/download/pdf" data-docx-url="/api/billing/quotations/${q.id}/download/docx" title="Download" aria-label="Download" aria-haspopup="menu" aria-expanded="false">${TKM.icons.download}</button>
+                  <button type="button" class="table-icon-btn is-whatsapp" data-wa-q="${q.id}" title="Share PDF on WhatsApp" aria-label="Share PDF on WhatsApp">${TKM.icons.whatsapp}</button>
                   <button type="button" class="table-icon-btn" data-edit-q="${q.id}" title="Edit" aria-label="Edit">${TKM.icons.edit}</button>
                   ${q.status === "Draft" ? `<button type="button" class="table-icon-btn" data-send-q="${q.id}" title="Send" aria-label="Send">${TKM.icons.send}</button>` : ""}
                   ${!q.admin_verified ? `<button type="button" class="table-icon-btn" data-proforma="${q.id}" title="Convert to Pro Forma" aria-label="Convert to Pro Forma">${TKM.icons.arrowRight}</button>` : ""}
@@ -2902,8 +2902,8 @@
                     <td>${TKM.statusBadge(inv.status)}</td>
                     <td>
                       <div class="table-actions-inline">
-                        <a class="table-icon-btn" href="/api/billing/invoices/${inv.id}/download/pdf" target="_blank" data-tooltip="Download PDF" title="Download PDF" aria-label="Download PDF">${TKM.icons.pdf}</a>
-                        <a class="table-icon-btn" href="/api/billing/invoices/${inv.id}/download/docx" target="_blank" data-tooltip="Download DOCX" title="Download DOCX" aria-label="Download DOCX">${TKM.icons.docx}</a>
+                        <button type="button" class="table-icon-btn" data-dl-menu data-pdf-url="/api/billing/invoices/${inv.id}/download/pdf" data-docx-url="/api/billing/invoices/${inv.id}/download/docx" data-tooltip="Download" title="Download" aria-label="Download" aria-haspopup="menu" aria-expanded="false">${TKM.icons.download}</button>
+                        <button type="button" class="table-icon-btn is-whatsapp" data-wa-inv="${inv.id}" data-tooltip="Share PDF on WhatsApp" title="Share PDF on WhatsApp" aria-label="Share PDF on WhatsApp">${TKM.icons.whatsapp}</button>
                         <button type="button" class="table-icon-btn" data-edit-inv="${inv.id}" data-tooltip="Edit" title="Edit" aria-label="Edit">${TKM.icons.edit}</button>
                         ${isProforma && inv.status !== "Paid" ? `<button type="button" class="table-icon-btn" data-final="${inv.id}" data-tooltip="Convert to Final" title="Convert to Final" aria-label="Convert to Final">${TKM.icons.arrowRight}</button>` : ""}
                         <button type="button" class="table-icon-btn is-danger" data-del-inv="${inv.id}" data-tooltip="Delete" title="Delete" aria-label="Delete">${TKM.icons.trash}</button>
@@ -3507,8 +3507,8 @@
         ${termsList.length > 0 ? `<div style="margin-top:0.6rem;"><strong>Terms &amp; Conditions</strong><ol style="padding-left:1.2rem;font-size:0.84rem;color:var(--color-text-muted);margin-top:0.25rem;">${termsList.map((t) => `<li>${TKM.esc(t)}</li>`).join("")}</ol></div>` : ""}
         <div style="display:flex;gap:0.5rem;flex-wrap:wrap;margin-top:1rem;">
           <button type="button" class="btn btn-dark btn-sm" id="qp-edit-btn">Edit Quotation</button>
-          <a class="btn btn-primary btn-sm" href="/api/billing/quotations/${q.id}/download/pdf" target="_blank">Download PDF</a>
-          <a class="btn btn-outline btn-sm" href="/api/billing/quotations/${q.id}/download/docx" target="_blank">Download DOCX</a>
+          <button type="button" class="btn btn-primary btn-sm" data-dl-menu data-pdf-url="/api/billing/quotations/${q.id}/download/pdf" data-docx-url="/api/billing/quotations/${q.id}/download/docx" aria-haspopup="menu" aria-expanded="false" style="display:inline-flex;align-items:center;gap:0.35rem;">${TKM.icons.download} <span>Download</span></button>
+          <button type="button" class="btn btn-whatsapp btn-sm" id="qp-whatsapp-btn" style="display:inline-flex;align-items:center;gap:0.35rem;">${TKM.icons.whatsapp} <span>Share PDF on WhatsApp</span></button>
         </div>`,
         { wide: true }
       );
@@ -3519,6 +3519,41 @@
           openQuotationModal(q);
         });
       }
+      const qpWaBtn = document.getElementById("qp-whatsapp-btn");
+      if (qpWaBtn) {
+        qpWaBtn.addEventListener("click", () => TKM.safeRun(() => shareQuotationPdfWhatsApp(q)));
+      }
+    }
+
+    function resolveBillingPhone(record) {
+      let billTo = {};
+      try { billTo = record.bill_to_json ? JSON.parse(record.bill_to_json) : {}; } catch { billTo = {}; }
+      const client = record.client_id ? (cache.clients || []).find((c) => c.id === record.client_id) : null;
+      return billTo.phone || (client && (client.phone || client.phone_2)) || "";
+    }
+
+    function shareQuotationPdfWhatsApp(q) {
+      const recipient = q.company_name || q.client_name || "there";
+      return TKM.sharePdfViaWhatsApp({
+        pdfUrl: `/api/billing/quotations/${q.id}/download/pdf`,
+        fileName: `${q.quotation_number}.pdf`,
+        title: `Quotation ${q.quotation_number}`,
+        text: `Hello ${recipient}, please find attached Quotation ${q.quotation_number} for ${TKM.formatINR(q.grand_total)}.`,
+        phone: resolveBillingPhone(q)
+      });
+    }
+
+    function shareInvoicePdfWhatsApp(inv) {
+      const isProforma = inv.invoice_type === "PROFORMA";
+      const docLabel = isProforma ? "Pro Forma Invoice" : "Tax Invoice";
+      const recipient = inv.company_name || inv.client_name || "there";
+      return TKM.sharePdfViaWhatsApp({
+        pdfUrl: `/api/billing/invoices/${inv.id}/download/pdf`,
+        fileName: `${inv.invoice_number}.pdf`,
+        title: `${docLabel} ${inv.invoice_number}`,
+        text: `Hello ${recipient}, please find attached ${docLabel} ${inv.invoice_number} for ${TKM.formatINR(inv.grand_total)}.`,
+        phone: resolveBillingPhone(inv)
+      });
     }
 
     const toggleQuotesBtn = document.getElementById("toggle-all-quotes-btn");
@@ -3535,6 +3570,26 @@
         const q = cache.quotations.find((x) => x.id === qid);
         if (q) openQuotationPreviewModal(q);
       })
+    );
+
+    TKM.els.contentArea.querySelectorAll("[data-wa-q]").forEach((btn) =>
+      btn.addEventListener("click", () =>
+        TKM.safeRun(async () => {
+          const qid = Number(btn.dataset.waQ);
+          const q = cache.quotations.find((x) => x.id === qid);
+          if (q) await shareQuotationPdfWhatsApp(q);
+        })
+      )
+    );
+
+    TKM.els.contentArea.querySelectorAll("[data-wa-inv]").forEach((btn) =>
+      btn.addEventListener("click", () =>
+        TKM.safeRun(async () => {
+          const iid = Number(btn.dataset.waInv);
+          const inv = cache.invoices.find((x) => x.id === iid);
+          if (inv) await shareInvoicePdfWhatsApp(inv);
+        })
+      )
     );
 
     document.getElementById("new-quote-btn").addEventListener("click", () => openQuotationModal(null));

@@ -1224,6 +1224,62 @@ body.employee-portal .table-actions-inline {
   border-color: var(--color-accent);
 }
 
+.table-icon-btn.is-whatsapp {
+  background-color: #ecfdf3;
+  color: #16a34a;
+  border-color: rgba(22, 163, 74, 0.45);
+}
+
+.table-icon-btn.is-whatsapp:hover {
+  background-color: #16a34a;
+  color: #fff;
+  border-color: #16a34a;
+}
+
+.btn-whatsapp {
+  background-color: #16a34a;
+  color: #fff;
+  border: 1px solid #16a34a;
+}
+
+.btn-whatsapp:hover {
+  background-color: #15803d;
+  border-color: #15803d;
+  color: #fff;
+}
+
+.tkm-dropdown-menu {
+  position: fixed;
+  z-index: 2200;
+  min-width: 185px;
+  background-color: #fff;
+  border: 1px solid var(--color-border-light);
+  border-radius: var(--radius-md);
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.16);
+  padding: 0.35rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.tkm-dropdown-item {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.5rem 0.7rem;
+  border-radius: var(--radius-sm);
+  color: var(--color-text-main);
+  font-size: 0.84rem;
+  font-weight: 600;
+  text-decoration: none;
+  transition: background-color var(--transition-fast), color var(--transition-fast);
+}
+
+.tkm-dropdown-item:hover {
+  background-color: var(--color-surface-light);
+  color: var(--color-primary-dark);
+}
+
 [data-tooltip] {
   position: relative;
 }

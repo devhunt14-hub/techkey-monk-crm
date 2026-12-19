@@ -1118,6 +1118,173 @@
     }
   }
 
+  function normalizeWhatsAppPhone(phone) {
+    const digits = String(phone || "").replace(/\D/g, "");
+    if (!digits) return "";
+    if (digits.length === 10) return `91${digits}`;
+    if (digits.length === 11 && digits.startsWith("0")) return `91${digits.slice(1)}`;
+    return digits;
+  }
+
+  function triggerBlobDownload(blob, fileName) {
+    const blobUrl = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = blobUrl;
+    a.download = fileName;
+    a.style.display = "none";
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+      document.body.removeChild(a);
+      URL.revokeObjectURL(blobUrl);
+    }, 1500);
+  }
+
+  async function sharePdfViaWhatsApp({ pdfUrl, fileName, title, text, phone }) {
+    const rawName = String(fileName || "document.pdf");
+    const safeFileName = rawName.toLowerCase().endsWith(".pdf") ? rawName : `${rawName}.pdf`;
+
+    toast("Preparing PDF for WhatsApp...");
+    const res = await fetch(pdfUrl, {
+      credentials: "same-origin",
+      cache: "no-store"
+    });
+    if (!res.ok) {
+      let errMsg = `Failed to generate PDF (${res.status})`;
+      try {
+        const errData = await res.json();
+        if (errData && errData.error) errMsg = errData.error;
+      } catch {
+        // Ignore non-JSON error body
+      }
+      throw new Error(errMsg);
+    }
+
+    const blob = await res.blob();
+    const pdfBlob = blob.type === "application/pdf" ? blob : new Blob([blob], { type: "application/pdf" });
+    const file = typeof File === "function" ? new File([pdfBlob], safeFileName, { type: "application/pdf" }) : null;
+
+    if (file && navigator.canShare && navigator.share && navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({
+          files: [file],
+          title: title || safeFileName,
+          text: text || ""
+        });
+        toast("PDF shared.");
+        return;
+      } catch (err) {
+        if (err && err.name === "AbortError") {
+          return;
+        }
+        // Fall back to download + WhatsApp link if native share fails
+      }
+    }
+
+    triggerBlobDownload(pdfBlob, safeFileName);
+    const normalizedPhone = normalizeWhatsAppPhone(phone);
+    const encodedText = encodeURIComponent(text || "");
+    const waUrl = normalizedPhone
+      ? `https://wa.me/${normalizedPhone}?text=${encodedText}`
+      : `https://wa.me/?text=${encodedText}`;
+
+    const popup = window.open(waUrl, "_blank", "noopener,noreferrer");
+    if (!popup) {
+      openModal(
+        "Share PDF on WhatsApp",
+        `
+        <p style="font-size:0.9rem;margin-bottom:0.85rem;">
+          <strong>${esc(safeFileName)}</strong> has been downloaded to your device. Open WhatsApp below and attach the downloaded PDF to the chat.
+        </p>
+        <div style="display:flex;gap:0.5rem;flex-wrap:wrap;">
+          <a class="btn btn-whatsapp btn-sm" href="${esc(waUrl)}" target="_blank" rel="noopener noreferrer">Open WhatsApp</a>
+          <button type="button" class="btn btn-outline btn-sm" id="wa-fallback-close">Close</button>
+        </div>`
+      );
+      const closeBtn = document.getElementById("wa-fallback-close");
+      if (closeBtn) closeBtn.addEventListener("click", closeModal);
+    } else {
+      toast(`PDF downloaded (${safeFileName}). Attach it in the opened WhatsApp chat.`);
+    }
+  }
+
+  let activeDownloadMenu = null;
+  let activeDownloadTrigger = null;
+
+  function closeDownloadMenu() {
+    if (activeDownloadMenu) {
+      activeDownloadMenu.remove();
+      activeDownloadMenu = null;
+    }
+    if (activeDownloadTrigger) {
+      activeDownloadTrigger.setAttribute("aria-expanded", "false");
+      activeDownloadTrigger = null;
+    }
+  }
+
+  function openDownloadMenu(triggerBtn) {
+    const pdfUrl = triggerBtn.getAttribute("data-pdf-url") || "";
+    const docxUrl = triggerBtn.getAttribute("data-docx-url") || "";
+    if (!pdfUrl && !docxUrl) return;
+
+    const isSameTrigger = activeDownloadTrigger === triggerBtn;
+    closeDownloadMenu();
+    if (isSameTrigger) return;
+
+    const menu = document.createElement("div");
+    menu.className = "tkm-dropdown-menu";
+    menu.setAttribute("role", "menu");
+    menu.innerHTML = `
+      ${pdfUrl ? `<a class="tkm-dropdown-item" role="menuitem" href="${esc(pdfUrl)}" target="_blank" rel="noopener noreferrer">${window.TKM.icons.pdf}<span>Download as PDF</span></a>` : ""}
+      ${docxUrl ? `<a class="tkm-dropdown-item" role="menuitem" href="${esc(docxUrl)}" target="_blank" rel="noopener noreferrer">${window.TKM.icons.docx}<span>Download as DOCX</span></a>` : ""}
+    `;
+    document.body.appendChild(menu);
+
+    const rect = triggerBtn.getBoundingClientRect();
+    const menuRect = menu.getBoundingClientRect();
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    let top = rect.bottom + 6;
+    if (top + menuRect.height > vh - 8) {
+      top = Math.max(8, rect.top - menuRect.height - 6);
+    }
+    let left = rect.right - menuRect.width;
+    if (left < 8) left = Math.min(vw - menuRect.width - 8, rect.left);
+    left = Math.max(8, Math.min(left, vw - menuRect.width - 8));
+
+    menu.style.top = `${Math.round(top)}px`;
+    menu.style.left = `${Math.round(left)}px`;
+
+    triggerBtn.setAttribute("aria-expanded", "true");
+    activeDownloadMenu = menu;
+    activeDownloadTrigger = triggerBtn;
+
+    menu.querySelectorAll("a").forEach((link) => {
+      link.addEventListener("click", () => {
+        setTimeout(closeDownloadMenu, 60);
+      });
+    });
+  }
+
+  document.addEventListener("click", (e) => {
+    const trigger = e.target.closest("[data-dl-menu]");
+    if (trigger) {
+      e.preventDefault();
+      e.stopPropagation();
+      openDownloadMenu(trigger);
+      return;
+    }
+    if (activeDownloadMenu && !activeDownloadMenu.contains(e.target)) {
+      closeDownloadMenu();
+    }
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") closeDownloadMenu();
+  });
+
+  window.addEventListener("scroll", closeDownloadMenu, true);
+
   window.TKM = {
     state,
     els,
@@ -1135,6 +1302,7 @@
     renderNav,
     loadNotifications,
     applyFont,
+    sharePdfViaWhatsApp,
     icons: {
       eye: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>`,
       eyeOff: EYE_OFF_ICON,
@@ -1147,10 +1315,12 @@
       logs: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg>`,
       pdf: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><path d="M12 18v-6"></path><path d="M9 15l3 3 3-3"></path></svg>`,
       docx: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="8" y1="13" x2="16" y2="13"></line><line x1="8" y1="17" x2="13" y2="17"></line></svg>`,
+      download: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>`,
       send: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>`,
       check: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>`,
       close: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>`,
-      arrowRight: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"></line><polyline points="12 5 19 12 12 19"></polyline></svg>`
+      arrowRight: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"></line><polyline points="12 5 19 12 12 19"></polyline></svg>`,
+      whatsapp: `<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12.03 2C6.5 2 2 6.48 2 12c0 1.85.5 3.65 1.45 5.22L2 22l4.91-1.42A10.02 10.02 0 0 0 12.03 22C17.55 22 22 17.52 22 12S17.55 2 12.03 2zm5.82 14.21c-.24.68-1.41 1.3-1.95 1.38-.5.07-1.13.1-1.82-.12-.42-.13-.96-.31-1.65-.61-2.9-1.26-4.79-4.18-4.94-4.38-.14-.2-1.18-1.57-1.18-3 0-1.42.75-2.12 1.01-2.41.26-.29.58-.36.77-.36h.55c.18 0 .42-.07.65.5.24.58.82 2.01.89 2.16.07.14.12.31.02.5-.1.2-.15.32-.29.49-.14.17-.3.38-.43.51-.14.14-.29.3-.12.59.17.29.75 1.24 1.61 2.01 1.11.99 2.04 1.3 2.33 1.44.29.15.46.12.63-.07.17-.2.72-.84.91-1.13.19-.29.39-.24.65-.14.26.1 1.68.79 1.97.94.29.14.48.22.55.34.07.12.07.69-.17 1.37z"/></svg>`
     },
     bootLoginPage,
     bootRolePage

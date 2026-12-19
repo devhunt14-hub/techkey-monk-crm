@@ -337,6 +337,22 @@
       });
     });
 
+    TKM.els.contentArea.querySelectorAll("[data-wa-inv]").forEach((btn) =>
+      btn.addEventListener("click", () =>
+        TKM.safeRun(async () => {
+          const inv = invoices.find((x) => x.id === Number(btn.dataset.waInv));
+          if (!inv) return;
+          const docLabel = inv.invoice_type === "PROFORMA" ? "Pro Forma Invoice" : "Tax Invoice";
+          await TKM.sharePdfViaWhatsApp({
+            pdfUrl: `/api/billing/invoices/${inv.id}/download/pdf`,
+            fileName: `${inv.invoice_number}.pdf`,
+            title: `${docLabel} ${inv.invoice_number}`,
+            text: `Please find attached ${docLabel} ${inv.invoice_number} for ${TKM.formatINR(inv.grand_total)}.`
+          });
+        })
+      )
+    );
+
     TKM.els.contentArea.querySelectorAll("[data-client-scroll]").forEach((card) => {
       card.addEventListener("click", () => {
         const grid = TKM.els.contentArea.querySelector(".projects-grid");
@@ -389,8 +405,8 @@
                     <td>
                       <div class="table-actions-inline">
                         <button type="button" class="table-icon-btn" data-view-q="${q.id}" data-tooltip="View Quotation" title="View Quotation" aria-label="View Quotation">${TKM.icons.eye}</button>
-                        <a class="table-icon-btn" href="/api/billing/quotations/${q.id}/download/pdf" target="_blank" data-tooltip="Download PDF" title="Download PDF" aria-label="Download PDF">${TKM.icons.pdf}</a>
-                        <a class="table-icon-btn" href="/api/billing/quotations/${q.id}/download/docx" target="_blank" data-tooltip="Download DOCX" title="Download DOCX" aria-label="Download DOCX">${TKM.icons.docx}</a>
+                        <button type="button" class="table-icon-btn" data-dl-menu data-pdf-url="/api/billing/quotations/${q.id}/download/pdf" data-docx-url="/api/billing/quotations/${q.id}/download/docx" data-tooltip="Download" title="Download" aria-label="Download" aria-haspopup="menu" aria-expanded="false">${TKM.icons.download}</button>
+                        <button type="button" class="table-icon-btn is-whatsapp" data-wa-q="${q.id}" data-tooltip="Share PDF on WhatsApp" title="Share PDF on WhatsApp" aria-label="Share PDF on WhatsApp">${TKM.icons.whatsapp}</button>
                         ${
                           ["Sent", "Viewed"].includes(q.status)
                             ? `<button type="button" class="table-icon-btn" data-q-accept="${q.id}" data-tooltip="Accept" title="Accept" aria-label="Accept">${TKM.icons.check}</button>
@@ -442,8 +458,8 @@
                 </div>
                 <div class="quote-card-actions">
                   <button type="button" class="table-icon-btn" data-view-q="${q.id}" title="View Quotation" aria-label="View Quotation">${TKM.icons.eye}</button>
-                  <a class="table-icon-btn" href="/api/billing/quotations/${q.id}/download/pdf" target="_blank" title="Download PDF" aria-label="Download PDF">${TKM.icons.pdf}</a>
-                  <a class="table-icon-btn" href="/api/billing/quotations/${q.id}/download/docx" target="_blank" title="Download DOCX" aria-label="Download DOCX">${TKM.icons.docx}</a>
+                  <button type="button" class="table-icon-btn" data-dl-menu data-pdf-url="/api/billing/quotations/${q.id}/download/pdf" data-docx-url="/api/billing/quotations/${q.id}/download/docx" title="Download" aria-label="Download" aria-haspopup="menu" aria-expanded="false">${TKM.icons.download}</button>
+                  <button type="button" class="table-icon-btn is-whatsapp" data-wa-q="${q.id}" title="Share PDF on WhatsApp" aria-label="Share PDF on WhatsApp">${TKM.icons.whatsapp}</button>
                   ${
                     ["Sent", "Viewed"].includes(q.status)
                       ? `<button type="button" class="table-icon-btn" data-q-accept="${q.id}" title="Accept" aria-label="Accept">${TKM.icons.check}</button>
@@ -507,12 +523,40 @@
           <div style="text-align:right;font-size:0.95rem;margin-bottom:0.75rem;">Total: <strong class="doc-type-quotation">${TKM.formatINR(q.grand_total)}</strong></div>
           ${hasPlanB ? `<h4 style="color:#2563eb;margin-bottom:0.35rem;">Plan B</h4>${renderTbl(planB.items, "#2563eb")}<div style="text-align:right;font-size:0.95rem;margin-bottom:0.75rem;">Plan B Total: <strong style="color:#2563eb;">${TKM.formatINR(planB.grandTotal || 0)}</strong></div>` : ""}
           <div style="display:flex;gap:0.5rem;flex-wrap:wrap;margin-top:0.85rem;">
-            <a class="btn btn-primary btn-sm" href="/api/billing/quotations/${q.id}/download/pdf" target="_blank">Download PDF</a>
-            <a class="btn btn-outline btn-sm" href="/api/billing/quotations/${q.id}/download/docx" target="_blank">Download DOCX</a>
+            <button type="button" class="btn btn-primary btn-sm" data-dl-menu data-pdf-url="/api/billing/quotations/${q.id}/download/pdf" data-docx-url="/api/billing/quotations/${q.id}/download/docx" aria-haspopup="menu" aria-expanded="false" style="display:inline-flex;align-items:center;gap:0.35rem;">${TKM.icons.download} <span>Download</span></button>
+            <button type="button" class="btn btn-whatsapp btn-sm" id="cqp-whatsapp-btn" style="display:inline-flex;align-items:center;gap:0.35rem;">${TKM.icons.whatsapp} <span>Share PDF on WhatsApp</span></button>
           </div>`,
           { wide: true }
         );
+        const cqpWaBtn = document.getElementById("cqp-whatsapp-btn");
+        if (cqpWaBtn) {
+          cqpWaBtn.addEventListener("click", () =>
+            TKM.safeRun(() =>
+              TKM.sharePdfViaWhatsApp({
+                pdfUrl: `/api/billing/quotations/${q.id}/download/pdf`,
+                fileName: `${q.quotation_number}.pdf`,
+                title: `Quotation ${q.quotation_number}`,
+                text: `Please find attached Quotation ${q.quotation_number} for ${TKM.formatINR(q.grand_total)}.`
+              })
+            )
+          );
+        }
       })
+    );
+
+    TKM.els.contentArea.querySelectorAll("[data-wa-q]").forEach((btn) =>
+      btn.addEventListener("click", () =>
+        TKM.safeRun(async () => {
+          const q = quotations.find((x) => x.id === Number(btn.dataset.waQ));
+          if (!q) return;
+          await TKM.sharePdfViaWhatsApp({
+            pdfUrl: `/api/billing/quotations/${q.id}/download/pdf`,
+            fileName: `${q.quotation_number}.pdf`,
+            title: `Quotation ${q.quotation_number}`,
+            text: `Please find attached Quotation ${q.quotation_number} for ${TKM.formatINR(q.grand_total)}.`
+          });
+        })
+      )
     );
 
     TKM.els.contentArea.querySelectorAll("[data-q-accept]").forEach((btn) =>
@@ -572,8 +616,8 @@
                   <td>${TKM.statusBadge(inv.status)}</td>
                   <td>
                     <div class="table-actions-inline">
-                      <a class="table-icon-btn" href="/api/billing/invoices/${inv.id}/download/pdf" target="_blank" data-tooltip="Download PDF" title="Download PDF" aria-label="Download PDF">${TKM.icons.pdf}</a>
-                      <a class="table-icon-btn" href="/api/billing/invoices/${inv.id}/download/docx" target="_blank" data-tooltip="Download DOCX" title="Download DOCX" aria-label="Download DOCX">${TKM.icons.docx}</a>
+                      <button type="button" class="table-icon-btn" data-dl-menu data-pdf-url="/api/billing/invoices/${inv.id}/download/pdf" data-docx-url="/api/billing/invoices/${inv.id}/download/docx" data-tooltip="Download" title="Download" aria-label="Download" aria-haspopup="menu" aria-expanded="false">${TKM.icons.download}</button>
+                      <button type="button" class="table-icon-btn is-whatsapp" data-wa-inv="${inv.id}" data-tooltip="Share PDF on WhatsApp" title="Share PDF on WhatsApp" aria-label="Share PDF on WhatsApp">${TKM.icons.whatsapp}</button>
                     </div>
                   </td>
                 </tr>`;
@@ -586,6 +630,22 @@
         </div>
       </div>
     `;
+
+    TKM.els.contentArea.querySelectorAll("[data-wa-inv]").forEach((btn) =>
+      btn.addEventListener("click", () =>
+        TKM.safeRun(async () => {
+          const inv = invoices.find((x) => x.id === Number(btn.dataset.waInv));
+          if (!inv) return;
+          const docLabel = inv.invoice_type === "PROFORMA" ? "Pro Forma Invoice" : "Tax Invoice";
+          await TKM.sharePdfViaWhatsApp({
+            pdfUrl: `/api/billing/invoices/${inv.id}/download/pdf`,
+            fileName: `${inv.invoice_number}.pdf`,
+            title: `${docLabel} ${inv.invoice_number}`,
+            text: `Please find attached ${docLabel} ${inv.invoice_number} for ${TKM.formatINR(inv.grand_total)}.`
+          });
+        })
+      )
+    );
 
     TKM.els.contentArea.querySelectorAll("[data-client-scroll]").forEach((card) => {
       card.addEventListener("click", () => {
