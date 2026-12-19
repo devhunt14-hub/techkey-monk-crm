@@ -776,6 +776,11 @@
             password: password.value
           })
         });
+        try {
+          sessionStorage.setItem("tkm_session_user", JSON.stringify(user));
+        } catch {
+          // Ignore storage errors
+        }
         window.location.replace(ROLE_HOME[user.role] || "/");
       } catch (err) {
         errorBox.textContent = err.message;
@@ -785,45 +790,76 @@
   }
 
   async function bootRolePage(expectedRole, onReady) {
-    let user = null;
+    let cachedUser = null;
     try {
-      const res = await request("/api/auth/me");
-      user = res.user;
+      const raw = sessionStorage.getItem("tkm_session_user");
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.role === expectedRole) {
+          cachedUser = parsed;
+        }
+      }
     } catch {
-      clearLegacyStoredToken();
-      window.location.replace("/");
-      return;
+      cachedUser = null;
     }
 
-    if (!user || user.role !== expectedRole) {
-      window.location.replace(ROLE_HOME[user?.role] || "/");
-      return;
+    const applyUserShell = (user) => {
+      state.user = user;
+      const bootLoader = document.getElementById("app-boot-loader");
+      if (bootLoader) bootLoader.hidden = true;
+      document.getElementById("app-shell").hidden = false;
+      const initials = (user.full_name || "TM")
+        .split(" ")
+        .map((p) => p[0])
+        .join("")
+        .slice(0, 2)
+        .toUpperCase();
+      document.getElementById("user-avatar").textContent = initials;
+      document.getElementById("user-name").textContent = user.full_name;
+      document.getElementById("user-sub").textContent =
+        user.role === "EMPLOYEE"
+          ? `${user.empId || ""} · ${user.designation || "Employee"}`
+          : user.role === "CLIENT"
+            ? `${user.clientCode || ""} · ${user.companyName || "Client"}`
+            : "Administrator";
+    };
+
+    let bootedEarly = false;
+    if (cachedUser) {
+      applyUserShell(cachedUser);
+      bootedEarly = true;
     }
 
-    state.user = user;
-    const bootLoader = document.getElementById("app-boot-loader");
-    if (bootLoader) bootLoader.hidden = true;
-    document.getElementById("app-shell").hidden = false;
+    const mePromise = request("/api/auth/me")
+      .then((res) => {
+        const user = res.user;
+        if (!user || user.role !== expectedRole) {
+          try { sessionStorage.removeItem("tkm_session_user"); } catch {}
+          window.location.replace(ROLE_HOME[user?.role] || "/");
+          return null;
+        }
+        try { sessionStorage.setItem("tkm_session_user", JSON.stringify(user)); } catch {}
+        applyUserShell(user);
+        return user;
+      })
+      .catch(() => {
+        try { sessionStorage.removeItem("tkm_session_user"); } catch {}
+        clearLegacyStoredToken();
+        window.location.replace("/");
+        return null;
+      });
+
+    if (!bootedEarly) {
+      const verifiedUser = await mePromise;
+      if (!verifiedUser) return;
+    }
+
+    const user = state.user;
     initUserWebPush();
-
-    const initials = (user.full_name || "TM")
-      .split(" ")
-      .map((p) => p[0])
-      .join("")
-      .slice(0, 2)
-      .toUpperCase();
-
-    document.getElementById("user-avatar").textContent = initials;
-    document.getElementById("user-name").textContent = user.full_name;
-    document.getElementById("user-sub").textContent =
-      user.role === "EMPLOYEE"
-        ? `${user.empId || ""} · ${user.designation || "Employee"}`
-        : user.role === "CLIENT"
-          ? `${user.clientCode || ""} · ${user.companyName || "Client"}`
-          : "Administrator";
 
     document.getElementById("logout-btn").addEventListener("click", async () => {
       await request("/api/auth/logout", { method: "POST" }).catch(() => {});
+      try { sessionStorage.removeItem("tkm_session_user"); } catch {}
       clearLegacyStoredToken();
       if (state.sse) state.sse.close();
       window.location.replace("/");

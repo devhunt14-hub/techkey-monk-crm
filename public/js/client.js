@@ -585,7 +585,24 @@
     mount() {
       activeTab = "projects";
       TKM.state.onLiveRefresh = loadData;
-      loadData();
+      try {
+        const uid = TKM.state.user ? TKM.state.user.id : "0";
+        const raw = localStorage.getItem(`tkm_client_cache_${uid}`);
+        if (raw) {
+          cache = JSON.parse(raw);
+          renderCurrent();
+        }
+      } catch {
+        // Ignore cache parse errors
+      }
+      loadData().then(() => {
+        try {
+          const uid = TKM.state.user ? TKM.state.user.id : "0";
+          if (cache) localStorage.setItem(`tkm_client_cache_${uid}`, JSON.stringify(cache));
+        } catch {
+          // Ignore storage errors
+        }
+      });
     }
   };
 })();

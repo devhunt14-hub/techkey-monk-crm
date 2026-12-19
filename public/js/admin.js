@@ -41,9 +41,41 @@
 
   async function loadAll(source = "manual") {
     const seq = ++loadSeq;
+    const uid = TKM.state.user ? TKM.state.user.id : "0";
+    const cacheKey = `tkm_admin_cache_${uid}`;
+
+    // If cache is empty (first load), render Dashboard as soon as /api/admin/dashboard arrives
+    const dashPromise = TKM.request("/api/admin/dashboard").then((dash) => {
+      if (seq === loadSeq && !cache) {
+        cache = {
+          dash,
+          clients: [],
+          services: [],
+          employees: [],
+          projects: [],
+          tasks: [],
+          attendance: [],
+          officeGeofence: null,
+          currentClientIp: "",
+          bufferSettings: {},
+          companyLeaves: [],
+          employeeLeaves: [],
+          deductionSummary: [],
+          bufferRules: [],
+          quotations: [],
+          nextQuotationNumber: "",
+          invoices: []
+        };
+        if (activeTab === "overview") {
+          renderCurrent();
+        }
+      }
+      return dash;
+    });
+
     const [dash, clients, services, employees, projects, tasks, attendance, quotations, invoices] =
       await Promise.all([
-        TKM.request("/api/admin/dashboard"),
+        dashPromise,
         TKM.request("/api/admin/clients"),
         TKM.request("/api/admin/services"),
         TKM.request("/api/admin/employees"),
@@ -75,6 +107,11 @@
     };
     const nextSignature = JSON.stringify(nextCache);
     cache = nextCache;
+    try {
+      localStorage.setItem(cacheKey, nextSignature);
+    } catch {
+      // Ignore storage quota errors
+    }
     if ((source === "poll" || source === "visibility") && nextSignature === lastCacheSignature) {
       return;
     }
@@ -2990,14 +3027,11 @@
           </div>
           <div class="form-group full" id="qf-planb-wrap" hidden style="background:rgba(37,99,235,0.04);border:1px solid rgba(37,99,235,0.2);border-radius:8px;padding:0.75rem;">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;flex-wrap:wrap;margin-bottom:0.5rem;">
-              <strong style="font-size:0.85rem;color:#2563eb;">Plan B — Alternative Pricing</strong>
+              <strong style="font-size:0.85rem;color:#2563eb;">Plan B — Enter Pricing Manually (Other details same as Plan A)</strong>
               <button type="button" class="btn btn-outline btn-sm" id="qf-planb-copy-btn">Copy Prices from Plan A</button>
             </div>
             <div id="qf-planb-items" style="display:flex;flex-direction:column;gap:0.5rem;"></div>
-            <div class="form-grid" style="margin-top:0.5rem;gap:0.5rem;">
-              <div class="form-group"><label>Plan B Discount (INR)</label><input type="number" step="0.01" min="0" id="qf-planb-disc" value="${isEdit ? Number((safeParse(q.plan_b_json, {}) || {}).discount || 0) : 0}"></div>
-              <div class="form-group" id="qf-planb-totals" style="display:flex;align-items:flex-end;font-size:0.85rem;font-weight:600;"></div>
-            </div>
+            <div id="qf-planb-totals" style="margin-top:0.6rem;font-size:0.85rem;font-weight:600;text-align:right;"></div>
           </div>
 
           <div class="form-group"><label>CGST (%)</label><input type="number" step="0.01" min="0" id="qf-cgst" value="${cgstDefault}"></div>
@@ -3136,7 +3170,6 @@
       const planBToggle = document.getElementById("qf-planb-toggle");
       const planBWrap = document.getElementById("qf-planb-wrap");
       const planBItemsEl = document.getElementById("qf-planb-items");
-      const planBDiscEl = document.getElementById("qf-planb-disc");
       const planBTotalsEl = document.getElementById("qf-planb-totals");
       const existingPlanB = isEdit ? safeParse(q.plan_b_json, { enabled: false, items: [] }) : { enabled: false, items: [] };
       let planBPrices = Array.isArray(existingPlanB?.items)
@@ -3160,7 +3193,7 @@
         const sgst = Number(document.getElementById("qf-sgst").value || 0);
         const gst = cgst === 0 && sgst === 0 ? Number(document.getElementById("qf-gst").value || 0) : cgst + sgst;
         const pbTax = +((pbSub * gst) / 100).toFixed(2);
-        const pbDisc = Number(planBDiscEl.value || 0);
+        const pbDisc = Number(document.getElementById("qf-disc").value || 0);
         const pbTotal = Math.max(0, +(pbSub + pbTax - pbDisc).toFixed(2));
         planBTotalsEl.innerHTML = `<span style="color:#2563eb;">Plan B Grand Total: ${TKM.formatINR(pbTotal)}</span>`;
       };
@@ -3169,7 +3202,6 @@
         const baseItems = collectItems();
         if (copyFromA) {
           planBPrices = baseItems.map((it) => Number(it.unitPrice || 0));
-          planBDiscEl.value = document.getElementById("qf-disc").value || 0;
         }
         planBItemsEl.innerHTML = baseItems
           .map((it, idx) => {
@@ -3198,7 +3230,7 @@
         }
       };
       planBToggle.addEventListener("change", syncPlanBVisibility);
-      planBDiscEl.addEventListener("input", updatePlanBTotals);
+      document.getElementById("qf-disc").addEventListener("input", updatePlanBTotals);
       document.getElementById("qf-planb-copy-btn").addEventListener("click", () => {
         renderPlanBRows(true);
         TKM.toast("Copied Plan A prices to Plan B.");
@@ -3371,8 +3403,7 @@
             planB: planBToggle.checked
               ? {
                   enabled: true,
-                  items: collectPlanBItems(),
-                  discount: Number(planBDiscEl.value || 0)
+                  items: collectPlanBItems()
                 }
               : { enabled: false, items: [] }
           };
@@ -4435,6 +4466,17 @@
             TKM.toast("Database JSON downloaded.");
           })
         );
+      }
+      try {
+        const uid = TKM.state.user ? TKM.state.user.id : "0";
+        const cachedRaw = localStorage.getItem(`tkm_admin_cache_${uid}`);
+        if (cachedRaw) {
+          cache = JSON.parse(cachedRaw);
+          lastCacheSignature = cachedRaw;
+          renderCurrent();
+        }
+      } catch {
+        // Ignore cache parse errors
       }
       loadAll();
     }
