@@ -377,7 +377,14 @@
                     <td><strong class="doc-type-quotation">${TKM.esc(q.quotation_number)}</strong></td>
                     <td>${TKM.esc(q.quotation_date)}</td>
                     <td>${TKM.esc(q.validity_date)}</td>
-                    <td><strong>${TKM.formatINR(q.grand_total)}</strong></td>
+                    <td>${(() => {
+                      let pb = null;
+                      try { pb = q.plan_b_json ? JSON.parse(q.plan_b_json) : null; } catch { pb = null; }
+                      if (pb && pb.enabled) {
+                        return `<div><small style="color:#dc2626;font-weight:600;">Plan A:</small> <strong>${TKM.formatINR(q.grand_total)}</strong></div><div><small style="color:#2563eb;font-weight:600;">Plan B:</small> <strong style="color:#2563eb;">${TKM.formatINR(pb.grandTotal || 0)}</strong></div>`;
+                      }
+                      return `<strong>${TKM.formatINR(q.grand_total)}</strong>`;
+                    })()}</td>
                     <td>${TKM.statusBadge(q.status)}</td>
                     <td>
                       <div class="table-actions-inline">
@@ -423,7 +430,14 @@
                   </div>
                   <div class="quote-card-field is-total">
                     <span>Grand Total</span>
-                    <strong>${TKM.formatINR(q.grand_total)}</strong>
+                    ${(() => {
+                      let pb = null;
+                      try { pb = q.plan_b_json ? JSON.parse(q.plan_b_json) : null; } catch { pb = null; }
+                      if (pb && pb.enabled) {
+                        return `<div><small style="color:#dc2626;font-weight:600;">Plan A:</small> <strong>${TKM.formatINR(q.grand_total)}</strong><br><small style="color:#2563eb;font-weight:600;">Plan B:</small> <strong style="color:#2563eb;">${TKM.formatINR(pb.grandTotal || 0)}</strong></div>`;
+                      }
+                      return `<strong>${TKM.formatINR(q.grand_total)}</strong>`;
+                    })()}
                   </div>
                 </div>
                 <div class="quote-card-actions">

@@ -98,6 +98,7 @@ const SCHEMA_STATEMENTS = [
     email TEXT NOT NULL,
     address TEXT DEFAULT '',
     services TEXT DEFAULT '',
+    photo_url TEXT DEFAULT '',
     assigned_employee_id INTEGER REFERENCES employees(id) ON DELETE SET NULL,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
   )`,
@@ -231,6 +232,7 @@ const SCHEMA_STATEMENTS = [
     from_address_json TEXT DEFAULT '{}',
     bill_to_json TEXT DEFAULT '{}',
     items_json TEXT NOT NULL,
+    plan_b_json TEXT DEFAULT '{}',
     subtotal REAL NOT NULL,
     tax_rate REAL NOT NULL DEFAULT 18,
     cgst_rate REAL NOT NULL DEFAULT 0,
@@ -263,6 +265,7 @@ const SCHEMA_STATEMENTS = [
     from_address_json TEXT DEFAULT '{}',
     bill_to_json TEXT DEFAULT '{}',
     items_json TEXT NOT NULL,
+    plan_b_json TEXT DEFAULT '{}',
     subtotal REAL NOT NULL,
     tax_rate REAL NOT NULL DEFAULT 18,
     cgst_rate REAL NOT NULL DEFAULT 0,
@@ -328,6 +331,9 @@ async function ensureSchema() {
     const clientColNames = clientCols.rows.map((r) => r.name);
     if (!clientColNames.includes("phone_2")) {
       await c.execute("ALTER TABLE clients ADD COLUMN phone_2 TEXT DEFAULT ''");
+    }
+    if (!clientColNames.includes("photo_url")) {
+      await c.execute("ALTER TABLE clients ADD COLUMN photo_url TEXT DEFAULT ''");
     }
 
     // Migrate projects.client_id and tasks.project_id to nullable if previously NOT NULL
@@ -465,6 +471,7 @@ async function ensureSchema() {
     const quoteAdditions = [
       ["from_address_json", "TEXT DEFAULT '{}'"],
       ["bill_to_json", "TEXT DEFAULT '{}'"],
+      ["plan_b_json", "TEXT DEFAULT '{}'"],
       ["cgst_rate", "REAL NOT NULL DEFAULT 0"],
       ["sgst_rate", "REAL NOT NULL DEFAULT 0"],
       ["gst_rate", "REAL NOT NULL DEFAULT 0"],

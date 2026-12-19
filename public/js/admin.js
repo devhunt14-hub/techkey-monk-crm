@@ -2784,7 +2784,14 @@
                       <td>${TKM.esc(q.quotation_date)}</td>
                       <td>${TKM.esc(q.validity_date || "—")}</td>
                       <td><div class="task-cell-ellipsis" title="${TKM.esc(q.company_name)}">${TKM.esc(q.company_name)}</div></td>
-                      <td><strong>${TKM.formatINR(q.grand_total)}</strong></td>
+                      <td>${(() => {
+                        let pb = null;
+                        try { pb = q.plan_b_json ? JSON.parse(q.plan_b_json) : null; } catch { pb = null; }
+                        if (pb && pb.enabled) {
+                          return `<div><small style="color:#dc2626;font-weight:600;">Plan A:</small> <strong>${TKM.formatINR(q.grand_total)}</strong></div><div><small style="color:#2563eb;font-weight:600;">Plan B:</small> <strong style="color:#2563eb;">${TKM.formatINR(pb.grandTotal || 0)}</strong></div>`;
+                        }
+                        return `<strong>${TKM.formatINR(q.grand_total)}</strong>`;
+                      })()}</td>
                       <td>${TKM.statusBadge(q.status)}</td>
                       <td>
                         <div class="table-actions-inline">
@@ -2832,7 +2839,14 @@
                   </div>
                   <div class="quote-card-field is-total" style="grid-column:1/-1;">
                     <span>Grand Total</span>
-                    <strong>${TKM.formatINR(q.grand_total)}</strong>
+                    ${(() => {
+                      let pb = null;
+                      try { pb = q.plan_b_json ? JSON.parse(q.plan_b_json) : null; } catch { pb = null; }
+                      if (pb && pb.enabled) {
+                        return `<div><small style="color:#dc2626;font-weight:600;">Plan A:</small> <strong>${TKM.formatINR(q.grand_total)}</strong> &bull; <small style="color:#2563eb;font-weight:600;">Plan B:</small> <strong style="color:#2563eb;">${TKM.formatINR(pb.grandTotal || 0)}</strong></div>`;
+                      }
+                      return `<strong>${TKM.formatINR(q.grand_total)}</strong>`;
+                    })()}
                   </div>
                 </div>
                 <div class="quote-card-actions">
@@ -3195,7 +3209,12 @@
         const pbTax = +((pbSub * gst) / 100).toFixed(2);
         const pbDisc = Number(document.getElementById("qf-disc").value || 0);
         const pbTotal = Math.max(0, +(pbSub + pbTax - pbDisc).toFixed(2));
-        planBTotalsEl.innerHTML = `<span style="color:#2563eb;">Plan B Grand Total: ${TKM.formatINR(pbTotal)}</span>`;
+        planBTotalsEl.innerHTML = `
+          <div style="display:flex;justify-content:space-between;gap:1rem;flex-wrap:wrap;padding-top:0.45rem;border-top:1px solid rgba(37,99,235,0.2);">
+            <span>Plan B Subtotal: <strong>${TKM.formatINR(pbSub)}</strong></span>
+            <span>Tax (${gst}%): <strong>${TKM.formatINR(pbTax)}</strong></span>
+            <span style="color:#2563eb;">Plan B Total Price: <strong>${TKM.formatINR(pbTotal)}</strong></span>
+          </div>`;
       };
 
       const renderPlanBRows = (copyFromA = false) => {

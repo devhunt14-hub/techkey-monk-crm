@@ -376,7 +376,7 @@ function buildPdfBuffer(docType, record, client) {
     if (Number(record.discount) > 0) {
       addTotalRow("Discount", `- ${formatCurrency(record.discount)}`);
     }
-    addTotalRow("Total Price", formatCurrency(record.grand_total), true, "#F33A3A");
+    addTotalRow(hasPlanB ? "Plan A Total Price" : "Total Price", formatCurrency(record.grand_total), true, "#F33A3A");
 
     if (hasPlanB) {
       y += 14;
@@ -638,7 +638,7 @@ async function buildDocxBuffer(docType, record, client) {
           }),
           new Paragraph({
             alignment: AlignmentType.RIGHT,
-            children: [new TextRun({ text: `Total Price: ${formatCurrency(record.grand_total)}`, bold: true, font: "Poppins", size: 24, color: "F33A3A" })]
+            children: [new TextRun({ text: `${hasPlanB ? "Plan A Total Price" : "Total Price"}: ${formatCurrency(record.grand_total)}`, bold: true, font: "Poppins", size: 24, color: "F33A3A" })]
           }),
           ...(hasPlanB
             ? [
