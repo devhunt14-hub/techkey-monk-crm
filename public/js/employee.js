@@ -927,7 +927,7 @@
               <div class="card-header"><h3>Company Leaderboard (${lb.length})</h3></div>
               <div class="table-wrap task-table-scroll">
                 <table class="data-table task-table-single">
-                  <thead><tr><th>Rank</th><th>Employee</th><th>Department</th><th>Completed Tasks</th><th>Projects</th><th>Early / On-Time / Late</th><th>Points</th><th>Badges</th></tr></thead>
+                  <thead><tr><th>Rank</th><th>Employee</th><th>Department</th><th>Completed Tasks</th><th>Early / On-Time / Late</th><th>Points</th><th>Badges</th></tr></thead>
                   <tbody>
                     ${lb
                       .map(
@@ -937,7 +937,6 @@
                         <td><strong>${TKM.esc(r.fullName)}</strong> ${Number(r.employeeId) === Number(me.employeeId) ? `<span class="badge badge-dark">You</span>` : ""}</td>
                         <td>${TKM.esc(r.department)}</td>
                         <td>${r.totalCompletedTasks}</td>
-                        <td>${r.totalCompletedProjects}</td>
                         <td>${r.earlyCompletions} / ${r.onTimeCompletions} / ${r.lateCompletions}</td>
                         <td><strong>${r.totalPoints}</strong></td>
                         <td><div class="perf-badges-wrap">${(r.badges || []).slice(0, 2).map(renderEmpPerfBadgeChip).join("") || "—"}</div></td>

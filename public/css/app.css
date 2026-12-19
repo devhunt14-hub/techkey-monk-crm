@@ -2432,10 +2432,9 @@ body,
 .table-wrap,
 .task-table-scroll {
   overflow-x: auto;
-  overflow-y: hidden;
   max-width: 100%;
   touch-action: pan-x pan-y;
-  overscroll-behavior: contain;
+  overscroll-behavior-x: contain;
   -webkit-overflow-scrolling: touch;
 }
 

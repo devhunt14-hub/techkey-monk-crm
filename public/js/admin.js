@@ -4137,12 +4137,9 @@
                 <th>Rank</th>
                 <th>Employee</th>
                 <th>Department</th>
-                <th>Designation</th>
                 <th>Assigned</th>
                 <th>Completed</th>
-                <th>Projects</th>
                 <th>Early / On-Time / Late</th>
-                <th>Avg Duration</th>
                 <th>Points</th>
                 <th>Badges</th>
               </tr>
@@ -4150,7 +4147,7 @@
             <tbody>
               ${
                 lb.length === 0
-                  ? `<tr><td colspan="11">No employees found for the selected filter.</td></tr>`
+                  ? `<tr><td colspan="8">No employees found for the selected filter.</td></tr>`
                   : lb
                       .map(
                         (r) => `
@@ -4171,12 +4168,9 @@
                       </div>
                     </td>
                     <td>${TKM.esc(r.department)}</td>
-                    <td>${TKM.esc(r.designation)}</td>
                     <td>${r.totalAssignedTasks}</td>
                     <td>${r.totalCompletedTasks}</td>
-                    <td>${r.totalCompletedProjects}</td>
                     <td><span style="color:#16a34a;font-weight:600;">${r.earlyCompletions}</span> / <span>${r.onTimeCompletions}</span> / <span style="color:#dc2626;font-weight:600;">${r.lateCompletions}</span></td>
-                    <td>${r.avgCompletionDurationDays}d</td>
                     <td><strong>${r.totalPoints}</strong></td>
                     <td><div class="perf-badges-wrap">${(r.badges || []).slice(0, 2).map(renderPerfBadgeChip).join("") || "—"}</div></td>
                   </tr>`
