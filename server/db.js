@@ -267,6 +267,11 @@ const db = {
   }
 };
 
+let notificationHook = null;
+function setNotificationHook(fn) {
+  notificationHook = typeof fn === "function" ? fn : null;
+}
+
 function createNotification(recipientUserId, title, message, category = "general") {
   if (!recipientUserId) return;
   db.insert("notifications", {
@@ -276,6 +281,13 @@ function createNotification(recipientUserId, title, message, category = "general
     category,
     is_read: 0
   });
+  if (notificationHook) {
+    try {
+      notificationHook(Number(recipientUserId), title, message, category);
+    } catch {
+      // Ignore push hook errors
+    }
+  }
 }
 
 function recordAudit(user, action, entityType, entityId = "", details = "") {
@@ -444,6 +456,7 @@ function setClientAssignedEmployeeIds(clientId, empIds) {
 module.exports = {
   db,
   TABLE_NAMES,
+  setNotificationHook,
   createNotification,
   recordAudit,
   getOfficeSettings,

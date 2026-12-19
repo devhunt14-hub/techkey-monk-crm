@@ -114,13 +114,15 @@ app.get("/employee", sendNoCacheHtml("employee.html"));
 app.get("/client", sendNoCacheHtml("client.html"));
 app.use(
   express.static(config.PUBLIC_DIR, {
-    etag: false,
-    lastModified: false,
-    maxAge: 0,
-    setHeaders: (res) => {
-      res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
-      res.setHeader("Pragma", "no-cache");
-      res.setHeader("Expires", "0");
+    etag: true,
+    lastModified: true,
+    maxAge: "1h",
+    setHeaders: (res, filePath) => {
+      if (filePath.endsWith(".html") || filePath.endsWith("sw.js")) {
+        res.setHeader("Cache-Control", "no-cache, must-revalidate");
+      } else {
+        res.setHeader("Cache-Control", "public, max-age=3600, stale-while-revalidate=86400");
+      }
     }
   })
 );

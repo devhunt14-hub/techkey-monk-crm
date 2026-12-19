@@ -8,6 +8,7 @@
   ];
 
   let activeTab = "projects";
+  let showAllClientQuotations = false;
   let cache = null;
   let loadSeq = 0;
 
@@ -345,16 +346,19 @@
   }
 
   function renderQuotations() {
-    const { quotations } = cache;
+    const { quotations = [] } = cache;
+    const visibleQuotes = showAllClientQuotations ? quotations : quotations.slice(0, 3);
+    const hasMoreQuotes = quotations.length > 3;
+
     TKM.els.contentArea.innerHTML = `
       <div class="card">
-        <div class="card-header"><h3>Your Quotations</h3></div>
+        <div class="card-header"><h3>Your <span class="doc-type-quotation">Quotations</span></h3></div>
         <div class="quote-table-desktop">
           <div class="table-wrap task-table-scroll">
             <table class="data-table task-table-single">
               <thead>
                 <tr>
-                  <th>Quotation #</th>
+                  <th><span class="doc-type-quotation">Quotation #</span></th>
                   <th>Date</th>
                   <th>Valid Until</th>
                   <th>Grand Total</th>
@@ -364,19 +368,20 @@
               </thead>
               <tbody>
                 ${
-                  quotations.length === 0
+                  visibleQuotes.length === 0
                     ? `<tr><td colspan="6">No quotations found.</td></tr>`
-                    : quotations
+                    : visibleQuotes
                         .map(
                           (q) => `
                   <tr>
-                    <td><strong>${TKM.esc(q.quotation_number)}</strong></td>
+                    <td><strong class="doc-type-quotation">${TKM.esc(q.quotation_number)}</strong></td>
                     <td>${TKM.esc(q.quotation_date)}</td>
                     <td>${TKM.esc(q.validity_date)}</td>
                     <td><strong>${TKM.formatINR(q.grand_total)}</strong></td>
                     <td>${TKM.statusBadge(q.status)}</td>
                     <td>
                       <div class="table-actions-inline">
+                        <button type="button" class="table-icon-btn" data-view-q="${q.id}" data-tooltip="View Quotation" title="View Quotation" aria-label="View Quotation">${TKM.icons.eye}</button>
                         <a class="table-icon-btn" href="/api/billing/quotations/${q.id}/download/pdf" target="_blank" data-tooltip="Download PDF" title="Download PDF" aria-label="Download PDF">${TKM.icons.pdf}</a>
                         <a class="table-icon-btn" href="/api/billing/quotations/${q.id}/download/docx" target="_blank" data-tooltip="Download DOCX" title="Download DOCX" aria-label="Download DOCX">${TKM.icons.docx}</a>
                         ${
@@ -398,15 +403,15 @@
 
         <div class="quote-cards-mobile">
           ${
-            quotations.length === 0
+            visibleQuotes.length === 0
               ? `<p style="font-size:0.86rem;color:var(--color-text-muted);">No quotations found.</p>`
-              : quotations
+              : visibleQuotes
                   .map(
                     (q) => `
               <div class="quote-card">
                 <div class="quote-card-head">
                   <div class="quote-card-title">
-                    <strong>${TKM.esc(q.quotation_number)}</strong>
+                    <strong class="doc-type-quotation">${TKM.esc(q.quotation_number)}</strong>
                     <small>Issued: ${TKM.esc(q.quotation_date || "—")}</small>
                   </div>
                   ${TKM.statusBadge(q.status)}
@@ -422,12 +427,13 @@
                   </div>
                 </div>
                 <div class="quote-card-actions">
-                  <a class="btn btn-outline btn-sm" href="/api/billing/quotations/${q.id}/download/pdf" target="_blank">PDF</a>
-                  <a class="btn btn-outline btn-sm" href="/api/billing/quotations/${q.id}/download/docx" target="_blank">DOCX</a>
+                  <button type="button" class="table-icon-btn" data-view-q="${q.id}" title="View Quotation" aria-label="View Quotation">${TKM.icons.eye}</button>
+                  <a class="table-icon-btn" href="/api/billing/quotations/${q.id}/download/pdf" target="_blank" title="Download PDF" aria-label="Download PDF">${TKM.icons.pdf}</a>
+                  <a class="table-icon-btn" href="/api/billing/quotations/${q.id}/download/docx" target="_blank" title="Download DOCX" aria-label="Download DOCX">${TKM.icons.docx}</a>
                   ${
                     ["Sent", "Viewed"].includes(q.status)
-                      ? `<button type="button" class="btn btn-primary btn-sm" data-q-accept="${q.id}">Accept</button>
-                         <button type="button" class="btn btn-sm" data-q-reject="${q.id}" style="color:#D92929;">Reject</button>`
+                      ? `<button type="button" class="table-icon-btn" data-q-accept="${q.id}" title="Accept" aria-label="Accept">${TKM.icons.check}</button>
+                         <button type="button" class="table-icon-btn is-danger" data-q-reject="${q.id}" title="Reject" aria-label="Reject">${TKM.icons.close}</button>`
                       : ""
                   }
                 </div>
@@ -436,8 +442,64 @@
                   .join("")
           }
         </div>
+        ${
+          hasMoreQuotes
+            ? `<div style="margin-top:0.85rem;display:flex;justify-content:center;">
+                <button type="button" class="btn btn-outline btn-sm" id="client-toggle-all-quotes-btn">
+                  ${showAllClientQuotations ? "Show Top 3 Quotations" : `View All Quotations (${quotations.length})`}
+                </button>
+              </div>`
+            : ""
+        }
       </div>
     `;
+
+    const toggleBtn = document.getElementById("client-toggle-all-quotes-btn");
+    if (toggleBtn) {
+      toggleBtn.addEventListener("click", () => {
+        showAllClientQuotations = !showAllClientQuotations;
+        renderQuotations();
+      });
+    }
+
+    TKM.els.contentArea.querySelectorAll("[data-view-q]").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        const q = quotations.find((x) => x.id === Number(btn.dataset.viewQ));
+        if (!q) return;
+        let items = [];
+        let planB = null;
+        try { items = JSON.parse(q.items_json || "[]"); } catch { items = []; }
+        try { planB = q.plan_b_json ? JSON.parse(q.plan_b_json) : null; } catch { planB = null; }
+        const hasPlanB = Boolean(planB && planB.enabled && Array.isArray(planB.items) && planB.items.length > 0);
+        const renderTbl = (list, color) => `
+          <div class="table-wrap" style="margin-bottom:0.7rem;">
+            <table class="data-table">
+              <thead><tr><th>#</th><th>Service</th><th>Deliverables</th><th>Qty</th><th>Price</th></tr></thead>
+              <tbody>${list.map((it, i) => `<tr><td>${i + 1}</td><td><strong>${TKM.esc(it.name || "Service")}</strong></td><td>${TKM.esc(it.deliverables || it.description || "—")}</td><td>${Number(it.qty || 1)}</td><td><strong style="color:${color};">${TKM.formatINR(it.unitPrice || 0)}</strong></td></tr>`).join("")}</tbody>
+            </table>
+          </div>`;
+        TKM.openModal(
+          `Quotation — ${q.quotation_number}`,
+          `
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.5rem;margin-bottom:0.75rem;">
+            <div>
+              <strong class="doc-type-quotation">${TKM.esc(q.quotation_number)}</strong>
+              <div style="font-size:0.84rem;color:var(--color-text-muted);">Issued: ${TKM.esc(q.quotation_date || "—")} &bull; Valid Until: ${TKM.esc(q.validity_date || "—")}</div>
+            </div>
+            ${TKM.statusBadge(q.status)}
+          </div>
+          ${hasPlanB ? `<h4 class="doc-type-quotation" style="margin-bottom:0.35rem;">Plan A</h4>` : ""}
+          ${renderTbl(items, "#dc2626")}
+          <div style="text-align:right;font-size:0.95rem;margin-bottom:0.75rem;">Total: <strong class="doc-type-quotation">${TKM.formatINR(q.grand_total)}</strong></div>
+          ${hasPlanB ? `<h4 style="color:#2563eb;margin-bottom:0.35rem;">Plan B (Alternative Pricing)</h4>${renderTbl(planB.items, "#2563eb")}<div style="text-align:right;font-size:0.95rem;margin-bottom:0.75rem;">Plan B Total: <strong style="color:#2563eb;">${TKM.formatINR(planB.grandTotal || 0)}</strong></div>` : ""}
+          <div style="display:flex;gap:0.5rem;flex-wrap:wrap;margin-top:0.85rem;">
+            <a class="btn btn-primary btn-sm" href="/api/billing/quotations/${q.id}/download/pdf" target="_blank">Download PDF</a>
+            <a class="btn btn-outline btn-sm" href="/api/billing/quotations/${q.id}/download/docx" target="_blank">Download DOCX</a>
+          </div>`,
+          { wide: true }
+        );
+      })
+    );
 
     TKM.els.contentArea.querySelectorAll("[data-q-accept]").forEach((btn) =>
       btn.addEventListener("click", () => respondQuotation(btn.dataset.qAccept, "Accepted"))
@@ -464,7 +526,7 @@
     const { invoices } = cache;
     TKM.els.contentArea.innerHTML = `
       <div class="card">
-        <div class="card-header"><h3>Pro Forma &amp; Tax Invoices</h3></div>
+        <div class="card-header"><h3><span class="doc-type-proforma">Pro Forma</span> &amp; <span class="doc-type-invoice">Tax Invoices</span></h3></div>
         <div class="table-wrap task-table-scroll">
           <table class="data-table task-table-single">
             <thead>
@@ -484,10 +546,12 @@
                   ? `<tr><td colspan="7">No invoices generated yet.</td></tr>`
                   : invoices
                       .map(
-                        (inv) => `
+                        (inv) => {
+                          const isProforma = inv.invoice_type === "PROFORMA";
+                          return `
                 <tr>
-                  <td><strong>${TKM.esc(inv.invoice_number)}</strong></td>
-                  <td><span class="badge badge-gray">${TKM.esc(inv.invoice_type)}</span></td>
+                  <td><strong class="${isProforma ? "doc-type-proforma" : "doc-type-invoice"}">${TKM.esc(inv.invoice_number)}</strong></td>
+                  <td><span class="badge ${isProforma ? "doc-badge-proforma" : "doc-badge-invoice"}">${isProforma ? "PROFORMA INVOICE" : "INVOICE"}</span></td>
                   <td>${TKM.esc(inv.invoice_date)}</td>
                   <td><strong>${TKM.formatINR(inv.grand_total)}</strong></td>
                   <td>${TKM.formatINR(inv.paid_amount)}</td>
@@ -498,7 +562,8 @@
                       <a class="table-icon-btn" href="/api/billing/invoices/${inv.id}/download/docx" target="_blank" data-tooltip="Download DOCX" title="Download DOCX" aria-label="Download DOCX">${TKM.icons.docx}</a>
                     </div>
                   </td>
-                </tr>`
+                </tr>`;
+                        }
                       )
                       .join("")
               }

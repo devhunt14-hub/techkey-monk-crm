@@ -220,7 +220,7 @@ function resolveClientServices(services, otherService) {
 }
 
 router.post("/clients", (req, res) => {
-  const { clientName, companyName, phone, phone2, email, address, services, otherService, assignedEmployeeId, assignedEmployeeIds, username, password } = req.body || {};
+  const { clientName, companyName, phone, phone2, email, address, services, otherService, assignedEmployeeId, assignedEmployeeIds, username, password, photoUrl } = req.body || {};
   if (!clientName || !companyName || !phone || !email || !username || !password) {
     return res.status(400).json({ error: "Client Name, Company Name, Phone Number 1, Mail ID, Portal Username, and Portal Password are required." });
   }
@@ -257,6 +257,7 @@ router.post("/clients", (req, res) => {
       email: email.trim().toLowerCase(),
       address: (address || "").trim(),
       services: servicesStr,
+      photo_url: typeof photoUrl === "string" ? photoUrl.trim() : "",
       assigned_employee_id: empIdNum
     });
     const savedEmpIds = setClientAssignedEmployeeIds(cRes.lastInsertRowid, empIdsList);
@@ -329,7 +330,7 @@ router.put("/clients/:id", (req, res) => {
   const client = db.getById("clients", Number(req.params.id));
   if (!client) return res.status(404).json({ error: "Client not found." });
 
-  const { clientName, companyName, phone, phone2, email, address, services, otherService, assignedEmployeeId, assignedEmployeeIds, username, password } = req.body || {};
+  const { clientName, companyName, phone, phone2, email, address, services, otherService, assignedEmployeeId, assignedEmployeeIds, username, password, photoUrl } = req.body || {};
   if (!clientName || !companyName || !phone || !email) {
     return res.status(400).json({ error: "Client name, company, phone, and mail address are required." });
   }
@@ -354,20 +355,52 @@ router.put("/clients/:id", (req, res) => {
       userPatch.password_hash = hashPassword(String(password));
     }
     db.updateById("users", client.user_id, userPatch);
+    const nextClientName = clientName.trim();
+    const nextCompanyName = companyName.trim();
+    const nextPhone = phone.trim();
+    const nextEmail = email.trim().toLowerCase();
+    const nextAddress = (address || "").trim();
+
     db.updateById("clients", client.id, {
-      client_name: clientName.trim(),
-      company_name: companyName.trim(),
-      phone: phone.trim(),
+      client_name: nextClientName,
+      company_name: nextCompanyName,
+      phone: nextPhone,
       phone_2: (phone2 ?? client.phone_2 ?? "").trim(),
-      email: email.trim().toLowerCase(),
-      address: (address || "").trim(),
+      email: nextEmail,
+      address: nextAddress,
       services: servicesStr,
+      photo_url: photoUrl !== undefined ? String(photoUrl || "").trim() : client.photo_url || "",
       assigned_employee_id: empIdNum
     });
     setClientAssignedEmployeeIds(client.id, empIdsList);
 
-    recordAudit(req.user, "CLIENT_UPDATED", "client", client.id, `${companyName} (${client.client_code})`);
+    // Sync updated client/company name & contact into linked quotations and invoices (including Pro Forma)
+    const syncBillTo = (table) => {
+      db.updateWhere(
+        table,
+        (row) => Number(row.client_id) === client.id,
+        (row) => {
+          let billTo = {};
+          try {
+            billTo = row.bill_to_json ? JSON.parse(row.bill_to_json) : {};
+          } catch {
+            billTo = {};
+          }
+          billTo.clientName = `${nextClientName}${client.client_code ? ` (${client.client_code})` : ""}`;
+          billTo.companyName = nextCompanyName;
+          billTo.phone = nextPhone;
+          billTo.email = nextEmail;
+          billTo.address = nextAddress;
+          return { bill_to_json: JSON.stringify(billTo) };
+        }
+      );
+    };
+    syncBillTo("quotations");
+    syncBillTo("invoices");
+
+    recordAudit(req.user, "CLIENT_UPDATED", "client", client.id, `${nextCompanyName} (${client.client_code})`);
     broadcastEvent("client_updated", { clientId: client.id });
+    broadcastEvent("billing_updated", { clientId: client.id });
     res.json({ ok: true });
   } catch (err) {
     res.status(400).json({ error: err.message });

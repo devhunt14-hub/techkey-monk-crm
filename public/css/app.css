@@ -2315,3 +2315,196 @@ body.employee-portal .table-actions-inline {
   background: var(--color-border);
   margin: 0.45rem 0;
 }
+
+/* Instant Branded Boot Loader (eliminates white flash after login) */
+.app-boot-loader {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background: var(--color-primary-dark);
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.5rem;
+}
+
+.app-boot-loader[hidden] {
+  display: none;
+}
+
+.app-boot-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+  text-align: center;
+}
+
+.app-boot-spinner {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 3px solid rgba(255, 255, 255, 0.18);
+  border-top-color: var(--color-accent);
+  animation: tkmSpin 0.75s linear infinite;
+}
+
+.app-boot-brand {
+  font-size: 1.25rem;
+  letter-spacing: -0.02em;
+}
+
+.app-boot-sub {
+  font-size: 0.82rem;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+@keyframes tkmSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Document Type Colors: Quotation (Red), Proforma Invoice (Blue), Invoice (Yellow) */
+.doc-type-quotation {
+  color: #dc2626 !important;
+}
+
+.doc-type-proforma {
+  color: #2563eb !important;
+}
+
+.doc-type-invoice {
+  color: #ca8a04 !important;
+}
+
+.doc-badge-proforma {
+  background: rgba(37, 99, 235, 0.12) !important;
+  color: #1d4ed8 !important;
+  border: 1px solid rgba(37, 99, 235, 0.25);
+}
+
+.doc-badge-invoice {
+  background: rgba(234, 179, 8, 0.16) !important;
+  color: #a16207 !important;
+  border: 1px solid rgba(234, 179, 8, 0.35);
+}
+
+/* Mobile Back/Forward History Buttons */
+.mobile-history-nav {
+  display: none;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.mobile-hist-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  border: 1px solid var(--color-border-light);
+  background: var(--color-surface-white);
+  color: var(--color-text-main);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: opacity var(--transition-fast), background var(--transition-fast);
+}
+
+.mobile-hist-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+/* Prevent 360-degree / diagonal free-pan on mobile leaderboard & tables */
+html,
+body {
+  overflow-x: hidden;
+  max-width: 100%;
+}
+
+.perf-podium-grid,
+.perf-podium-card {
+  touch-action: pan-y;
+}
+
+.table-wrap,
+.task-table-scroll {
+  touch-action: pan-x pan-y;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+@media (max-width: 900px) {
+  .mobile-history-nav {
+    display: inline-flex;
+  }
+
+  .topbar {
+    padding: 0.65rem 0.85rem;
+    gap: 0.5rem;
+  }
+
+  .topbar-left {
+    min-width: 0;
+    gap: 0.45rem;
+  }
+
+  .topbar-title {
+    font-size: 0.98rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .topbar-right {
+    gap: 0.35rem;
+    flex-shrink: 0;
+  }
+
+  .live-pill {
+    display: none;
+  }
+
+  .content-area {
+    padding: 0.85rem;
+    overflow-x: hidden;
+  }
+
+  .card {
+    padding: 0.95rem;
+  }
+
+  .card-header {
+    flex-wrap: wrap;
+    gap: 0.55rem;
+  }
+
+  .form-grid {
+    grid-template-columns: 1fr !important;
+  }
+
+  .client-assign-inline {
+    min-width: 0;
+    max-width: 100%;
+    width: 100%;
+  }
+
+  .client-assign-select {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .quote-card-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    flex-wrap: wrap;
+  }
+
+  .modal-panel {
+    width: calc(100vw - 1.2rem);
+    max-width: 100%;
+    margin: 0.6rem;
+  }
+}

@@ -2,6 +2,12 @@ const express = require("express");
 const { db } = require("../db");
 const { requireAuth } = require("../security");
 const { syncDirtyToTurso } = require("../turso");
+const {
+  getVapidKeys,
+  saveUserSubscription,
+  removeUserSubscription,
+  sendUserPushNotification
+} = require("../push");
 
 const router = express.Router();
 router.use(requireAuth);
@@ -65,6 +71,44 @@ router.delete("/:id", (req, res) => {
   }
   db.removeById("notifications", id);
   res.json({ ok: true });
+});
+
+router.get("/push/vapid-public-key", async (req, res) => {
+  const keys = await getVapidKeys();
+  if (db.consumeDirtyTables().length > 0) {
+    db.setSetting("web_push_vapid", JSON.stringify(keys));
+    await syncDirtyToTurso(db).catch(() => {});
+  }
+  res.json({ publicKey: keys.publicKey });
+});
+
+router.post("/push/subscribe", (req, res) => {
+  const { subscription } = req.body || {};
+  if (!subscription || !subscription.endpoint) {
+    return res.status(400).json({ error: "Valid push subscription is required." });
+  }
+  saveUserSubscription(req.user.id, req.user.role, subscription);
+  res.json({ ok: true });
+});
+
+router.post("/push/unsubscribe", (req, res) => {
+  const { endpoint } = req.body || {};
+  if (endpoint) {
+    removeUserSubscription(endpoint);
+  }
+  res.json({ ok: true });
+});
+
+router.post("/push/test", async (req, res) => {
+  const roleUrl =
+    req.user.role === "EMPLOYEE" ? "/employee" : req.user.role === "CLIENT" ? "/client" : "/admin";
+  const result = await sendUserPushNotification(
+    req.user.id,
+    "Techkey Monk CRM",
+    "Background push notifications are active on this device.",
+    { tag: "test", url: roleUrl }
+  );
+  res.json({ ok: true, ...result });
 });
 
 module.exports = router;

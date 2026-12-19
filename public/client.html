@@ -14,6 +14,13 @@
 </head>
 
 <body>
+  <div id="app-boot-loader" class="app-boot-loader" aria-label="Loading workspace">
+    <div class="app-boot-card">
+      <div class="app-boot-spinner"></div>
+      <div class="app-boot-brand">Techkey <strong>monk</strong></div>
+      <div class="app-boot-sub">Loading Client Portal...</div>
+    </div>
+  </div>
   <div id="app-shell" class="app-shell" hidden>
     <aside class="sidebar" id="sidebar">
       <div class="sidebar-header">
@@ -51,6 +58,14 @@
               <line x1="3" y1="18" x2="21" y2="18"></line>
             </svg>
           </button>
+          <div class="mobile-history-nav" id="mobile-history-nav">
+            <button type="button" class="mobile-hist-btn" id="mobile-nav-back" aria-label="Previous view" title="Back (Swipe Left)" disabled>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
+            </button>
+            <button type="button" class="mobile-hist-btn" id="mobile-nav-forward" aria-label="Next view" title="Forward (Swipe Right)" disabled>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
+            </button>
+          </div>
           <h2 class="topbar-title" id="topbar-title">Client Portal</h2>
         </div>
 
@@ -58,6 +73,15 @@
           <span class="live-pill" id="live-pill">
             <span class="live-dot"></span> <span id="live-status-text">Live Sync</span>
           </span>
+
+          <button type="button" class="icon-btn" id="push-toggle-btn" aria-label="Enable Background Push Notifications" title="Enable Background Push Notifications">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
+              <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+              <path d="M2 8c0-2.2.7-4.3 2-6"></path>
+              <path d="M22 8a10 10 0 0 0-2-6"></path>
+            </svg>
+          </button>
 
           <div class="notif-wrap">
             <button type="button" class="icon-btn" id="notif-btn" aria-label="Notifications">

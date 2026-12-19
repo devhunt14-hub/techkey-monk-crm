@@ -150,7 +150,8 @@ router.post("/quotations", requireRole("ADMIN"), (req, res) => {
     terms,
     termsList,
     bankDetails,
-    status
+    status,
+    planB
   } = req.body || {};
 
   const numErr = validateBillingNumbers(items, taxRate, discount, cgstRate, sgstRate, gstRate);
@@ -170,6 +171,18 @@ router.post("/quotations", requireRole("ADMIN"), (req, res) => {
   const now = db.nowSql();
   const normalizedTerms = normalizeTerms(termsList, terms);
 
+  let planBJson = JSON.stringify({ enabled: false, items: [] });
+  if (planB && planB.enabled && Array.isArray(planB.items) && planB.items.length > 0) {
+    const pbErr = validateBillingNumbers(planB.items, taxRate, planB.discount ?? discount, cgstRate, sgstRate, gstRate);
+    if (pbErr) return res.status(400).json({ error: `Plan B: ${pbErr}` });
+    const pbTotals = computeTotals(planB.items, taxRate, planB.discount ?? discount, cgstRate, sgstRate, gstRate);
+    planBJson = JSON.stringify({
+      enabled: true,
+      items: planB.items,
+      ...pbTotals
+    });
+  }
+
   const result = db.insert("quotations", {
     quotation_number: qNum,
     client_id: client ? client.id : null,
@@ -179,6 +192,7 @@ router.post("/quotations", requireRole("ADMIN"), (req, res) => {
     from_address_json: JSON.stringify(fromAddress || {}),
     bill_to_json: JSON.stringify(billTo || {}),
     items_json: JSON.stringify(items),
+    plan_b_json: planBJson,
     subtotal: totals.subtotal,
     tax_rate: totals.taxRate,
     cgst_rate: totals.cgstRate,
@@ -234,7 +248,8 @@ router.put("/quotations/:id", requireRole("ADMIN"), (req, res) => {
     terms,
     termsList,
     bankDetails,
-    status
+    status,
+    planB
   } = req.body || {};
   const nextItems = Array.isArray(items) && items.length > 0 ? items : JSON.parse(quotation.items_json);
   const hasSplitTax = cgstRate !== undefined || sgstRate !== undefined || gstRate !== undefined;
@@ -254,6 +269,36 @@ router.put("/quotations/:id", requireRole("ADMIN"), (req, res) => {
       ? normalizeTerms(termsList, terms)
       : safeJsonParse(quotation.terms_json, normalizeTerms(null, quotation.terms));
 
+  let nextPlanBJson = quotation.plan_b_json || JSON.stringify({ enabled: false, items: [] });
+  if (planB !== undefined) {
+    if (planB && planB.enabled && Array.isArray(planB.items) && planB.items.length > 0) {
+      const pbErr = validateBillingNumbers(
+        planB.items,
+        taxRate ?? quotation.tax_rate,
+        planB.discount ?? discount ?? quotation.discount,
+        hasSplitTax ? cgstRate : quotation.cgst_rate,
+        hasSplitTax ? sgstRate : quotation.sgst_rate,
+        hasSplitTax ? gstRate : quotation.gst_rate
+      );
+      if (pbErr) return res.status(400).json({ error: `Plan B: ${pbErr}` });
+      const pbTotals = computeTotals(
+        planB.items,
+        taxRate ?? quotation.tax_rate,
+        planB.discount ?? discount ?? quotation.discount,
+        hasSplitTax ? cgstRate : quotation.cgst_rate,
+        hasSplitTax ? sgstRate : quotation.sgst_rate,
+        hasSplitTax ? gstRate : quotation.gst_rate
+      );
+      nextPlanBJson = JSON.stringify({
+        enabled: true,
+        items: planB.items,
+        ...pbTotals
+      });
+    } else {
+      nextPlanBJson = JSON.stringify({ enabled: false, items: [] });
+    }
+  }
+
   db.updateById("quotations", quotation.id, {
     client_id: nextClientId,
     quotation_date: quotationDate ?? quotation.quotation_date,
@@ -261,6 +306,7 @@ router.put("/quotations/:id", requireRole("ADMIN"), (req, res) => {
     from_address_json: fromAddress !== undefined ? JSON.stringify(fromAddress || {}) : quotation.from_address_json || "{}",
     bill_to_json: billTo !== undefined ? JSON.stringify(billTo || {}) : quotation.bill_to_json || "{}",
     items_json: JSON.stringify(nextItems),
+    plan_b_json: nextPlanBJson,
     subtotal: totals.subtotal,
     tax_rate: totals.taxRate,
     cgst_rate: totals.cgstRate,
@@ -477,6 +523,7 @@ router.post("/invoices", requireRole("ADMIN"), (req, res) => {
     invoice_date: today,
     due_date: due,
     items_json: JSON.stringify(items),
+    plan_b_json: planBJson,
     subtotal: totals.subtotal,
     tax_rate: totals.taxRate,
     tax_amount: totals.taxAmount,

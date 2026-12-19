@@ -328,6 +328,7 @@
     const panel = document.querySelector("#app-modal .modal-panel");
     if (panel) panel.classList.toggle("is-wide", Boolean(opts && opts.wide));
     modalBody.innerHTML = html;
+    modalBody.scrollTop = 0;
     document.getElementById("app-modal").hidden = false;
     document.documentElement.style.overflow = "hidden";
     document.body.style.overflow = "hidden";
@@ -342,7 +343,11 @@
       form.addEventListener("change", markDirty);
       form.addEventListener("submit", () => {
         delete form.dataset.dirty;
-        clearModalDraft(form, title);
+        if (opts && opts.clearDraftOnSubmit) {
+          clearModalDraft(form, title);
+        } else {
+          saveModalDraft(form, title);
+        }
       });
     }
   }
@@ -625,8 +630,98 @@
     profile: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>`
   };
 
+  const navHistory = {
+    stack: [],
+    index: -1,
+    onSelect: null,
+    suppressPush: false,
+    swipeBound: false
+  };
+
+  function updateMobileHistoryButtons() {
+    const backBtn = document.getElementById("mobile-nav-back");
+    const fwdBtn = document.getElementById("mobile-nav-forward");
+    if (backBtn) backBtn.disabled = navHistory.index <= 0;
+    if (fwdBtn) fwdBtn.disabled = navHistory.index < 0 || navHistory.index >= navHistory.stack.length - 1;
+  }
+
+  function navigateHistory(delta) {
+    if (!navHistory.onSelect) return;
+    const nextIdx = navHistory.index + delta;
+    if (nextIdx < 0 || nextIdx >= navHistory.stack.length) return;
+    navHistory.index = nextIdx;
+    navHistory.suppressPush = true;
+    updateMobileHistoryButtons();
+    navHistory.onSelect(navHistory.stack[nextIdx]);
+  }
+
+  function bindMobileSwipeHistory() {
+    if (navHistory.swipeBound) return;
+    navHistory.swipeBound = true;
+
+    const backBtn = document.getElementById("mobile-nav-back");
+    const fwdBtn = document.getElementById("mobile-nav-forward");
+    if (backBtn) backBtn.addEventListener("click", () => navigateHistory(-1));
+    if (fwdBtn) fwdBtn.addEventListener("click", () => navigateHistory(1));
+
+    let startX = 0;
+    let startY = 0;
+    let startTarget = null;
+
+    document.addEventListener(
+      "touchstart",
+      (e) => {
+        if (!e.touches || e.touches.length !== 1) return;
+        startX = e.touches[0].clientX;
+        startY = e.touches[0].clientY;
+        startTarget = e.target;
+      },
+      { passive: true }
+    );
+
+    document.addEventListener(
+      "touchend",
+      (e) => {
+        if (!e.changedTouches || e.changedTouches.length !== 1) return;
+        if (window.innerWidth > 900) return;
+        const modal = document.getElementById("app-modal");
+        if (modal && !modal.hidden) return;
+        const sidebar = document.getElementById("sidebar");
+        if (sidebar && sidebar.classList.contains("is-open")) return;
+        if (startTarget && startTarget.closest(".table-wrap, .perf-bar-chart, input, select, textarea")) return;
+        // Avoid conflicting with iOS Safari edge-back gesture on very left edge
+        if (startX < 24) return;
+
+        const dx = e.changedTouches[0].clientX - startX;
+        const dy = e.changedTouches[0].clientY - startY;
+        if (Math.abs(dx) < 65 || Math.abs(dy) > 45 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+
+        if (dx < 0) {
+          // Swipe Left -> previously viewed option (Backward)
+          navigateHistory(-1);
+        } else {
+          // Swipe Right -> Forward
+          navigateHistory(1);
+        }
+      },
+      { passive: true }
+    );
+  }
+
   function renderNav(tabs, activeId, onSelect) {
     state.activeTab = activeId;
+    navHistory.onSelect = onSelect;
+    bindMobileSwipeHistory();
+
+    if (navHistory.suppressPush) {
+      navHistory.suppressPush = false;
+    } else if (navHistory.stack[navHistory.index] !== activeId) {
+      navHistory.stack = navHistory.stack.slice(0, navHistory.index + 1);
+      navHistory.stack.push(activeId);
+      navHistory.index = navHistory.stack.length - 1;
+    }
+    updateMobileHistoryButtons();
+
     const nav = document.getElementById("sidebar-nav");
     const sidebar = document.getElementById("sidebar");
     nav.innerHTML = tabs
@@ -706,7 +801,10 @@
     }
 
     state.user = user;
+    const bootLoader = document.getElementById("app-boot-loader");
+    if (bootLoader) bootLoader.hidden = true;
     document.getElementById("app-shell").hidden = false;
+    initUserWebPush();
 
     const initials = (user.full_name || "TM")
       .split(" ")
@@ -873,6 +971,114 @@
       document.addEventListener("DOMContentLoaded", startObserver);
     } else {
       startObserver();
+    }
+  }
+
+  function urlBase64ToUint8Array(base64String) {
+    const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
+    const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
+    const rawData = window.atob(base64);
+    const outputArray = new Uint8Array(rawData.length);
+    for (let i = 0; i < rawData.length; i += 1) {
+      outputArray[i] = rawData.charCodeAt(i);
+    }
+    return outputArray;
+  }
+
+  async function initUserWebPush() {
+    const btn = document.getElementById("push-toggle-btn");
+    if (!btn) return;
+    const isIos = /iPad|iPhone|iPod/i.test(navigator.userAgent) ||
+      (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    const isStandalone = Boolean(
+      window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true
+    );
+    const pushSupported =
+      "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+
+    if (!pushSupported) {
+      if (isIos && !isStandalone) {
+        btn.hidden = false;
+        btn.title = "Install to Home Screen on iOS to enable Push Notifications";
+        if (!btn.dataset.bound) {
+          btn.dataset.bound = "1";
+          btn.addEventListener("click", () => {
+            toast("On iPhone/iPad: tap Share -> Add to Home Screen, then open the app to enable push notifications.");
+          });
+        }
+      } else {
+        btn.hidden = true;
+      }
+      return;
+    }
+
+    const setBtnState = (enabled) => {
+      btn.style.color = enabled ? "#16a34a" : "";
+      btn.title = enabled
+        ? "Background Push Notifications Active (click to disable)"
+        : "Enable Background Push Notifications";
+    };
+
+    let reg = null;
+    try {
+      await navigator.serviceWorker.register("/sw.js", { scope: "/" });
+      reg = await navigator.serviceWorker.ready;
+    } catch {
+      return;
+    }
+
+    const subscribeAndSync = async () => {
+      const { publicKey } = await request("/api/notifications/push/vapid-public-key");
+      let sub = await reg.pushManager.getSubscription();
+      if (!sub) {
+        sub = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(publicKey)
+        });
+      }
+      await request("/api/notifications/push/subscribe", {
+        method: "POST",
+        body: JSON.stringify({ subscription: sub.toJSON ? sub.toJSON() : sub })
+      });
+      setBtnState(true);
+    };
+
+    try {
+      const existing = await reg.pushManager.getSubscription();
+      if (existing && Notification.permission === "granted") {
+        await subscribeAndSync();
+      } else {
+        setBtnState(false);
+      }
+    } catch {
+      setBtnState(false);
+    }
+
+    if (!btn.dataset.bound) {
+      btn.dataset.bound = "1";
+      btn.addEventListener("click", () =>
+        safeRun(async () => {
+          const currentSub = await reg.pushManager.getSubscription();
+          if (currentSub) {
+            await request("/api/notifications/push/unsubscribe", {
+              method: "POST",
+              body: JSON.stringify({ endpoint: currentSub.endpoint })
+            });
+            await currentSub.unsubscribe();
+            setBtnState(false);
+            toast("Background push notifications disabled.");
+            return;
+          }
+          const perm = await Notification.requestPermission();
+          if (perm !== "granted") {
+            toast("Please allow notifications to receive background alerts.");
+            return;
+          }
+          await subscribeAndSync();
+          await request("/api/notifications/push/test", { method: "POST" }).catch(() => {});
+          toast("Background push notifications enabled.");
+        })
+      );
     }
   }
 

@@ -19,6 +19,7 @@ const {
 } = require("docx");
 
 const QUOTATION_BG_PATH = path.join(__dirname, "assets", "quotation-bg.png");
+const DOCUMENT_LAST_PAGE_PATH = path.join(__dirname, "assets", "document-last-page.jpg");
 const POPPINS_REGULAR_PATH = path.join(__dirname, "assets", "fonts", "Poppins-Regular.ttf");
 const POPPINS_BOLD_PATH = path.join(__dirname, "assets", "fonts", "Poppins-Bold.ttf");
 
@@ -69,13 +70,19 @@ function resolveFromAddress(record) {
 function resolveBillTo(record, client) {
   const raw = safeJson(record.bill_to_json, null);
   if (raw && Object.keys(raw).length > 0) {
+    const syncedClientName = client && client.client_name
+      ? `${client.client_name}${client.client_code ? ` (${client.client_code})` : ""}`
+      : (raw.clientName || "").trim();
+    const syncedCompanyName = client && client.company_name
+      ? client.company_name
+      : (raw.companyName || "").trim();
     return {
-      clientName: (raw.clientName || "").trim(),
-      companyName: (raw.companyName || "").trim(),
-      phone: (raw.phone || "").trim(),
-      email: (raw.email || "").trim(),
+      clientName: syncedClientName,
+      companyName: syncedCompanyName,
+      phone: (raw.phone || (client && client.phone) || "").trim(),
+      email: (raw.email || (client && client.email) || "").trim(),
       gst: (raw.gst || "").trim(),
-      address: (raw.address || "").trim()
+      address: (raw.address || (client && client.address) || "").trim()
     };
   }
   if (client) {
@@ -142,11 +149,13 @@ function buildPdfBuffer(docType, record, client) {
     doc.on("error", reject);
 
     const items = safeJson(record.items_json, []);
+    const planB = safeJson(record.plan_b_json, null);
     const docNumber = record.quotation_number || record.invoice_number;
     const docDate = record.quotation_date || record.invoice_date;
     const secondaryDateLabel = record.validity_date ? "Valid Date" : "Due Date";
     const secondaryDate = record.validity_date || record.due_date || "-";
     const isQuotation = docType.toLowerCase() === "quotation";
+    const hasPlanB = Boolean(isQuotation && planB && planB.enabled && Array.isArray(planB.items) && planB.items.length > 0);
     const isProforma = docType.toLowerCase() === "pro forma invoice" || record.invoice_type === "PROFORMA";
     const isFinalInvoice =
       docType.toLowerCase() === "invoice" ||
@@ -304,6 +313,10 @@ function buildPdfBuffer(docType, record, client) {
     }
 
     ensureSpace(56);
+    if (hasPlanB) {
+      doc.fillColor("#F33A3A").fontSize(11).font(fontBold).text("PLAN A", 48, y);
+      y += 18;
+    }
     drawTableHeader();
 
     items.forEach((item, idx) => {
@@ -365,6 +378,53 @@ function buildPdfBuffer(docType, record, client) {
     }
     addTotalRow("Total Price", formatCurrency(record.grand_total), true, "#F33A3A");
 
+    if (hasPlanB) {
+      y += 14;
+      ensureSpace(76);
+      doc.fillColor("#2563EB").fontSize(11).font(fontBold).text("PLAN B (ALTERNATIVE PRICING)", 48, y);
+      y += 18;
+      drawTableHeader();
+
+      planB.items.forEach((item, idx) => {
+        const qty = Number(item.qty || 1);
+        const price = Number(item.unitPrice || 0);
+        const itemName = item.name || "Service";
+        const deliverables = item.deliverables || item.description || "—";
+
+        doc.font(fontBold).fontSize(9);
+        const nameH = doc.heightOfString(itemName, { width: 140 });
+        doc.font(fontRegular).fontSize(8.5);
+        const delivH = doc.heightOfString(deliverables, { width: 160 });
+        const rowH = Math.max(24, Math.ceil(Math.max(nameH, delivH)) + 12);
+
+        if (ensureSpace(rowH + 4)) {
+          drawTableHeader();
+        }
+        if (idx % 2 === 1) {
+          doc.rect(48, y - 2, 499, rowH).fill("#F8F9FB");
+        }
+        doc.fillColor("#121620").font(fontRegular).fontSize(9).text(String(idx + 1), 56, y + 4, { width: 32 });
+        doc.fillColor("#121620").font(fontBold).fontSize(9).text(itemName, 92, y + 4, { width: 140 });
+        doc.fillColor("#555B68").font(fontRegular).fontSize(8.5).text(deliverables, 238, y + 4, { width: 160 });
+        doc.fillColor("#121620").font(fontRegular).fontSize(9);
+        doc.text(String(qty), 404, y + 4, { width: 40, align: "right" });
+        doc.text(formatCurrency(price), 450, y + 4, { width: 90, align: "right" });
+        y += rowH + 2;
+      });
+
+      const planBTotalRows = 2 + taxRows.length + (Number(planB.discount || record.discount || 0) > 0 ? 1 : 0);
+      ensureSpace(planBTotalRows * 19 + 28);
+      y += 12;
+      doc.moveTo(315, y).lineTo(547, y).strokeColor("#D0D5DD").stroke();
+      y += 10;
+      addTotalRow("Plan B Subtotal", formatCurrency(planB.subtotal || 0));
+      if (Number(planB.cgstAmount || 0) > 0) addTotalRow(`CGST (${record.cgst_rate || 0}%)`, formatCurrency(planB.cgstAmount));
+      if (Number(planB.sgstAmount || 0) > 0) addTotalRow(`SGST (${record.sgst_rate || 0}%)`, formatCurrency(planB.sgstAmount));
+      if (Number(planB.gstAmount || 0) > 0) addTotalRow(`GST (${record.gst_rate || 0}%)`, formatCurrency(planB.gstAmount));
+      if (Number(planB.discount || 0) > 0) addTotalRow("Discount", `- ${formatCurrency(planB.discount)}`);
+      addTotalRow("Plan B Total Price", formatCurrency(planB.grandTotal || 0), true, "#2563EB");
+    }
+
     if (hasPaid) {
       const paidAmt = Number(record.paid_amount || 0);
       const remainingAmt = Math.max(0, +(Number(record.grand_total || 0) - paidAmt).toFixed(2));
@@ -411,12 +471,23 @@ function buildPdfBuffer(docType, record, client) {
       }
     }
 
+    if ((isQuotation || isProforma || isFinalInvoice) && fs.existsSync(DOCUMENT_LAST_PAGE_PATH)) {
+      if (useQuotationBg) {
+        doc.removeListener("pageAdded", drawQuotationBg);
+      }
+      doc.addPage({ margin: 0, size: "A4" });
+      doc.image(DOCUMENT_LAST_PAGE_PATH, 0, 0, { width: doc.page.width, height: doc.page.height });
+    }
+
     doc.end();
   });
 }
 
 async function buildDocxBuffer(docType, record, client) {
   const items = safeJson(record.items_json, []);
+  const planB = safeJson(record.plan_b_json, null);
+  const isQuotationDoc = docType.toLowerCase() === "quotation";
+  const hasPlanB = Boolean(isQuotationDoc && planB && planB.enabled && Array.isArray(planB.items) && planB.items.length > 0);
   const docNumber = record.quotation_number || record.invoice_number;
   const docDate = record.quotation_date || record.invoice_date;
   const secondaryLabel = record.validity_date ? "Valid Date" : "Due Date";
@@ -566,6 +637,54 @@ async function buildDocxBuffer(docType, record, client) {
             alignment: AlignmentType.RIGHT,
             children: [new TextRun({ text: `Total Price: ${formatCurrency(record.grand_total)}`, bold: true, font: "Poppins", size: 24, color: "F33A3A" })]
           }),
+          ...(hasPlanB
+            ? [
+                new Paragraph({ text: "" }),
+                new Paragraph({
+                  children: [new TextRun({ text: "PLAN B (ALTERNATIVE PRICING)", bold: true, font: "Poppins", size: 24, color: "2563EB" })]
+                }),
+                new Table({
+                  width: { size: 100, type: WidthType.PERCENTAGE },
+                  borders: {
+                    top: { style: BorderStyle.SINGLE, size: 1, color: "D0D5DD" },
+                    bottom: { style: BorderStyle.SINGLE, size: 1, color: "D0D5DD" },
+                    left: { style: BorderStyle.SINGLE, size: 1, color: "D0D5DD" },
+                    right: { style: BorderStyle.SINGLE, size: 1, color: "D0D5DD" }
+                  },
+                  rows: [
+                    new TableRow({
+                      children: [
+                        makeCell("S.No", true),
+                        makeCell("Services", true),
+                        makeCell("Deliverables", true),
+                        makeCell("Qty", true, AlignmentType.RIGHT),
+                        makeCell("Price", true, AlignmentType.RIGHT)
+                      ]
+                    }),
+                    ...planB.items.map((item, idx) =>
+                      new TableRow({
+                        children: [
+                          makeCell(idx + 1),
+                          makeCell(item.name || "Service", true),
+                          makeCell(item.deliverables || item.description || "-"),
+                          makeCell(Number(item.qty || 1), false, AlignmentType.RIGHT),
+                          makeCell(formatCurrency(Number(item.unitPrice || 0)), false, AlignmentType.RIGHT)
+                        ]
+                      })
+                    )
+                  ]
+                }),
+                new Paragraph({ text: "" }),
+                new Paragraph({
+                  alignment: AlignmentType.RIGHT,
+                  children: [new TextRun({ text: `Plan B Subtotal: ${formatCurrency(planB.subtotal || 0)}`, font: "Poppins", size: 20 })]
+                }),
+                new Paragraph({
+                  alignment: AlignmentType.RIGHT,
+                  children: [new TextRun({ text: `Plan B Total Price: ${formatCurrency(planB.grandTotal || 0)}`, bold: true, font: "Poppins", size: 24, color: "2563EB" })]
+                })
+              ]
+            : []),
           ...(record.paid_amount !== undefined && record.paid_amount !== null
             ? (() => {
                 const paidAmt = Number(record.paid_amount || 0);
@@ -629,8 +748,30 @@ async function buildDocxBuffer(docType, record, client) {
         ]
       };
 
+  const sections = [sectionConfig];
+  if ((isQuotation || isProforma || isFinalInvoice) && fs.existsSync(DOCUMENT_LAST_PAGE_PATH)) {
+    sections.push({
+      properties: {
+        page: {
+          margin: { top: 0, bottom: 0, left: 0, right: 0 }
+        }
+      },
+      children: [
+        new Paragraph({
+          children: [
+            new ImageRun({
+              type: "jpg",
+              data: fs.readFileSync(DOCUMENT_LAST_PAGE_PATH),
+              transformation: { width: 794, height: 1123 }
+            })
+          ]
+        })
+      ]
+    });
+  }
+
   const wordDoc = new Document({
-    sections: [sectionConfig]
+    sections
   });
 
   return Packer.toBuffer(wordDoc);

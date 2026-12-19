@@ -6,14 +6,14 @@
     { id: "services", label: "Services" },
     { id: "employees", label: "Employees" },
     { id: "clients", label: "Clients" },
-    { id: "tasks", label: "Tasks" },
+    { id: "billing", label: "Quotation & Invoices" },
     { id: "projects", label: "Projects" },
+    { id: "tasks", label: "Tasks" },
     { id: "completion-logs", label: "Completion Logs" },
     { id: "attendance", label: "Employee Attendance" },
     { id: "leaves", label: "Employee Leave" },
     { id: "buffer", label: "Buffer & Breaks" },
-    { id: "performance", label: "RankPro" },
-    { id: "billing", label: "Quotation & Invoices" }
+    { id: "performance", label: "RankPro" }
   ];
 
   function getActiveServiceNames() {
@@ -21,6 +21,7 @@
   }
 
   let activeTab = "overview";
+  let showAllQuotations = false;
   let clientServiceFilter = "All";
   let clientSearchQuery = "";
   let employeeSearchQuery = "";
@@ -383,7 +384,11 @@
                     (c) => `
               <div class="client-card">
                 <div class="emp-card-head">
-                  <div class="profile-avatar-lg" style="width:48px;height:48px;font-size:0.95rem;flex-shrink:0;">${TKM.esc((c.company_name || c.client_name || "CL").slice(0, 2).toUpperCase())}</div>
+                  ${
+                    c.photo_url
+                      ? `<img src="${TKM.esc(c.photo_url)}" alt="${TKM.esc(c.company_name || c.client_name)}" class="profile-avatar-lg" style="width:48px;height:48px;flex-shrink:0;">`
+                      : `<div class="profile-avatar-lg" style="width:48px;height:48px;font-size:0.95rem;flex-shrink:0;">${TKM.esc((c.company_name || c.client_name || "CL").slice(0, 2).toUpperCase())}</div>`
+                  }
                   <div class="emp-card-meta">
                     <strong title="${TKM.esc(c.company_name)}">${TKM.esc(c.company_name)}</strong>
                     <small title="${TKM.esc(c.client_name)}">${TKM.esc(c.client_name)}</small>
@@ -432,6 +437,7 @@
                 <div class="emp-card-footer">
                   <small style="color:var(--color-text-muted);"><strong>${c.project_count}</strong> Project${Number(c.project_count) === 1 ? "" : "s"}</small>
                   <div class="table-actions-inline">
+                    <button type="button" class="table-icon-btn" data-view-client="${c.id}" data-tooltip="View Details" title="View Details" aria-label="View Details">${TKM.icons.eye}</button>
                     <button type="button" class="table-icon-btn" data-assign-client="${c.id}" data-tooltip="Assign" title="Assign" aria-label="Assign">${TKM.icons.assign}</button>
                     <button type="button" class="table-icon-btn" data-edit-client="${c.id}" data-tooltip="Edit" title="Edit" aria-label="Edit">${TKM.icons.edit}</button>
                     <button type="button" class="table-icon-btn" data-reset-client-pw="${c.id}" data-tooltip="Reset Password" title="Reset Password" aria-label="Reset Password">${TKM.icons.key}</button>
@@ -532,6 +538,59 @@
       })
     );
 
+    TKM.els.contentArea.querySelectorAll("[data-view-client]").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        const clientId = Number(btn.dataset.viewClient);
+        const c = cache.clients.find((item) => item.id === clientId);
+        if (!c) return;
+        const assignedText =
+          Array.isArray(c.assigned_employees) && c.assigned_employees.length > 0
+            ? c.assigned_employees.map((ae) => `${ae.full_name} (${ae.department || "General"})`).join(", ")
+            : "Unassigned";
+        TKM.openModal(
+          `Client Details — ${c.client_code}`,
+          `
+          <div style="display:flex;align-items:center;gap:1rem;margin-bottom:1.25rem;padding-bottom:1rem;border-bottom:1px solid var(--color-border-light);">
+            ${
+              c.photo_url
+                ? `<img src="${TKM.esc(c.photo_url)}" alt="${TKM.esc(c.company_name || c.client_name)}" class="profile-avatar-lg" style="width:78px;height:78px;flex-shrink:0;">`
+                : `<div class="profile-avatar-lg" style="width:78px;height:78px;font-size:1.4rem;flex-shrink:0;">${TKM.esc((c.company_name || c.client_name || "CL").slice(0, 2).toUpperCase())}</div>`
+            }
+            <div>
+              <h4 style="margin-bottom:0.2rem;">${TKM.esc(c.company_name || "—")}</h4>
+              <div style="font-size:0.86rem;color:var(--color-text-muted);">${TKM.esc(c.client_name || "—")}</div>
+              <div style="margin-top:0.35rem;display:flex;gap:0.4rem;flex-wrap:wrap;align-items:center;">
+                <span class="badge badge-dark">${TKM.esc(c.client_code)}</span>
+                <span class="badge badge-gray">${c.project_count || 0} Project${Number(c.project_count) === 1 ? "" : "s"}</span>
+              </div>
+            </div>
+          </div>
+          <div class="emp-profile-grid">
+            <div class="emp-profile-field"><span>Client Name</span><strong>${TKM.esc(c.client_name || "—")}</strong></div>
+            <div class="emp-profile-field"><span>Company Name</span><strong>${TKM.esc(c.company_name || "—")}</strong></div>
+            <div class="emp-profile-field"><span>Phone Number 1</span><strong>${TKM.esc(c.phone || "—")}</strong></div>
+            <div class="emp-profile-field"><span>Phone Number 2</span><strong>${TKM.esc(c.phone_2 || "—")}</strong></div>
+            <div class="emp-profile-field"><span>Mail ID</span><strong>${TKM.esc(c.email || "—")}</strong></div>
+            <div class="emp-profile-field"><span>Portal Username</span><strong>${TKM.esc(c.username || "—")}</strong></div>
+            <div class="emp-profile-field" style="grid-column:1/-1;"><span>Address</span><strong>${TKM.esc(c.address || "—")}</strong></div>
+            <div class="emp-profile-field" style="grid-column:1/-1;"><span>Services</span><strong>${TKM.esc(c.services || "—")}</strong></div>
+            <div class="emp-profile-field" style="grid-column:1/-1;"><span>Assigned Employees</span><strong>${TKM.esc(assignedText)}</strong></div>
+          </div>
+          <div style="margin-top:1rem;display:flex;justify-content:flex-end;gap:0.5rem;">
+            <button type="button" class="btn btn-primary btn-sm" id="cd-edit-photo-btn">Edit Client / Add Photo</button>
+          </div>`
+        );
+        const editBtn = document.getElementById("cd-edit-photo-btn");
+        if (editBtn) {
+          editBtn.addEventListener("click", () => {
+            TKM.closeModal();
+            const trigger = TKM.els.contentArea.querySelector(`[data-edit-client="${c.id}"]`);
+            if (trigger) trigger.click();
+          });
+        }
+      })
+    );
+
     TKM.els.contentArea.querySelectorAll("[data-edit-client]").forEach((btn) =>
       btn.addEventListener("click", () => {
         const clientId = Number(btn.dataset.editClient);
@@ -571,12 +630,27 @@
             </div>
             <div class="form-group"><label>Portal Username</label><input id="ec-user" value="${TKM.esc(c.username || "")}" required></div>
             <div class="form-group"><label>Portal Password (Optional)</label><input type="password" id="ec-pass" minlength="6" placeholder="Leave blank to keep current"></div>
+            <div class="form-group"><label>Client Photo URL</label><input type="text" id="ec-photo" value="${TKM.esc(c.photo_url || "")}" placeholder="https://... or upload below"></div>
+            <div class="form-group"><label>Upload Client Photo</label><input type="file" id="ec-photo-file" accept="image/*" style="padding:0.45rem;"></div>
             <div class="form-group full"><button type="submit" class="btn btn-primary btn-full">Save Client Changes</button></div>
           </form>`
         );
 
         bindDropdownSlicer("ec-services");
         bindEmployeeMultiSlicer("ec-emps");
+        const ecPhotoFile = document.getElementById("ec-photo-file");
+        const ecPhotoInput = document.getElementById("ec-photo");
+        if (ecPhotoFile && ecPhotoInput) {
+          ecPhotoFile.addEventListener("change", () => {
+            const file = ecPhotoFile.files && ecPhotoFile.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = () => {
+              ecPhotoInput.value = String(reader.result || "");
+            };
+            reader.readAsDataURL(file);
+          });
+        }
         const ecOtherCb = document.querySelector('#ec-services input[value="Other"]');
         if (ecOtherCb) {
           ecOtherCb.addEventListener("change", () => {
@@ -603,7 +677,8 @@
                 otherService,
                 assignedEmployeeIds,
                 username: document.getElementById("ec-user").value,
-                password: nextPass || undefined
+                password: nextPass || undefined,
+                photoUrl: document.getElementById("ec-photo").value.trim()
               })
             });
             TKM.closeModal();
@@ -652,12 +727,27 @@
           </div>
           <div class="form-group"><label>Portal Username</label><input id="nc-user" required></div>
           <div class="form-group"><label>Portal Password</label><input type="password" id="nc-pass" required minlength="6"></div>
+          <div class="form-group"><label>Client Photo URL</label><input type="text" id="nc-photo" placeholder="https://... or upload below"></div>
+          <div class="form-group"><label>Upload Client Photo</label><input type="file" id="nc-photo-file" accept="image/*" style="padding:0.45rem;"></div>
           <div class="form-group full"><button type="submit" class="btn btn-primary btn-full">Create Client &amp; Portal</button></div>
         </form>`
       );
 
       bindDropdownSlicer("nc-services");
       bindEmployeeMultiSlicer("nc-emps");
+      const ncPhotoFile = document.getElementById("nc-photo-file");
+      const ncPhotoInput = document.getElementById("nc-photo");
+      if (ncPhotoFile && ncPhotoInput) {
+        ncPhotoFile.addEventListener("change", () => {
+          const file = ncPhotoFile.files && ncPhotoFile.files[0];
+          if (!file) return;
+          const reader = new FileReader();
+          reader.onload = () => {
+            ncPhotoInput.value = String(reader.result || "");
+          };
+          reader.readAsDataURL(file);
+        });
+      }
       const ncOtherCb = document.querySelector('#nc-services input[value="Other"]');
       if (ncOtherCb) {
         ncOtherCb.addEventListener("change", () => {
@@ -683,7 +773,8 @@
             otherService,
             assignedEmployeeIds,
             username: document.getElementById("nc-user").value,
-            password: document.getElementById("nc-pass").value
+            password: document.getElementById("nc-pass").value,
+            photoUrl: document.getElementById("nc-photo").value.trim()
           };
           const res = await TKM.request("/api/admin/clients", {
             method: "POST",
@@ -2606,25 +2697,29 @@
   }
 
   function renderBilling() {
+    const allQuotes = cache.quotations || [];
+    const visibleQuotes = showAllQuotations ? allQuotes : allQuotes.slice(0, 3);
+    const hasMoreQuotes = allQuotes.length > 3;
+
     TKM.els.contentArea.innerHTML = `
       <div class="card">
         <div class="card-header">
-          <h3>Quotations (${cache.quotations.length})</h3>
-          <button class="btn btn-primary btn-sm" id="new-quote-btn">+ Create Quotation</button>
+          <h3><span class="doc-type-quotation">Quotations</span> (${allQuotes.length})</h3>
+          <button class="btn btn-primary btn-sm" id="new-quote-btn">+ Create <span class="doc-type-quotation" style="color:#fff;">Quotation</span></button>
         </div>
         <div class="quote-table-desktop">
           <div class="table-wrap task-table-scroll">
             <table class="data-table task-table-single">
-              <thead><tr><th>Quotation #</th><th>Issued Date</th><th>Valid Date</th><th>Client / Bill To</th><th>Total Price</th><th>Status</th><th>Actions</th></tr></thead>
+              <thead><tr><th><span class="doc-type-quotation">Quotation #</span></th><th>Issued Date</th><th>Valid Date</th><th>Client / Bill To</th><th>Total Price</th><th>Status</th><th>Actions</th></tr></thead>
               <tbody>
                 ${
-                  cache.quotations.length === 0
+                  visibleQuotes.length === 0
                     ? `<tr><td colspan="7">No quotations created yet.</td></tr>`
-                    : cache.quotations
+                    : visibleQuotes
                         .map(
                           (q) => `
                     <tr>
-                      <td><strong>${TKM.esc(q.quotation_number)}</strong></td>
+                      <td><strong class="doc-type-quotation">${TKM.esc(q.quotation_number)}</strong></td>
                       <td>${TKM.esc(q.quotation_date)}</td>
                       <td>${TKM.esc(q.validity_date || "—")}</td>
                       <td><div class="task-cell-ellipsis" title="${TKM.esc(q.company_name)}">${TKM.esc(q.company_name)}</div></td>
@@ -2632,6 +2727,7 @@
                       <td>${TKM.statusBadge(q.status)}</td>
                       <td>
                         <div class="table-actions-inline">
+                          <button type="button" class="table-icon-btn" data-view-q="${q.id}" data-tooltip="View Quotation" title="View Quotation" aria-label="View Quotation">${TKM.icons.eye}</button>
                           <a class="table-icon-btn" href="/api/billing/quotations/${q.id}/download/pdf" target="_blank" data-tooltip="Download PDF" title="Download PDF" aria-label="Download PDF">${TKM.icons.pdf}</a>
                           <a class="table-icon-btn" href="/api/billing/quotations/${q.id}/download/docx" target="_blank" data-tooltip="Download DOCX" title="Download DOCX" aria-label="Download DOCX">${TKM.icons.docx}</a>
                           <button type="button" class="table-icon-btn" data-edit-q="${q.id}" data-tooltip="Edit" title="Edit" aria-label="Edit">${TKM.icons.edit}</button>
@@ -2651,15 +2747,15 @@
 
         <div class="quote-cards-mobile">
           ${
-            cache.quotations.length === 0
+            visibleQuotes.length === 0
               ? `<p style="font-size:0.86rem;color:var(--color-text-muted);">No quotations created yet.</p>`
-              : cache.quotations
+              : visibleQuotes
                   .map(
                     (q) => `
               <div class="quote-card">
                 <div class="quote-card-head">
                   <div class="quote-card-title">
-                    <strong>${TKM.esc(q.quotation_number)}</strong>
+                    <strong class="doc-type-quotation">${TKM.esc(q.quotation_number)}</strong>
                     <small>${TKM.esc(q.company_name || "—")}</small>
                   </div>
                   ${TKM.statusBadge(q.status)}
@@ -2679,23 +2775,33 @@
                   </div>
                 </div>
                 <div class="quote-card-actions">
-                  <a class="btn btn-outline btn-sm" href="/api/billing/quotations/${q.id}/download/pdf" target="_blank">PDF</a>
-                  <a class="btn btn-outline btn-sm" href="/api/billing/quotations/${q.id}/download/docx" target="_blank">DOCX</a>
-                  <button type="button" class="btn btn-dark btn-sm" data-edit-q="${q.id}">Edit</button>
-                  ${q.status === "Draft" ? `<button type="button" class="btn btn-primary btn-sm" data-send-q="${q.id}">Send</button>` : ""}
-                  ${!q.admin_verified ? `<button type="button" class="btn btn-outline btn-sm" data-proforma="${q.id}">Pro Forma</button>` : ""}
-                  <button type="button" class="btn btn-sm" data-del-q="${q.id}" style="color:#D92929;margin-left:auto;">Delete</button>
+                  <button type="button" class="table-icon-btn" data-view-q="${q.id}" title="View Quotation" aria-label="View Quotation">${TKM.icons.eye}</button>
+                  <a class="table-icon-btn" href="/api/billing/quotations/${q.id}/download/pdf" target="_blank" title="Download PDF" aria-label="Download PDF">${TKM.icons.pdf}</a>
+                  <a class="table-icon-btn" href="/api/billing/quotations/${q.id}/download/docx" target="_blank" title="Download DOCX" aria-label="Download DOCX">${TKM.icons.docx}</a>
+                  <button type="button" class="table-icon-btn" data-edit-q="${q.id}" title="Edit" aria-label="Edit">${TKM.icons.edit}</button>
+                  ${q.status === "Draft" ? `<button type="button" class="table-icon-btn" data-send-q="${q.id}" title="Send" aria-label="Send">${TKM.icons.send}</button>` : ""}
+                  ${!q.admin_verified ? `<button type="button" class="table-icon-btn" data-proforma="${q.id}" title="Convert to Pro Forma" aria-label="Convert to Pro Forma">${TKM.icons.arrowRight}</button>` : ""}
+                  <button type="button" class="table-icon-btn is-danger" data-del-q="${q.id}" title="Delete" aria-label="Delete" style="margin-left:auto;">${TKM.icons.trash}</button>
                 </div>
               </div>`
                   )
                   .join("")
           }
         </div>
+        ${
+          hasMoreQuotes
+            ? `<div style="margin-top:0.85rem;display:flex;justify-content:center;">
+                <button type="button" class="btn btn-outline btn-sm" id="toggle-all-quotes-btn">
+                  ${showAllQuotations ? "Show Top 3 Quotations" : `View All Quotations (${allQuotes.length})`}
+                </button>
+              </div>`
+            : ""
+        }
       </div>
 
       <div class="card">
         <div class="card-header">
-          <h3>Pro Forma &amp; Final Tax Invoices (${cache.invoices.length})</h3>
+          <h3><span class="doc-type-proforma">Pro Forma</span> &amp; <span class="doc-type-invoice">Final Tax Invoices</span> (${cache.invoices.length})</h3>
           <button class="btn btn-primary btn-sm" id="new-inv-btn">+ Create Invoice</button>
         </div>
         <div class="table-wrap task-table-scroll">
@@ -2709,10 +2815,11 @@
                       .map(
                         (inv) => {
                           const remaining = Math.max(0, +(Number(inv.grand_total || 0) - Number(inv.paid_amount || 0)).toFixed(2));
+                          const isProforma = inv.invoice_type === "PROFORMA";
                           return `
                   <tr>
-                    <td><strong>${TKM.esc(inv.invoice_number)}</strong>${inv.hsn_code ? `<br><small style="color:var(--color-text-muted)">HSN: ${TKM.esc(inv.hsn_code)}</small>` : ""}</td>
-                    <td><span class="badge badge-gray">${TKM.esc(inv.invoice_type)}</span></td>
+                    <td><strong class="${isProforma ? "doc-type-proforma" : "doc-type-invoice"}">${TKM.esc(inv.invoice_number)}</strong>${inv.hsn_code ? `<br><small style="color:var(--color-text-muted)">HSN: ${TKM.esc(inv.hsn_code)}</small>` : ""}</td>
+                    <td><span class="badge ${isProforma ? "doc-badge-proforma" : "doc-badge-invoice"}">${isProforma ? "PROFORMA INVOICE" : "INVOICE"}</span></td>
                     <td><div class="task-cell-ellipsis" title="${TKM.esc(inv.company_name)}">${TKM.esc(inv.company_name)}</div></td>
                     <td><strong>${TKM.formatINR(inv.grand_total)}</strong></td>
                     <td>${TKM.formatINR(inv.paid_amount)}</td>
@@ -2723,7 +2830,7 @@
                         <a class="table-icon-btn" href="/api/billing/invoices/${inv.id}/download/pdf" target="_blank" data-tooltip="Download PDF" title="Download PDF" aria-label="Download PDF">${TKM.icons.pdf}</a>
                         <a class="table-icon-btn" href="/api/billing/invoices/${inv.id}/download/docx" target="_blank" data-tooltip="Download DOCX" title="Download DOCX" aria-label="Download DOCX">${TKM.icons.docx}</a>
                         <button type="button" class="table-icon-btn" data-edit-inv="${inv.id}" data-tooltip="Edit" title="Edit" aria-label="Edit">${TKM.icons.edit}</button>
-                        ${inv.invoice_type === "PROFORMA" && inv.status !== "Paid" ? `<button type="button" class="table-icon-btn" data-final="${inv.id}" data-tooltip="Convert to Final" title="Convert to Final" aria-label="Convert to Final">${TKM.icons.arrowRight}</button>` : ""}
+                        ${isProforma && inv.status !== "Paid" ? `<button type="button" class="table-icon-btn" data-final="${inv.id}" data-tooltip="Convert to Final" title="Convert to Final" aria-label="Convert to Final">${TKM.icons.arrowRight}</button>` : ""}
                         <button type="button" class="table-icon-btn is-danger" data-del-inv="${inv.id}" data-tooltip="Delete" title="Delete" aria-label="Delete">${TKM.icons.trash}</button>
                       </div>
                     </td>
@@ -2846,10 +2953,28 @@
           <div class="form-group"><label>Address (Optional)</label><input id="qf-bill-addr" value="${TKM.esc(billTo.address || "")}" placeholder="Optional"></div>
 
           <div class="form-group full" style="border-top:1px solid var(--color-border);padding-top:0.6rem;margin-top:0.2rem;display:flex;justify-content:space-between;align-items:center;">
-            <strong style="font-size:0.85rem;">Line Items</strong>
+            <strong style="font-size:0.85rem;">Plan A — Line Items</strong>
             <button type="button" class="btn btn-sm" id="qf-add-item-btn">+ Add Item</button>
           </div>
           <div class="form-group full" id="qf-items-container" style="display:flex;flex-direction:column;gap:0.6rem;"></div>
+
+          <div class="form-group full" style="border-top:1px solid var(--color-border);padding-top:0.6rem;margin-top:0.2rem;">
+            <label style="display:flex;align-items:center;gap:0.5rem;cursor:pointer;font-weight:600;font-size:0.85rem;">
+              <input type="checkbox" id="qf-planb-toggle" style="width:auto;" ${isEdit && (() => { const pb = safeParse(q.plan_b_json, null); return pb && pb.enabled; })() ? "checked" : ""}>
+              <span>Include Plan B (Copy of Plan A with custom price)</span>
+            </label>
+          </div>
+          <div class="form-group full" id="qf-planb-wrap" hidden style="background:rgba(37,99,235,0.04);border:1px solid rgba(37,99,235,0.2);border-radius:8px;padding:0.75rem;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;flex-wrap:wrap;margin-bottom:0.5rem;">
+              <strong style="font-size:0.85rem;color:#2563eb;">Plan B — Alternative Pricing</strong>
+              <button type="button" class="btn btn-outline btn-sm" id="qf-planb-copy-btn">Copy Prices from Plan A</button>
+            </div>
+            <div id="qf-planb-items" style="display:flex;flex-direction:column;gap:0.5rem;"></div>
+            <div class="form-grid" style="margin-top:0.5rem;gap:0.5rem;">
+              <div class="form-group"><label>Plan B Discount (INR)</label><input type="number" step="0.01" min="0" id="qf-planb-disc" value="${isEdit ? Number((safeParse(q.plan_b_json, {}) || {}).discount || 0) : 0}"></div>
+              <div class="form-group" id="qf-planb-totals" style="display:flex;align-items:flex-end;font-size:0.85rem;font-weight:600;"></div>
+            </div>
+          </div>
 
           <div class="form-group"><label>CGST (%)</label><input type="number" step="0.01" min="0" id="qf-cgst" value="${cgstDefault}"></div>
           <div class="form-group"><label>SGST (%)</label><input type="number" step="0.01" min="0" id="qf-sgst" value="${sgstDefault}"></div>
@@ -2982,6 +3107,79 @@
       renderItemRows(items);
       renderTcRows();
       updateTotalsPreview();
+
+      // Plan B state & helpers
+      const planBToggle = document.getElementById("qf-planb-toggle");
+      const planBWrap = document.getElementById("qf-planb-wrap");
+      const planBItemsEl = document.getElementById("qf-planb-items");
+      const planBDiscEl = document.getElementById("qf-planb-disc");
+      const planBTotalsEl = document.getElementById("qf-planb-totals");
+      const existingPlanB = isEdit ? safeParse(q.plan_b_json, { enabled: false, items: [] }) : { enabled: false, items: [] };
+      let planBPrices = Array.isArray(existingPlanB?.items)
+        ? existingPlanB.items.map((it) => Number(it.unitPrice || 0))
+        : [];
+
+      const collectPlanBItems = () => {
+        const baseItems = collectItems();
+        const inputs = Array.from(planBItemsEl.querySelectorAll(".qf-planb-price"));
+        return baseItems.map((it, idx) => ({
+          ...it,
+          unitPrice: inputs[idx] ? Number(inputs[idx].value || 0) : Number(planBPrices[idx] ?? it.unitPrice ?? 0)
+        }));
+      };
+
+      const updatePlanBTotals = () => {
+        if (!planBToggle.checked) return;
+        const pbItems = collectPlanBItems();
+        const pbSub = +pbItems.reduce((s, it) => s + Number(it.qty || 0) * Number(it.unitPrice || 0), 0).toFixed(2);
+        const cgst = Number(document.getElementById("qf-cgst").value || 0);
+        const sgst = Number(document.getElementById("qf-sgst").value || 0);
+        const gst = cgst === 0 && sgst === 0 ? Number(document.getElementById("qf-gst").value || 0) : cgst + sgst;
+        const pbTax = +((pbSub * gst) / 100).toFixed(2);
+        const pbDisc = Number(planBDiscEl.value || 0);
+        const pbTotal = Math.max(0, +(pbSub + pbTax - pbDisc).toFixed(2));
+        planBTotalsEl.innerHTML = `<span style="color:#2563eb;">Plan B Grand Total: ${TKM.formatINR(pbTotal)}</span>`;
+      };
+
+      const renderPlanBRows = (copyFromA = false) => {
+        const baseItems = collectItems();
+        if (copyFromA) {
+          planBPrices = baseItems.map((it) => Number(it.unitPrice || 0));
+          planBDiscEl.value = document.getElementById("qf-disc").value || 0;
+        }
+        planBItemsEl.innerHTML = baseItems
+          .map((it, idx) => {
+            const p = planBPrices[idx] !== undefined ? planBPrices[idx] : Number(it.unitPrice || 0);
+            return `
+              <div style="display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;background:#fff;padding:0.45rem 0.6rem;border-radius:6px;border:1px solid var(--color-border-light);">
+                <span style="flex:1;min-width:140px;font-size:0.83rem;font-weight:600;">${idx + 1}. ${TKM.esc(it.name || "Service")} (Qty: ${Number(it.qty || 1)})</span>
+                <label style="font-size:0.75rem;color:var(--color-text-muted);">Plan B Price (INR)</label>
+                <input type="number" step="0.01" min="0" class="qf-planb-price" data-idx="${idx}" value="${p}" style="width:130px;padding:0.35rem 0.5rem;border:1px solid var(--color-border);border-radius:6px;">
+              </div>`;
+          })
+          .join("");
+        planBItemsEl.querySelectorAll(".qf-planb-price").forEach((inp) => {
+          inp.addEventListener("input", () => {
+            planBPrices[Number(inp.dataset.idx)] = Number(inp.value || 0);
+            updatePlanBTotals();
+          });
+        });
+        updatePlanBTotals();
+      };
+
+      const syncPlanBVisibility = () => {
+        planBWrap.hidden = !planBToggle.checked;
+        if (planBToggle.checked) {
+          renderPlanBRows(planBPrices.length === 0);
+        }
+      };
+      planBToggle.addEventListener("change", syncPlanBVisibility);
+      planBDiscEl.addEventListener("input", updatePlanBTotals);
+      document.getElementById("qf-planb-copy-btn").addEventListener("click", () => {
+        renderPlanBRows(true);
+        TKM.toast("Copied Plan A prices to Plan B.");
+      });
+      syncPlanBVisibility();
 
       document.getElementById("qf-add-item-btn").addEventListener("click", () => {
         const current = collectItems();
@@ -3145,7 +3343,14 @@
               ifsc: document.getElementById("qf-bank-ifsc").value.trim(),
               accountName: document.getElementById("qf-bank-holder").value.trim()
             },
-            items: collectItems()
+            items: collectItems(),
+            planB: planBToggle.checked
+              ? {
+                  enabled: true,
+                  items: collectPlanBItems(),
+                  discount: Number(planBDiscEl.value || 0)
+                }
+              : { enabled: false, items: [] }
           };
 
           await TKM.request(isEdit ? `/api/billing/quotations/${q.id}` : "/api/billing/quotations", {
@@ -3160,6 +3365,91 @@
         }
       });
     }
+
+    function openQuotationPreviewModal(q) {
+      const safeParse = (val, fallback) => {
+        try { return val ? JSON.parse(val) : fallback; } catch { return fallback; }
+      };
+      const items = safeParse(q.items_json, []);
+      const planB = safeParse(q.plan_b_json, null);
+      const hasPlanB = Boolean(planB && planB.enabled && Array.isArray(planB.items) && planB.items.length > 0);
+      const billTo = safeParse(q.bill_to_json, {});
+      const termsList = safeParse(q.terms_json, []);
+      const renderItemsTable = (list, accentColor) => `
+        <div class="table-wrap" style="margin-bottom:0.75rem;">
+          <table class="data-table">
+            <thead><tr><th>#</th><th>Service</th><th>Deliverables</th><th>Qty</th><th>Price</th></tr></thead>
+            <tbody>
+              ${list.map((it, i) => `
+                <tr>
+                  <td>${i + 1}</td>
+                  <td><strong>${TKM.esc(it.name || "Service")}</strong></td>
+                  <td>${TKM.esc(it.deliverables || it.description || "—")}</td>
+                  <td>${Number(it.qty || 1)}</td>
+                  <td><strong style="color:${accentColor};">${TKM.formatINR(it.unitPrice || 0)}</strong></td>
+                </tr>`).join("")}
+            </tbody>
+          </table>
+        </div>`;
+
+      TKM.openModal(
+        `Quotation Preview — ${q.quotation_number}`,
+        `
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.5rem;margin-bottom:0.85rem;padding-bottom:0.75rem;border-bottom:1px solid var(--color-border-light);">
+          <div>
+            <strong class="doc-type-quotation" style="font-size:1.05rem;">${TKM.esc(q.quotation_number)}</strong>
+            <div style="font-size:0.84rem;color:var(--color-text-muted);">Issued: ${TKM.esc(q.quotation_date || "—")} &bull; Valid Until: ${TKM.esc(q.validity_date || "—")}</div>
+          </div>
+          ${TKM.statusBadge(q.status)}
+        </div>
+        <div class="emp-profile-grid" style="margin-bottom:0.9rem;">
+          <div class="emp-profile-field"><span>Client / Company</span><strong>${TKM.esc(q.company_name || billTo.companyName || "—")}</strong></div>
+          <div class="emp-profile-field"><span>Contact Name</span><strong>${TKM.esc(q.client_name || billTo.clientName || "—")}</strong></div>
+          <div class="emp-profile-field"><span>Phone</span><strong>${TKM.esc(billTo.phone || "—")}</strong></div>
+          <div class="emp-profile-field"><span>Email</span><strong>${TKM.esc(billTo.email || "—")}</strong></div>
+        </div>
+        ${hasPlanB ? `<h4 style="margin-bottom:0.4rem;" class="doc-type-quotation">Plan A</h4>` : ""}
+        ${renderItemsTable(items, "#dc2626")}
+        <div style="text-align:right;font-size:0.9rem;margin-bottom:0.85rem;">
+          <div>Subtotal: <strong>${TKM.formatINR(q.subtotal)}</strong></div>
+          ${Number(q.discount || 0) > 0 ? `<div>Discount: <strong>- ${TKM.formatINR(q.discount)}</strong></div>` : ""}
+          <div style="font-size:1rem;">Total: <strong class="doc-type-quotation">${TKM.formatINR(q.grand_total)}</strong></div>
+        </div>
+        ${
+          hasPlanB
+            ? `<h4 style="margin:0.85rem 0 0.4rem;color:#2563eb;">Plan B (Alternative Pricing)</h4>
+               ${renderItemsTable(planB.items, "#2563eb")}
+               <div style="text-align:right;font-size:0.9rem;margin-bottom:0.85rem;">
+                 <div>Plan B Subtotal: <strong>${TKM.formatINR(planB.subtotal || 0)}</strong></div>
+                 ${Number(planB.discount || 0) > 0 ? `<div>Discount: <strong>- ${TKM.formatINR(planB.discount)}</strong></div>` : ""}
+                 <div style="font-size:1rem;">Plan B Total: <strong style="color:#2563eb;">${TKM.formatINR(planB.grandTotal || 0)}</strong></div>
+               </div>`
+            : ""
+        }
+        ${termsList.length > 0 ? `<div style="margin-top:0.6rem;"><strong>Terms &amp; Conditions</strong><ol style="padding-left:1.2rem;font-size:0.84rem;color:var(--color-text-muted);margin-top:0.25rem;">${termsList.map((t) => `<li>${TKM.esc(t)}</li>`).join("")}</ol></div>` : ""}
+        <div style="display:flex;gap:0.5rem;flex-wrap:wrap;margin-top:1rem;">
+          <a class="btn btn-primary btn-sm" href="/api/billing/quotations/${q.id}/download/pdf" target="_blank">Download PDF</a>
+          <a class="btn btn-outline btn-sm" href="/api/billing/quotations/${q.id}/download/docx" target="_blank">Download DOCX</a>
+        </div>`,
+        { wide: true }
+      );
+    }
+
+    const toggleQuotesBtn = document.getElementById("toggle-all-quotes-btn");
+    if (toggleQuotesBtn) {
+      toggleQuotesBtn.addEventListener("click", () => {
+        showAllQuotations = !showAllQuotations;
+        renderBilling();
+      });
+    }
+
+    TKM.els.contentArea.querySelectorAll("[data-view-q]").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        const qid = Number(btn.dataset.viewQ);
+        const q = cache.quotations.find((x) => x.id === qid);
+        if (q) openQuotationPreviewModal(q);
+      })
+    );
 
     document.getElementById("new-quote-btn").addEventListener("click", () => openQuotationModal(null));
 

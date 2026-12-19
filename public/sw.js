@@ -45,9 +45,12 @@ self.addEventListener("notificationclick", (event) => {
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clientList) => {
       for (const client of clientList) {
-        if (client.url.includes("/admin") && "focus" in client) {
+        if (client.url.includes(targetUrl) && "focus" in client) {
           return client.focus();
         }
+      }
+      if (clientList.length > 0 && "focus" in clientList[0]) {
+        return clientList[0].focus();
       }
       if (self.clients.openWindow) {
         return self.clients.openWindow(targetUrl);
