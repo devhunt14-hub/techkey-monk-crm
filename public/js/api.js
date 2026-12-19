@@ -1384,6 +1384,30 @@
     }
   }
 
+  async function downloadFileFromUrl(url, fallbackName) {
+    toast("Downloading file...");
+    const res = await fetch(url, {
+      credentials: "same-origin",
+      cache: "no-store"
+    });
+    if (!res.ok) {
+      let errMsg = `Download failed (${res.status})`;
+      try {
+        const errData = await res.json();
+        if (errData && errData.error) errMsg = errData.error;
+      } catch {
+        // Ignore non-JSON error body
+      }
+      throw new Error(errMsg);
+    }
+
+    const disp = res.headers.get("Content-Disposition") || "";
+    const match = disp.match(/filename\*?=(?:UTF-8''|")?([^";\r\n"]+)/i);
+    const fileName = match && match[1] ? decodeURIComponent(match[1].trim()) : fallbackName;
+    const blob = await res.blob();
+    triggerBlobDownload(blob, fileName);
+  }
+
   function openDownloadMenu(triggerBtn) {
     const pdfUrl = triggerBtn.getAttribute("data-pdf-url") || "";
     const docxUrl = triggerBtn.getAttribute("data-docx-url") || "";
@@ -1397,8 +1421,8 @@
     menu.className = "tkm-dropdown-menu";
     menu.setAttribute("role", "menu");
     menu.innerHTML = `
-      ${pdfUrl ? `<a class="tkm-dropdown-item" role="menuitem" href="${esc(pdfUrl)}" target="_blank" rel="noopener noreferrer">${window.TKM.icons.pdf}<span>Download as PDF</span></a>` : ""}
-      ${docxUrl ? `<a class="tkm-dropdown-item" role="menuitem" href="${esc(docxUrl)}" target="_blank" rel="noopener noreferrer">${window.TKM.icons.docx}<span>Download as DOCX</span></a>` : ""}
+      ${pdfUrl ? `<button type="button" class="tkm-dropdown-item" role="menuitem" data-dl-url="${esc(pdfUrl)}" data-dl-fallback="document.pdf">${window.TKM.icons.pdf}<span>Download as PDF</span></button>` : ""}
+      ${docxUrl ? `<button type="button" class="tkm-dropdown-item" role="menuitem" data-dl-url="${esc(docxUrl)}" data-dl-fallback="document.docx">${window.TKM.icons.docx}<span>Download as DOCX</span></button>` : ""}
     `;
     document.body.appendChild(menu);
 
@@ -1421,9 +1445,13 @@
     activeDownloadMenu = menu;
     activeDownloadTrigger = triggerBtn;
 
-    menu.querySelectorAll("a").forEach((link) => {
-      link.addEventListener("click", () => {
-        setTimeout(closeDownloadMenu, 60);
+    menu.querySelectorAll("[data-dl-url]").forEach((itemBtn) => {
+      itemBtn.addEventListener("click", (e) => {
+        e.preventDefault();
+        const url = itemBtn.getAttribute("data-dl-url");
+        const fallback = itemBtn.getAttribute("data-dl-fallback") || "document.pdf";
+        closeDownloadMenu();
+        safeRun(() => downloadFileFromUrl(url, fallback));
       });
     });
   }

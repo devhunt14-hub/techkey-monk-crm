@@ -1266,6 +1266,11 @@ body.employee-portal .table-actions-inline {
   display: flex;
   align-items: center;
   gap: 0.55rem;
+  width: 100%;
+  border: none;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
   padding: 0.5rem 0.7rem;
   border-radius: var(--radius-sm);
   color: var(--color-text-main);
