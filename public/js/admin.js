@@ -1365,7 +1365,7 @@
         <div class="emp-profile-field"><span>Phone</span><strong>${TKM.esc(e.phone || "—")}</strong></div>
         <div class="emp-profile-field"><span>Email</span><strong>${TKM.esc(e.email || "—")}</strong></div>
         <div class="emp-profile-field"><span>Emergency Contact</span><strong>${TKM.esc(e.emergency_contact || "—")}</strong></div>
-        <div class="emp-profile-field"><span>Address</span><strong>${TKM.esc(e.address || "—")}</strong></div>
+        <div class="emp-profile-field is-full" style="grid-column:1/-1;"><span>Address</span><strong>${TKM.esc(e.address || "—")}</strong></div>
         <div class="emp-profile-field"><span>Blood Group</span><strong>${TKM.esc(e.blood_group || "—")}</strong></div>
         <div class="emp-profile-field"><span>Aadhaar Number</span><strong>${TKM.esc(e.aadhaar || "—")}</strong></div>
         <div class="emp-profile-field"><span>PAN Number</span><strong>${TKM.esc(e.pan || "—")}</strong></div>
