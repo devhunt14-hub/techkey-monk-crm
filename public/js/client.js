@@ -71,7 +71,7 @@
                         ${members
                           .map(
                             (m) => `
-                          <div style="display:flex;align-items:center;gap:0.65rem;padding:0.55rem 0.8rem;border:1px solid var(--color-border-light);border-radius:var(--radius-md);background:var(--color-surface-soft,#f8fafc);min-width:210px;">
+                          <div style="display:flex;align-items:center;gap:0.65rem;padding:0.55rem 0.8rem;border:1px solid var(--color-border-light);border-radius:var(--radius-md);background:var(--color-surface-soft,#f8fafc);flex:1 1 210px;min-width:0;max-width:100%;">
                             ${
                               m.photo_url
                                 ? `<img src="${TKM.esc(m.photo_url)}" alt="${TKM.esc(m.full_name)}" class="profile-avatar-lg" style="width:42px;height:42px;flex-shrink:0;">`
@@ -138,7 +138,7 @@
                       .map(
                         (log) => `
                       <li class="timeline-item">
-                        <div style="display:flex;justify-content:space-between;gap:0.5rem;align-items:center;">
+                        <div style="display:flex;justify-content:space-between;gap:0.5rem;align-items:center;flex-wrap:wrap;">
                           <strong style="font-size:0.86rem;">${TKM.esc(log.work_completed)}</strong>
                           ${TKM.statusBadge(log.status)}
                         </div>
@@ -197,7 +197,7 @@
                           const isSeen = Number(fb.seen_by_employee || 0) === 1;
                           return `
                       <li class="timeline-item">
-                        <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;">
+                        <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;flex-wrap:wrap;">
                           <div style="font-size:0.72rem;color:var(--color-text-muted);">
                             Sent: ${TKM.esc(TKM.formatLocalTime(fb.created_at))}
                             <span title="${isSeen ? `Seen by team${fb.seen_at ? ` at ${TKM.formatLocalTime(fb.seen_at)}` : ""}` : "Sent (not seen yet)"}" style="margin-left:0.4rem;font-weight:700;font-size:0.82rem;letter-spacing:-0.08em;color:${isSeen ? "#0099FF" : "#98A2B3"};">${isSeen ? "&#10003;&#10003;" : "&#10003;"}</span>
@@ -349,49 +349,92 @@
     TKM.els.contentArea.innerHTML = `
       <div class="card">
         <div class="card-header"><h3>Your Quotations</h3></div>
-        <div class="table-wrap task-table-scroll">
-          <table class="data-table task-table-single">
-            <thead>
-              <tr>
-                <th>Quotation #</th>
-                <th>Date</th>
-                <th>Valid Until</th>
-                <th>Grand Total</th>
-                <th>Status</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${
-                quotations.length === 0
-                  ? `<tr><td colspan="6">No quotations found.</td></tr>`
-                  : quotations
-                      .map(
-                        (q) => `
+        <div class="quote-table-desktop">
+          <div class="table-wrap task-table-scroll">
+            <table class="data-table task-table-single">
+              <thead>
                 <tr>
-                  <td><strong>${TKM.esc(q.quotation_number)}</strong></td>
-                  <td>${TKM.esc(q.quotation_date)}</td>
-                  <td>${TKM.esc(q.validity_date)}</td>
-                  <td><strong>${TKM.formatINR(q.grand_total)}</strong></td>
-                  <td>${TKM.statusBadge(q.status)}</td>
-                  <td>
-                    <div class="table-actions-inline">
-                      <a class="table-icon-btn" href="/api/billing/quotations/${q.id}/download/pdf" target="_blank" data-tooltip="Download PDF" title="Download PDF" aria-label="Download PDF">${TKM.icons.pdf}</a>
-                      <a class="table-icon-btn" href="/api/billing/quotations/${q.id}/download/docx" target="_blank" data-tooltip="Download DOCX" title="Download DOCX" aria-label="Download DOCX">${TKM.icons.docx}</a>
-                      ${
-                        ["Sent", "Viewed"].includes(q.status)
-                          ? `<button type="button" class="table-icon-btn" data-q-accept="${q.id}" data-tooltip="Accept" title="Accept" aria-label="Accept">${TKM.icons.check}</button>
-                             <button type="button" class="table-icon-btn is-danger" data-q-reject="${q.id}" data-tooltip="Reject" title="Reject" aria-label="Reject">${TKM.icons.close}</button>`
-                          : ""
-                      }
-                    </div>
-                  </td>
-                </tr>`
-                      )
-                      .join("")
-              }
-            </tbody>
-          </table>
+                  <th>Quotation #</th>
+                  <th>Date</th>
+                  <th>Valid Until</th>
+                  <th>Grand Total</th>
+                  <th>Status</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${
+                  quotations.length === 0
+                    ? `<tr><td colspan="6">No quotations found.</td></tr>`
+                    : quotations
+                        .map(
+                          (q) => `
+                  <tr>
+                    <td><strong>${TKM.esc(q.quotation_number)}</strong></td>
+                    <td>${TKM.esc(q.quotation_date)}</td>
+                    <td>${TKM.esc(q.validity_date)}</td>
+                    <td><strong>${TKM.formatINR(q.grand_total)}</strong></td>
+                    <td>${TKM.statusBadge(q.status)}</td>
+                    <td>
+                      <div class="table-actions-inline">
+                        <a class="table-icon-btn" href="/api/billing/quotations/${q.id}/download/pdf" target="_blank" data-tooltip="Download PDF" title="Download PDF" aria-label="Download PDF">${TKM.icons.pdf}</a>
+                        <a class="table-icon-btn" href="/api/billing/quotations/${q.id}/download/docx" target="_blank" data-tooltip="Download DOCX" title="Download DOCX" aria-label="Download DOCX">${TKM.icons.docx}</a>
+                        ${
+                          ["Sent", "Viewed"].includes(q.status)
+                            ? `<button type="button" class="table-icon-btn" data-q-accept="${q.id}" data-tooltip="Accept" title="Accept" aria-label="Accept">${TKM.icons.check}</button>
+                               <button type="button" class="table-icon-btn is-danger" data-q-reject="${q.id}" data-tooltip="Reject" title="Reject" aria-label="Reject">${TKM.icons.close}</button>`
+                            : ""
+                        }
+                      </div>
+                    </td>
+                  </tr>`
+                        )
+                        .join("")
+                }
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="quote-cards-mobile">
+          ${
+            quotations.length === 0
+              ? `<p style="font-size:0.86rem;color:var(--color-text-muted);">No quotations found.</p>`
+              : quotations
+                  .map(
+                    (q) => `
+              <div class="quote-card">
+                <div class="quote-card-head">
+                  <div class="quote-card-title">
+                    <strong>${TKM.esc(q.quotation_number)}</strong>
+                    <small>Issued: ${TKM.esc(q.quotation_date || "—")}</small>
+                  </div>
+                  ${TKM.statusBadge(q.status)}
+                </div>
+                <div class="quote-card-grid">
+                  <div class="quote-card-field">
+                    <span>Valid Until</span>
+                    <strong>${TKM.esc(q.validity_date || "—")}</strong>
+                  </div>
+                  <div class="quote-card-field is-total">
+                    <span>Grand Total</span>
+                    <strong>${TKM.formatINR(q.grand_total)}</strong>
+                  </div>
+                </div>
+                <div class="quote-card-actions">
+                  <a class="btn btn-outline btn-sm" href="/api/billing/quotations/${q.id}/download/pdf" target="_blank">PDF</a>
+                  <a class="btn btn-outline btn-sm" href="/api/billing/quotations/${q.id}/download/docx" target="_blank">DOCX</a>
+                  ${
+                    ["Sent", "Viewed"].includes(q.status)
+                      ? `<button type="button" class="btn btn-primary btn-sm" data-q-accept="${q.id}">Accept</button>
+                         <button type="button" class="btn btn-sm" data-q-reject="${q.id}" style="color:#D92929;">Reject</button>`
+                      : ""
+                  }
+                </div>
+              </div>`
+                  )
+                  .join("")
+          }
         </div>
       </div>
     `;

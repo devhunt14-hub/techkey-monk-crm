@@ -1349,7 +1349,7 @@
                 .map(
                   (fb) => `
                 <li class="timeline-item">
-                  <div style="display:flex;justify-content:space-between;gap:0.5rem;align-items:center;">
+                  <div style="display:flex;justify-content:space-between;gap:0.5rem;align-items:center;flex-wrap:wrap;">
                     <strong>${TKM.esc(fb.project_name)} — ${TKM.esc(fb.client_name)}</strong>
                     <div style="display:flex;align-items:center;gap:0.45rem;">
                       <span style="font-weight:700;font-size:0.8rem;color:#0099FF;">&#10003;&#10003; Seen${fb.seen_at ? ` (${TKM.esc(TKM.formatLocalTime(fb.seen_at))})` : ""}</span>

@@ -2612,39 +2612,84 @@
           <h3>Quotations (${cache.quotations.length})</h3>
           <button class="btn btn-primary btn-sm" id="new-quote-btn">+ Create Quotation</button>
         </div>
-        <div class="table-wrap task-table-scroll">
-          <table class="data-table task-table-single">
-            <thead><tr><th>Quotation #</th><th>Issued Date</th><th>Valid Date</th><th>Client / Bill To</th><th>Total Price</th><th>Status</th><th>Actions</th></tr></thead>
-            <tbody>
-              ${
-                cache.quotations.length === 0
-                  ? `<tr><td colspan="7">No quotations created yet.</td></tr>`
-                  : cache.quotations
-                      .map(
-                        (q) => `
-                  <tr>
-                    <td><strong>${TKM.esc(q.quotation_number)}</strong></td>
-                    <td>${TKM.esc(q.quotation_date)}</td>
-                    <td>${TKM.esc(q.validity_date || "—")}</td>
-                    <td><div class="task-cell-ellipsis" title="${TKM.esc(q.company_name)}">${TKM.esc(q.company_name)}</div></td>
-                    <td><strong>${TKM.formatINR(q.grand_total)}</strong></td>
-                    <td>${TKM.statusBadge(q.status)}</td>
-                    <td>
-                      <div class="table-actions-inline">
-                        <a class="table-icon-btn" href="/api/billing/quotations/${q.id}/download/pdf" target="_blank" data-tooltip="Download PDF" title="Download PDF" aria-label="Download PDF">${TKM.icons.pdf}</a>
-                        <a class="table-icon-btn" href="/api/billing/quotations/${q.id}/download/docx" target="_blank" data-tooltip="Download DOCX" title="Download DOCX" aria-label="Download DOCX">${TKM.icons.docx}</a>
-                        <button type="button" class="table-icon-btn" data-edit-q="${q.id}" data-tooltip="Edit" title="Edit" aria-label="Edit">${TKM.icons.edit}</button>
-                        ${q.status === "Draft" ? `<button type="button" class="table-icon-btn" data-send-q="${q.id}" data-tooltip="Send" title="Send" aria-label="Send">${TKM.icons.send}</button>` : ""}
-                        ${!q.admin_verified ? `<button type="button" class="table-icon-btn" data-proforma="${q.id}" data-tooltip="Convert to Pro Forma" title="Convert to Pro Forma" aria-label="Convert to Pro Forma">${TKM.icons.arrowRight}</button>` : ""}
-                        <button type="button" class="table-icon-btn is-danger" data-del-q="${q.id}" data-tooltip="Delete" title="Delete" aria-label="Delete">${TKM.icons.trash}</button>
-                      </div>
-                    </td>
-                  </tr>`
-                      )
-                      .join("")
-              }
-            </tbody>
-          </table>
+        <div class="quote-table-desktop">
+          <div class="table-wrap task-table-scroll">
+            <table class="data-table task-table-single">
+              <thead><tr><th>Quotation #</th><th>Issued Date</th><th>Valid Date</th><th>Client / Bill To</th><th>Total Price</th><th>Status</th><th>Actions</th></tr></thead>
+              <tbody>
+                ${
+                  cache.quotations.length === 0
+                    ? `<tr><td colspan="7">No quotations created yet.</td></tr>`
+                    : cache.quotations
+                        .map(
+                          (q) => `
+                    <tr>
+                      <td><strong>${TKM.esc(q.quotation_number)}</strong></td>
+                      <td>${TKM.esc(q.quotation_date)}</td>
+                      <td>${TKM.esc(q.validity_date || "—")}</td>
+                      <td><div class="task-cell-ellipsis" title="${TKM.esc(q.company_name)}">${TKM.esc(q.company_name)}</div></td>
+                      <td><strong>${TKM.formatINR(q.grand_total)}</strong></td>
+                      <td>${TKM.statusBadge(q.status)}</td>
+                      <td>
+                        <div class="table-actions-inline">
+                          <a class="table-icon-btn" href="/api/billing/quotations/${q.id}/download/pdf" target="_blank" data-tooltip="Download PDF" title="Download PDF" aria-label="Download PDF">${TKM.icons.pdf}</a>
+                          <a class="table-icon-btn" href="/api/billing/quotations/${q.id}/download/docx" target="_blank" data-tooltip="Download DOCX" title="Download DOCX" aria-label="Download DOCX">${TKM.icons.docx}</a>
+                          <button type="button" class="table-icon-btn" data-edit-q="${q.id}" data-tooltip="Edit" title="Edit" aria-label="Edit">${TKM.icons.edit}</button>
+                          ${q.status === "Draft" ? `<button type="button" class="table-icon-btn" data-send-q="${q.id}" data-tooltip="Send" title="Send" aria-label="Send">${TKM.icons.send}</button>` : ""}
+                          ${!q.admin_verified ? `<button type="button" class="table-icon-btn" data-proforma="${q.id}" data-tooltip="Convert to Pro Forma" title="Convert to Pro Forma" aria-label="Convert to Pro Forma">${TKM.icons.arrowRight}</button>` : ""}
+                          <button type="button" class="table-icon-btn is-danger" data-del-q="${q.id}" data-tooltip="Delete" title="Delete" aria-label="Delete">${TKM.icons.trash}</button>
+                        </div>
+                      </td>
+                    </tr>`
+                        )
+                        .join("")
+                }
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="quote-cards-mobile">
+          ${
+            cache.quotations.length === 0
+              ? `<p style="font-size:0.86rem;color:var(--color-text-muted);">No quotations created yet.</p>`
+              : cache.quotations
+                  .map(
+                    (q) => `
+              <div class="quote-card">
+                <div class="quote-card-head">
+                  <div class="quote-card-title">
+                    <strong>${TKM.esc(q.quotation_number)}</strong>
+                    <small>${TKM.esc(q.company_name || "—")}</small>
+                  </div>
+                  ${TKM.statusBadge(q.status)}
+                </div>
+                <div class="quote-card-grid">
+                  <div class="quote-card-field">
+                    <span>Issued Date</span>
+                    <strong>${TKM.esc(q.quotation_date || "—")}</strong>
+                  </div>
+                  <div class="quote-card-field">
+                    <span>Valid Until</span>
+                    <strong>${TKM.esc(q.validity_date || "—")}</strong>
+                  </div>
+                  <div class="quote-card-field is-total" style="grid-column:1/-1;">
+                    <span>Grand Total</span>
+                    <strong>${TKM.formatINR(q.grand_total)}</strong>
+                  </div>
+                </div>
+                <div class="quote-card-actions">
+                  <a class="btn btn-outline btn-sm" href="/api/billing/quotations/${q.id}/download/pdf" target="_blank">PDF</a>
+                  <a class="btn btn-outline btn-sm" href="/api/billing/quotations/${q.id}/download/docx" target="_blank">DOCX</a>
+                  <button type="button" class="btn btn-dark btn-sm" data-edit-q="${q.id}">Edit</button>
+                  ${q.status === "Draft" ? `<button type="button" class="btn btn-primary btn-sm" data-send-q="${q.id}">Send</button>` : ""}
+                  ${!q.admin_verified ? `<button type="button" class="btn btn-outline btn-sm" data-proforma="${q.id}">Pro Forma</button>` : ""}
+                  <button type="button" class="btn btn-sm" data-del-q="${q.id}" style="color:#D92929;margin-left:auto;">Delete</button>
+                </div>
+              </div>`
+                  )
+                  .join("")
+          }
         </div>
       </div>
 
