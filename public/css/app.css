@@ -2226,30 +2226,35 @@ body.employee-portal .table-actions-inline {
   }
 
   .services-list {
-    display: flex;
-    flex-direction: column;
-    gap: 0.5rem;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.45rem;
     width: 100%;
   }
 
   .services-list .slicer-pill {
     width: 100%;
+    min-width: 0;
     justify-content: space-between;
-    padding: 0.65rem 0.95rem;
+    padding: 0.45rem 0.55rem;
     border-radius: var(--radius-md);
-    font-size: 0.88rem;
+    font-size: 0.76rem;
+    gap: 0.25rem !important;
   }
 
   .services-list .slicer-pill span {
     flex: 1;
     min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     text-align: left;
   }
 
   .services-list .slicer-pill button {
     flex-shrink: 0;
-    font-size: 1.15rem;
-    padding: 0.1rem 0.25rem;
+    font-size: 0.95rem;
+    padding: 0 0.1rem;
   }
 }
 
