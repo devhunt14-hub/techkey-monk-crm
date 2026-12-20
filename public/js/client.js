@@ -511,20 +511,23 @@
         TKM.openModal(
           `Quotation — ${q.quotation_number}`,
           `
-          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.5rem;margin-bottom:0.75rem;">
-            <div>
-              <strong class="doc-type-quotation">${TKM.esc(q.quotation_number)}</strong>
-              <div style="font-size:0.84rem;color:var(--color-text-muted);">Issued: ${TKM.esc(q.quotation_date || "—")} &bull; Valid Until: ${TKM.esc(q.validity_date || "—")}</div>
+          <div style="margin-bottom:0.75rem;padding-bottom:0.65rem;border-bottom:1px solid var(--color-border-light);">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;flex-wrap:nowrap;">
+              <strong class="doc-type-quotation" style="white-space:nowrap;">${TKM.esc(q.quotation_number)}</strong>
+              ${TKM.statusBadge(q.status)}
             </div>
-            ${TKM.statusBadge(q.status)}
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;flex-wrap:nowrap;font-size:0.8rem;color:var(--color-text-muted);margin-top:0.3rem;">
+              <span style="white-space:nowrap;">Issued: ${TKM.esc(q.quotation_date || "—")}</span>
+              <span style="white-space:nowrap;">Valid: ${TKM.esc(q.validity_date || "—")}</span>
+            </div>
           </div>
           ${hasPlanB ? `<h4 class="doc-type-quotation" style="margin-bottom:0.35rem;">Plan A</h4>` : ""}
           ${renderTbl(items, "#dc2626")}
           <div style="text-align:right;font-size:0.95rem;margin-bottom:0.75rem;">Total: <strong class="doc-type-quotation">${TKM.formatINR(q.grand_total)}</strong></div>
           ${hasPlanB ? `<h4 style="color:#2563eb;margin-bottom:0.35rem;">Plan B</h4>${renderTbl(planB.items, "#2563eb")}<div style="text-align:right;font-size:0.95rem;margin-bottom:0.75rem;">Plan B Total: <strong style="color:#2563eb;">${TKM.formatINR(planB.grandTotal || 0)}</strong></div>` : ""}
-          <div style="display:flex;gap:0.5rem;flex-wrap:wrap;margin-top:0.85rem;">
-            <button type="button" class="btn btn-primary btn-sm" data-dl-menu data-pdf-url="/api/billing/quotations/${q.id}/download/pdf" data-docx-url="/api/billing/quotations/${q.id}/download/docx" aria-haspopup="menu" aria-expanded="false" style="display:inline-flex;align-items:center;gap:0.35rem;">${TKM.icons.download} <span>Download</span></button>
-            <button type="button" class="btn btn-whatsapp btn-sm" id="cqp-whatsapp-btn" style="display:inline-flex;align-items:center;gap:0.35rem;">${TKM.icons.whatsapp} <span>Share PDF on WhatsApp</span></button>
+          <div class="table-actions-inline" style="margin-top:0.85rem;flex-wrap:nowrap;">
+            <button type="button" class="table-icon-btn" data-dl-menu data-pdf-url="/api/billing/quotations/${q.id}/download/pdf" data-docx-url="/api/billing/quotations/${q.id}/download/docx" data-tooltip="Download" title="Download" aria-label="Download" aria-haspopup="menu" aria-expanded="false">${TKM.icons.download}</button>
+            <button type="button" class="table-icon-btn is-whatsapp" id="cqp-whatsapp-btn" data-tooltip="Share PDF on WhatsApp" title="Share PDF on WhatsApp" aria-label="Share PDF on WhatsApp">${TKM.icons.whatsapp}</button>
           </div>`,
           { wide: true }
         );

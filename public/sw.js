@@ -28,8 +28,8 @@ self.addEventListener("push", (event) => {
   event.waitUntil(
     self.registration.showNotification(payload.title, {
       body: payload.body,
-      icon: "https://techkeymonk.com/assets/favicon/tkm-48.png",
-      badge: "https://techkeymonk.com/assets/favicon/tkm-48.png",
+      icon: "/assets/tkm-192.png",
+      badge: "/assets/tkm-48.png",
       tag: payload.tag || "attendance",
       renotify: true,
       vibrate: [200, 100, 200],

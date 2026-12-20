@@ -868,7 +868,7 @@
           <button class="btn btn-primary btn-sm" id="add-service-btn">+ Add Service</button>
         </div>
 
-        <div class="service-slicer">
+        <div class="service-slicer services-list">
           ${
             cache.services.length === 0
               ? `<small style="color:var(--color-text-muted);">No services added yet. Click "+ Add Service" to add one.</small>`
@@ -3472,13 +3472,18 @@
       TKM.openModal(
         `Quotation #${q.id} — ${q.quotation_number}`,
         `
-        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.5rem;margin-bottom:0.85rem;padding-bottom:0.75rem;border-bottom:1px solid var(--color-border-light);">
-          <div>
-            <div style="font-size:0.76rem;color:var(--color-text-muted);font-weight:600;">Quotation ID: #${q.id}</div>
-            <strong class="doc-type-quotation" style="font-size:1.05rem;">${TKM.esc(q.quotation_number)}</strong>
-            <div style="font-size:0.84rem;color:var(--color-text-muted);">Issued: ${TKM.esc(q.quotation_date || "—")} &bull; Valid Until: ${TKM.esc(q.validity_date || "—")}</div>
+        <div style="margin-bottom:0.85rem;padding-bottom:0.75rem;border-bottom:1px solid var(--color-border-light);">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;flex-wrap:nowrap;">
+            <div style="display:flex;align-items:baseline;gap:0.45rem;min-width:0;flex-wrap:nowrap;">
+              <strong class="doc-type-quotation" style="font-size:1.05rem;white-space:nowrap;">${TKM.esc(q.quotation_number)}</strong>
+              <span style="font-size:0.76rem;color:var(--color-text-muted);font-weight:600;white-space:nowrap;">#${q.id}</span>
+            </div>
+            ${TKM.statusBadge(q.status)}
           </div>
-          ${TKM.statusBadge(q.status)}
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;flex-wrap:nowrap;font-size:0.8rem;color:var(--color-text-muted);margin-top:0.35rem;">
+            <span style="white-space:nowrap;">Issued: ${TKM.esc(q.quotation_date || "—")}</span>
+            <span style="white-space:nowrap;">Valid: ${TKM.esc(q.validity_date || "—")}</span>
+          </div>
         </div>
         <div class="emp-profile-grid" style="margin-bottom:0.9rem;">
           <div class="emp-profile-field"><span>Client / Company</span><strong>${TKM.esc(q.company_name || billTo.companyName || "—")}</strong></div>
@@ -3505,10 +3510,10 @@
             : ""
         }
         ${termsList.length > 0 ? `<div style="margin-top:0.6rem;"><strong>Terms &amp; Conditions</strong><ol style="padding-left:1.2rem;font-size:0.84rem;color:var(--color-text-muted);margin-top:0.25rem;">${termsList.map((t) => `<li>${TKM.esc(t)}</li>`).join("")}</ol></div>` : ""}
-        <div style="display:flex;gap:0.5rem;flex-wrap:wrap;margin-top:1rem;">
-          <button type="button" class="btn btn-dark btn-sm" id="qp-edit-btn">Edit Quotation</button>
-          <button type="button" class="btn btn-primary btn-sm" data-dl-menu data-pdf-url="/api/billing/quotations/${q.id}/download/pdf" data-docx-url="/api/billing/quotations/${q.id}/download/docx" aria-haspopup="menu" aria-expanded="false" style="display:inline-flex;align-items:center;gap:0.35rem;">${TKM.icons.download} <span>Download</span></button>
-          <button type="button" class="btn btn-whatsapp btn-sm" id="qp-whatsapp-btn" style="display:inline-flex;align-items:center;gap:0.35rem;">${TKM.icons.whatsapp} <span>Share PDF on WhatsApp</span></button>
+        <div class="table-actions-inline" style="margin-top:1rem;flex-wrap:nowrap;">
+          <button type="button" class="table-icon-btn" id="qp-edit-btn" data-tooltip="Edit Quotation" title="Edit Quotation" aria-label="Edit Quotation">${TKM.icons.edit}</button>
+          <button type="button" class="table-icon-btn" data-dl-menu data-pdf-url="/api/billing/quotations/${q.id}/download/pdf" data-docx-url="/api/billing/quotations/${q.id}/download/docx" data-tooltip="Download" title="Download" aria-label="Download" aria-haspopup="menu" aria-expanded="false">${TKM.icons.download}</button>
+          <button type="button" class="table-icon-btn is-whatsapp" id="qp-whatsapp-btn" data-tooltip="Share PDF on WhatsApp" title="Share PDF on WhatsApp" aria-label="Share PDF on WhatsApp">${TKM.icons.whatsapp}</button>
         </div>`,
         { wide: true }
       );
