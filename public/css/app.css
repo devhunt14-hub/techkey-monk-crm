@@ -2833,3 +2833,84 @@ body,
     margin: 0;
   }
 }
+
+/* Global anti-overflow guard across all pages, portals, cards, grids, and modals */
+html,
+body {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: hidden;
+}
+
+.auth-split,
+.auth-left,
+.auth-right,
+.auth-form-box,
+.app-shell,
+.main-wrap,
+.topbar,
+.topbar-left,
+.content-area,
+.card,
+.card-header,
+.modal-panel,
+.modal-header,
+.modal-body,
+.form-grid,
+.stack-form,
+.form-group,
+.kpi-grid,
+.kpi-card,
+.grid-2,
+.grid-3,
+.clients-grid,
+.employees-grid,
+.projects-grid,
+.client-card,
+.emp-card,
+.quote-card,
+.project-card,
+.emp-profile-grid,
+.emp-profile-field,
+.quote-card-grid,
+.quote-card-field {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.auth-split,
+.auth-right,
+.auth-form-box,
+.topbar,
+.card,
+.modal-panel,
+.client-card,
+.emp-card,
+.quote-card,
+.project-card {
+  overflow-x: hidden;
+}
+
+.form-group input,
+.form-group select,
+.form-group textarea,
+.slicer-select,
+.dropdown-slicer-btn {
+  max-width: 100%;
+  min-width: 0;
+}
+
+img,
+video,
+canvas {
+  max-width: 100%;
+}
+
+.card,
+.modal-body,
+.client-card,
+.emp-card,
+.quote-card,
+.project-card {
+  overflow-wrap: break-word;
+}
