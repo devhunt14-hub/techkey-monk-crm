@@ -1094,7 +1094,7 @@ body,
 .app-shell,
 .main-wrap,
 .content-area {
-  overflow-x: hidden;
+  overflow-x: clip;
   max-width: 100%;
 }
 
@@ -3016,4 +3016,74 @@ canvas {
     -webkit-overflow-scrolling: touch;
     padding-bottom: max(1.1rem, env(safe-area-inset-bottom));
   }
+}
+
+/* Disable elastic pull / rubber-band overscroll across every page and scrollable element */
+html,
+body {
+  height: 100%;
+  overscroll-behavior: none;
+  overscroll-behavior-x: none;
+  overscroll-behavior-y: none;
+}
+
+*,
+*::before,
+*::after {
+  overscroll-behavior: none;
+}
+
+body:has(.app-shell) {
+  overflow: hidden;
+  height: 100vh;
+  height: 100dvh;
+}
+
+.app-shell {
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+.sidebar {
+  height: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: none;
+}
+
+.main-wrap {
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+.content-area {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: none;
+  overscroll-behavior-x: none;
+  overscroll-behavior-y: none;
+}
+
+.auth-split {
+  height: 100vh;
+  height: 100dvh;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: none;
+}
+
+.modal-backdrop,
+.modal-body,
+.notif-list,
+.table-wrap,
+.task-table-scroll {
+  overscroll-behavior: none;
+  overscroll-behavior-x: none;
+  overscroll-behavior-y: none;
 }
