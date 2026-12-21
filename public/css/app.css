@@ -2718,11 +2718,12 @@ body.employee-portal .table-actions-inline {
 }
 
 /* Prevent 360-degree / diagonal free-pan on mobile leaderboard & tables */
+/* Use overflow-x: clip so position: sticky on .topbar works cleanly on iOS Safari & Chrome */
 html,
 body,
 .app-shell,
 .main-wrap {
-  overflow-x: hidden;
+  overflow-x: clip;
   max-width: 100%;
 }
 
