@@ -2972,12 +2972,17 @@ body {
 .auth-right,
 .auth-form-box,
 .card,
-.modal-panel,
+.modal-panel {
+  overflow-x: hidden;
+}
+
 .client-card,
 .emp-card,
 .quote-card,
 .project-card {
-  overflow-x: hidden;
+  overflow-x: clip;
+  overflow-y: visible;
+  overscroll-behavior-y: auto;
 }
 
 .form-group input,
@@ -3119,7 +3124,7 @@ body:has(.app-shell) {
   overscroll-behavior: none;
 }
 
-@media (max-height: 620px) {
+@media (min-width: 901px) and (max-height: 620px) {
   .sidebar {
     padding: 0.6rem 0.75rem;
   }
@@ -3154,6 +3159,75 @@ body:has(.app-shell) {
   }
 }
 
+/* Restore comfortable pre-shrink navbar/sidebar sizes on mobile drawer */
+@media (max-width: 900px) {
+  .sidebar {
+    width: 264px;
+    padding: 1.25rem 1rem;
+  }
+
+  .sidebar .sidebar-logo {
+    height: 44px;
+  }
+
+  .sidebar-header {
+    margin-bottom: 1rem;
+  }
+
+  .sidebar-role-badge {
+    font-size: 0.7rem;
+    letter-spacing: 0.14em;
+    padding: 0.35rem 0.75rem;
+  }
+
+  .sidebar-nav {
+    gap: 0.3rem;
+  }
+
+  .nav-item {
+    gap: 0.65rem;
+    padding: 0.68rem 0.9rem;
+    border-radius: var(--radius-md);
+    color: rgba(255, 255, 255, 0.74);
+    font-size: 0.88rem;
+    line-height: 1.35;
+  }
+
+  .nav-item svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  .sidebar-footer {
+    padding-top: 1rem;
+    margin-top: 0.5rem;
+    gap: 0.75rem;
+  }
+
+  .sidebar-footer .btn {
+    padding: 0.42rem 0.95rem;
+    font-size: 0.78rem;
+  }
+
+  .user-chip {
+    gap: 0.65rem;
+  }
+
+  .user-avatar {
+    width: 36px;
+    height: 36px;
+    font-size: 0.8rem;
+  }
+
+  .user-meta strong {
+    font-size: 0.86rem;
+  }
+
+  .user-meta span {
+    font-size: 0.74rem;
+  }
+}
+
 .main-wrap {
   height: 100%;
   min-height: 0;
@@ -3165,7 +3239,8 @@ body:has(.app-shell) {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
-  overflow-x: clip;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
   touch-action: pan-x pan-y;
   overscroll-behavior: none;
   overscroll-behavior-x: none;
@@ -3277,10 +3352,13 @@ body:has(.app-shell) {
 
 .modal-backdrop,
 .modal-body,
-.notif-list,
+.notif-list {
+  overscroll-behavior: contain;
+}
+
+/* Allow vertical scrolling over tables and cards to chain smoothly to the page content area */
 .table-wrap,
 .task-table-scroll {
-  overscroll-behavior: none;
-  overscroll-behavior-x: none;
-  overscroll-behavior-y: none;
+  overscroll-behavior-x: contain;
+  overscroll-behavior-y: auto;
 }
