@@ -174,6 +174,11 @@ function buildPdfBuffer(docType, record, client) {
     const fontRegular = hasPoppins ? "Poppins" : "Helvetica";
     const fontBold = hasPoppins ? "Poppins-Bold" : "Helvetica-Bold";
 
+    let pageNum = 1;
+    doc.on("pageAdded", () => {
+      pageNum += 1;
+    });
+
     const drawQuotationBg = () => {
       if (useQuotationBg) {
         doc.image(QUOTATION_BG_PATH, 0, 0, { width: doc.page.width, height: doc.page.height });
@@ -186,7 +191,7 @@ function buildPdfBuffer(docType, record, client) {
       doc.on("pageAdded", drawQuotationBg);
 
       // Place QUOTATION / PRO FORMA INVOICE title and Issued Date / Valid Date cleanly below letterhead logo & divider
-      doc.fillColor("#F33A3A").fontSize(16).font(fontBold).text(docType.toUpperCase(), 48, 158, {
+      doc.fillColor("#F33A3A").fontSize(16).font(fontBold).text(docType.toUpperCase(), 48, 152, {
         align: "center",
         width: 499
       });
@@ -194,7 +199,7 @@ function buildPdfBuffer(docType, record, client) {
         .fillColor("#121620")
         .fontSize(9)
         .font(fontBold)
-        .text(`#${docNumber}`, 48, 178, { align: "center", width: 499 });
+        .text(`#${docNumber}`, 48, 170, { align: "center", width: 499 });
       const metaParts = [`Issued Date: ${docDate}`, `${secondaryDateLabel}: ${secondaryDate}`];
       if (!isProforma && !isFinalInvoice) {
         metaParts.push(`Status: ${record.status}`);
@@ -203,11 +208,11 @@ function buildPdfBuffer(docType, record, client) {
         .fillColor("#555B68")
         .fontSize(8.5)
         .font(fontRegular)
-        .text(metaParts.join("   |   "), 48, 192, {
+        .text(metaParts.join("   |   "), 48, 183, {
           align: "center",
           width: 499
         });
-      startY = 216;
+      startY = 204;
     } else {
       // Top Header Banner (Invoices / fallback)
       const headerH = isQuotation ? 112 : 96;
@@ -277,10 +282,15 @@ function buildPdfBuffer(docType, record, client) {
       }
     }
 
-    const PAGE_BOTTOM = useQuotationBg ? 745 : 775;
+    const hasEndingFooter =
+      (isQuotation || isProforma || isFinalInvoice) && fs.existsSync(DOCUMENT_LAST_PAGE_PATH);
+    // Align with the actual top of "Regards," in document-last-page.jpg (~635pt) with zero Y-shift
+    // so the watermark stays seamlessly aligned with quotation-bg.png.
+    const FOOTER_START_Y = 630;
+    const PAGE_BOTTOM = hasEndingFooter ? FOOTER_START_Y - 10 : useQuotationBg ? 745 : 775;
     const TOP_CONT_Y = useQuotationBg ? 156 : 52;
 
-    let y = Math.max(fromY, billY, startY + 68) + 12;
+    let y = Math.max(fromY, billY, startY + 56) + 8;
     const ensureSpace = (needed) => {
       if (y + needed > PAGE_BOTTOM) {
         doc.addPage();
@@ -355,18 +365,19 @@ function buildPdfBuffer(docType, record, client) {
     const taxRows = buildTaxRows(record);
     const hasPaid = record.paid_amount !== undefined && record.paid_amount !== null;
     const totalRowsCount = 2 + taxRows.length + (Number(record.discount) > 0 ? 1 : 0) + (hasPaid ? 2 : 0);
-    ensureSpace(totalRowsCount * 19 + 28);
+    ensureSpace(totalRowsCount * 16 + 22);
 
-    y += 12;
+    const summaryStartY = y + 8;
+    y = summaryStartY;
     doc.moveTo(315, y).lineTo(547, y).strokeColor("#D0D5DD").stroke();
-    y += 10;
+    y += 8;
 
     const addTotalRow = (label, value, bold = false, color = "#121620") => {
-      ensureSpace(20);
+      ensureSpace(18);
       doc.fillColor(color).font(bold ? fontBold : fontRegular).fontSize(bold ? 10.5 : 9.5);
       doc.text(label, 315, y, { width: 115, align: "left" });
       doc.text(value, 430, y, { width: 112, align: "right" });
-      y += 18;
+      y += 16;
     };
 
     addTotalRow("Subtotal", formatCurrency(record.subtotal));
@@ -377,6 +388,8 @@ function buildPdfBuffer(docType, record, client) {
       addTotalRow("Discount", `- ${formatCurrency(record.discount)}`);
     }
     addTotalRow(hasPlanB ? "Plan A Total Price" : "Total Price", formatCurrency(record.grand_total), true, "#F33A3A");
+    const totalsEndY = y;
+    const totalsPageNum = pageNum;
 
     if (hasPlanB) {
       y += 14;
@@ -432,30 +445,45 @@ function buildPdfBuffer(docType, record, client) {
       addTotalRow("Remaining Amount", formatCurrency(remainingAmt), true, remainingAmt > 0 ? "#F33A3A" : "#067647");
     }
 
-    // Terms & Conditions (Numbered S.No one by one)
+    // When there is no Plan B and totals didn't break to a new page, place Terms & Bank Details
+    // in the left column beside Totals so standard quotations fit cleanly on page 1 with the footer.
     const termsList = resolveTermsList(record);
+    const bank = resolveBankDetails(record);
+    const sideBySideFooter = !hasPlanB && totalsPageNum === pageNum && !hasPaid;
+    const noteX = 48;
+    let noteWidth = sideBySideFooter ? 252 : 499;
+    if (sideBySideFooter && (termsList.length > 0 || bank)) {
+      y = summaryStartY;
+    }
+
+    // Terms & Conditions (Numbered S.No one by one)
     if (termsList.length > 0) {
-      y += 14;
-      ensureSpace(32);
-      doc.fillColor("#121620").font(fontBold).fontSize(9.5).text("Terms & Conditions", 48, y);
-      y = doc.y + 4;
+      if (!sideBySideFooter) y += 10;
+      if (ensureSpace(30)) {
+        noteWidth = 499;
+      }
+      doc.fillColor("#121620").font(fontBold).fontSize(9.5).text("Terms & Conditions", noteX, y);
+      y = doc.y + 3;
       doc.fillColor("#555B68").font(fontRegular).fontSize(8.5);
       termsList.forEach((point, idx) => {
         const lineText = `${idx + 1}. ${point}`;
-        const ptH = doc.heightOfString(lineText, { width: 499 }) + 4;
-        ensureSpace(ptH);
-        doc.fillColor("#555B68").font(fontRegular).fontSize(8.5).text(lineText, 48, y, { width: 499 });
-        y = doc.y + 3;
+        const ptH = doc.heightOfString(lineText, { width: noteWidth }) + 2;
+        if (ensureSpace(ptH)) {
+          noteWidth = 499;
+        }
+        doc.fillColor("#555B68").font(fontRegular).fontSize(8.5).text(lineText, noteX, y, { width: noteWidth });
+        y = doc.y + 2;
       });
     }
 
     // Bank Details (below Terms & Conditions)
-    const bank = resolveBankDetails(record);
     if (bank) {
-      y += 12;
-      ensureSpace(78);
-      doc.fillColor("#121620").font(fontBold).fontSize(9.5).text("Bank Details", 48, y);
-      y = doc.y + 4;
+      y += 8;
+      if (ensureSpace(72)) {
+        noteWidth = 499;
+      }
+      doc.fillColor("#121620").font(fontBold).fontSize(9.5).text("Bank Details", noteX, y);
+      y = doc.y + 3;
       doc.fillColor("#555B68").font(fontRegular).fontSize(8.5);
       const bankLines = [
         bank.accountName && `Account Name: ${bank.accountName}`,
@@ -464,21 +492,30 @@ function buildPdfBuffer(docType, record, client) {
         bank.ifsc && `IFSC: ${bank.ifsc}`
       ].filter(Boolean);
       for (const bLine of bankLines) {
-        const bH = doc.heightOfString(bLine, { width: 499 }) + 3;
-        ensureSpace(bH);
-        doc.fillColor("#555B68").font(fontRegular).fontSize(8.5).text(bLine, 48, y, { width: 499 });
-        y = doc.y + 2;
+        const bH = doc.heightOfString(bLine, { width: noteWidth }) + 2;
+        if (ensureSpace(bH)) {
+          noteWidth = 499;
+        }
+        doc.fillColor("#555B68").font(fontRegular).fontSize(8.5).text(bLine, noteX, y, { width: noteWidth });
+        y = doc.y + 1.5;
       }
     }
 
-    if ((isQuotation || isProforma || isFinalInvoice) && fs.existsSync(DOCUMENT_LAST_PAGE_PATH)) {
-      const FOOTER_START_Y = 615;
+    if (sideBySideFooter && totalsPageNum === pageNum) {
+      y = Math.max(y, totalsEndY);
+    }
+
+    if (hasEndingFooter) {
+      // Safety net only; PAGE_BOTTOM already reserves space so content never strands a blank footer-only page.
       if (y > FOOTER_START_Y - 10) {
         doc.addPage();
       }
       doc.save();
       doc.rect(0, FOOTER_START_Y, doc.page.width, doc.page.height - FOOTER_START_Y).clip();
-      doc.image(DOCUMENT_LAST_PAGE_PATH, 0, 0, { width: doc.page.width, height: doc.page.height });
+      doc.image(DOCUMENT_LAST_PAGE_PATH, 0, 0, {
+        width: doc.page.width,
+        height: doc.page.height
+      });
       doc.restore();
     }
 
