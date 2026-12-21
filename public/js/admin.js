@@ -1007,7 +1007,7 @@
         <div class="card-header">
           <div style="display:flex;align-items:center;gap:0.75rem;flex-wrap:wrap;">
             <h3>Employees (${filteredEmployees.length})</h3>
-            <input type="search" id="employee-search" value="${TKM.esc(employeeSearchQuery)}" placeholder="Search all employee data (ID, name, role, dept, Aadhaar, PAN, contact...)" style="padding:0.42rem 0.7rem;border:1px solid var(--color-border);border-radius:var(--radius-sm);font-size:0.84rem;min-width:0;width:100%;max-width:320px;flex:1 1 220px;">
+            <input type="search" id="employee-search" value="${TKM.esc(employeeSearchQuery)}" placeholder="Search all employee data (ID, name, role, dept, Aadhaar, PAN, contact...)" style="padding:0.42rem 0.7rem;border:1px solid var(--color-border-light);border-radius:var(--radius-sm);font-size:0.84rem;min-width:0;width:100%;max-width:320px;flex:1 1 220px;">
             <select id="employee-dept-filter" class="slicer-select" aria-label="Filter employees by department">
               <option value="All" ${employeeDepartmentFilter === "All" ? "selected" : ""}>All Departments</option>
               ${departments
@@ -2348,7 +2348,7 @@
             <h3>Mark Employee Leave (${filteredEmpLeaves.length})</h3>
             <small style="color:var(--color-text-muted);">Mark individual employee leave dates. Marked leave dates will not trigger late/salary deductions.</small>
           </div>
-          <div style="display:flex;align-items:center;gap:0.5rem;">
+          <div class="card-header-controls">
             <select id="leave-emp-filter" style="padding:0.45rem 0.7rem;border:1px solid var(--color-border-light);border-radius:var(--radius-sm);font-size:0.84rem;">
               <option value="All" ${leaveEmployeeFilter === "All" ? "selected" : ""}>All Employees</option>
               ${(cache.employees || []).map((e) => `<option value="${e.id}" ${String(leaveEmployeeFilter) === String(e.id) ? "selected" : ""}>${TKM.esc(e.full_name)} (${TKM.esc(e.emp_id)})</option>`).join("")}
@@ -2908,18 +2908,65 @@
             .join("");
         };
 
+        const renderInvoiceCards = (list, emptyLabel) => {
+          if (list.length === 0) {
+            return `<p style="font-size:0.86rem;color:var(--color-text-muted);">${emptyLabel}</p>`;
+          }
+          return list
+            .map((inv) => {
+              const remaining = Math.max(0, +(Number(inv.grand_total || 0) - Number(inv.paid_amount || 0)).toFixed(2));
+              const isProforma = inv.invoice_type === "PROFORMA";
+              return `
+                <div class="quote-card">
+                  <div class="quote-card-head">
+                    <div class="quote-card-title">
+                      <strong class="${isProforma ? "doc-type-proforma" : "doc-type-invoice"}">${TKM.esc(inv.invoice_number)}</strong>
+                      <small>${TKM.esc(inv.company_name || "—")}${inv.hsn_code ? ` &bull; HSN: ${TKM.esc(inv.hsn_code)}` : ""}</small>
+                    </div>
+                    ${TKM.statusBadge(inv.status)}
+                  </div>
+                  <div class="quote-card-grid">
+                    <div class="quote-card-field">
+                      <span>Paid</span>
+                      <strong>${TKM.formatINR(inv.paid_amount)}</strong>
+                    </div>
+                    <div class="quote-card-field">
+                      <span>Remaining</span>
+                      <strong style="color:${remaining > 0 ? "var(--color-danger, #d92d20)" : "var(--color-success, #067647)"};">${TKM.formatINR(remaining)}</strong>
+                    </div>
+                    <div class="quote-card-field is-total" style="grid-column:1/-1;">
+                      <span>Total</span>
+                      <strong>${TKM.formatINR(inv.grand_total)}</strong>
+                    </div>
+                  </div>
+                  <div class="quote-card-actions">
+                    <button type="button" class="table-icon-btn" data-view-inv="${inv.id}" title="View ${isProforma ? "Pro Forma Invoice" : "Invoice"}" aria-label="View ${isProforma ? "Pro Forma Invoice" : "Invoice"}">${TKM.icons.eye}</button>
+                    <button type="button" class="table-icon-btn" data-dl-menu data-pdf-url="/api/billing/invoices/${inv.id}/download/pdf" data-docx-url="/api/billing/invoices/${inv.id}/download/docx" title="Download" aria-label="Download" aria-haspopup="menu" aria-expanded="false">${TKM.icons.download}</button>
+                    <button type="button" class="table-icon-btn is-whatsapp" data-wa-inv="${inv.id}" title="Share PDF on WhatsApp" aria-label="Share PDF on WhatsApp">${TKM.icons.whatsapp}</button>
+                    <button type="button" class="table-icon-btn" data-edit-inv="${inv.id}" title="Edit" aria-label="Edit">${TKM.icons.edit}</button>
+                    ${isProforma && inv.status !== "Paid" ? `<button type="button" class="table-icon-btn" data-final="${inv.id}" title="Convert to Final" aria-label="Convert to Final">${TKM.icons.arrowRight}</button>` : ""}
+                    <button type="button" class="table-icon-btn is-danger" data-del-inv="${inv.id}" title="Delete" aria-label="Delete" style="margin-left:auto;">${TKM.icons.trash}</button>
+                  </div>
+                </div>`;
+            })
+            .join("");
+        };
+
         return `
       <div class="card">
         <div class="card-header">
           <h3><span class="doc-type-proforma">Pro Forma Invoices</span> (${proformaInvoices.length})</h3>
           <button class="btn btn-primary btn-sm" id="new-proforma-btn">+ Create Pro Forma</button>
         </div>
-        <div class="table-wrap task-table-scroll">
-          <table class="data-table task-table-single">
-            <thead><tr><th>Pro Forma #</th><th>Client</th><th>Total</th><th>Paid</th><th>Remaining</th><th>Status</th><th>Actions</th></tr></thead>
-            <tbody>${renderInvoiceRows(proformaInvoices, "No pro forma invoices generated yet.")}</tbody>
-          </table>
+        <div class="quote-table-desktop">
+          <div class="table-wrap task-table-scroll">
+            <table class="data-table task-table-single">
+              <thead><tr><th>Pro Forma #</th><th>Client</th><th>Total</th><th>Paid</th><th>Remaining</th><th>Status</th><th>Actions</th></tr></thead>
+              <tbody>${renderInvoiceRows(proformaInvoices, "No pro forma invoices generated yet.")}</tbody>
+            </table>
+          </div>
         </div>
+        <div class="quote-cards-mobile">${renderInvoiceCards(proformaInvoices, "No pro forma invoices generated yet.")}</div>
       </div>
 
       <div class="card">
@@ -2927,12 +2974,15 @@
           <h3><span class="doc-type-invoice">Invoices</span> (${finalInvoices.length})</h3>
           <button class="btn btn-primary btn-sm" id="new-inv-btn">+ Create Invoice</button>
         </div>
-        <div class="table-wrap task-table-scroll">
-          <table class="data-table task-table-single">
-            <thead><tr><th>Invoice #</th><th>Client</th><th>Total</th><th>Paid</th><th>Remaining</th><th>Status</th><th>Actions</th></tr></thead>
-            <tbody>${renderInvoiceRows(finalInvoices, "No final invoices generated yet.")}</tbody>
-          </table>
+        <div class="quote-table-desktop">
+          <div class="table-wrap task-table-scroll">
+            <table class="data-table task-table-single">
+              <thead><tr><th>Invoice #</th><th>Client</th><th>Total</th><th>Paid</th><th>Remaining</th><th>Status</th><th>Actions</th></tr></thead>
+              <tbody>${renderInvoiceRows(finalInvoices, "No final invoices generated yet.")}</tbody>
+            </table>
+          </div>
         </div>
+        <div class="quote-cards-mobile">${renderInvoiceCards(finalInvoices, "No final invoices generated yet.")}</div>
       </div>`;
       })()}
     `;
@@ -4241,7 +4291,7 @@
             <h3>${perfIconSvg("trophy")} RankPro</h3>
             <small style="color:var(--color-text-muted);">Server-calculated rankings based on approved task &amp; project completion timelines.</small>
           </div>
-          <div style="display:flex;flex-wrap:wrap;gap:0.5rem;align-items:center;">
+          <div class="card-header-controls">
             <select id="perf-period-filter" style="padding:0.45rem 0.7rem;border:1px solid var(--color-border-light);border-radius:var(--radius-sm);font-size:0.84rem;">
               <option value="all" ${perfPeriod === "all" ? "selected" : ""}>All Time</option>
               <option value="today" ${perfPeriod === "today" ? "selected" : ""}>Today</option>

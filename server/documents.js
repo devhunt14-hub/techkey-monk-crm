@@ -367,7 +367,7 @@ function buildPdfBuffer(docType, record, client) {
     const totalRowsCount = 2 + taxRows.length + (Number(record.discount) > 0 ? 1 : 0) + (hasPaid ? 2 : 0);
     ensureSpace(totalRowsCount * 16 + 22);
 
-    const summaryStartY = y + 8;
+    const summaryStartY = y + 12;
     y = summaryStartY;
     doc.moveTo(315, y).lineTo(547, y).strokeColor("#D0D5DD").stroke();
     y += 8;
@@ -388,8 +388,6 @@ function buildPdfBuffer(docType, record, client) {
       addTotalRow("Discount", `- ${formatCurrency(record.discount)}`);
     }
     addTotalRow(hasPlanB ? "Plan A Total Price" : "Total Price", formatCurrency(record.grand_total), true, "#F33A3A");
-    const totalsEndY = y;
-    const totalsPageNum = pageNum;
 
     if (hasPlanB) {
       y += 14;
@@ -445,59 +443,102 @@ function buildPdfBuffer(docType, record, client) {
       addTotalRow("Remaining Amount", formatCurrency(remainingAmt), true, remainingAmt > 0 ? "#F33A3A" : "#067647");
     }
 
-    // When there is no Plan B and totals didn't break to a new page, place Terms & Bank Details
-    // in the left column beside Totals so standard quotations fit cleanly on page 1 with the footer.
+    const totalsEndY = y;
+    const totalsPageNum = pageNum;
+
+    // Measure Terms & Conditions + Bank Details so we give them generous space BELOW totals whenever
+    // they fit cleanly on the current page, only falling back beside Totals when needed to stay on 1 page.
     const termsList = resolveTermsList(record);
     const bank = resolveBankDetails(record);
-    const sideBySideFooter = !hasPlanB && totalsPageNum === pageNum && !hasPaid;
+    const bankLines = bank
+      ? [
+          bank.accountName && `Account Name: ${bank.accountName}`,
+          bank.accountNo && `Account Number: ${bank.accountNo}`,
+          bank.bankName && `Bank Name: ${bank.bankName}`,
+          bank.ifsc && `IFSC: ${bank.ifsc}`
+        ].filter(Boolean)
+      : [];
+
+    const estimateNotesHeight = (width) => {
+      let h = 0;
+      if (termsList.length > 0) {
+        doc.font(fontBold).fontSize(9);
+        h += doc.heightOfString("Terms & Conditions", { width }) + 3;
+        doc.font(fontRegular).fontSize(8);
+        termsList.forEach((point, idx) => {
+          h += doc.heightOfString(`${idx + 1}. ${point}`, { width }) + 1.5;
+        });
+      }
+      if (bankLines.length > 0) {
+        if (h > 0) h += 10;
+        doc.font(fontBold).fontSize(9);
+        h += doc.heightOfString("Bank Details", { width }) + 3;
+        doc.font(fontRegular).fontSize(8);
+        bankLines.forEach((bLine) => {
+          h += doc.heightOfString(bLine, { width }) + 1.2;
+        });
+      }
+      return h;
+    };
+
+    const TERMS_GAP_BELOW_TOTALS = 20;
+    const fullNotesH = estimateNotesHeight(499);
+    const canPlaceFullWidthBelow =
+      !hasPlanB &&
+      totalsPageNum === pageNum &&
+      totalsEndY + TERMS_GAP_BELOW_TOTALS + fullNotesH <= PAGE_BOTTOM;
+
+    const sideNotesH = estimateNotesHeight(252);
+    const sideStartY = summaryStartY + 12;
+    const sideBySideFooter =
+      !hasPlanB &&
+      totalsPageNum === pageNum &&
+      !canPlaceFullWidthBelow &&
+      (termsList.length > 0 || bankLines.length > 0) &&
+      sideStartY + sideNotesH <= PAGE_BOTTOM;
+
     const noteX = 48;
     let noteWidth = sideBySideFooter ? 252 : 499;
-    if (sideBySideFooter && (termsList.length > 0 || bank)) {
-      y = summaryStartY;
+    if (sideBySideFooter) {
+      y = sideStartY;
     }
 
     // Terms & Conditions (Numbered S.No one by one)
     if (termsList.length > 0) {
-      if (!sideBySideFooter) y += 10;
-      if (ensureSpace(30)) {
+      if (!sideBySideFooter) y += TERMS_GAP_BELOW_TOTALS;
+      if (ensureSpace(26)) {
         noteWidth = 499;
       }
-      doc.fillColor("#121620").font(fontBold).fontSize(9.5).text("Terms & Conditions", noteX, y);
+      doc.fillColor("#121620").font(fontBold).fontSize(9).text("Terms & Conditions", noteX, y);
       y = doc.y + 3;
-      doc.fillColor("#555B68").font(fontRegular).fontSize(8.5);
+      doc.fillColor("#555B68").font(fontRegular).fontSize(8);
       termsList.forEach((point, idx) => {
         const lineText = `${idx + 1}. ${point}`;
-        const ptH = doc.heightOfString(lineText, { width: noteWidth }) + 2;
+        const ptH = doc.heightOfString(lineText, { width: noteWidth }) + 1.5;
         if (ensureSpace(ptH)) {
           noteWidth = 499;
         }
-        doc.fillColor("#555B68").font(fontRegular).fontSize(8.5).text(lineText, noteX, y, { width: noteWidth });
-        y = doc.y + 2;
+        doc.fillColor("#555B68").font(fontRegular).fontSize(8).text(lineText, noteX, y, { width: noteWidth });
+        y = doc.y + 1.5;
       });
     }
 
     // Bank Details (below Terms & Conditions)
-    if (bank) {
-      y += 8;
-      if (ensureSpace(72)) {
+    if (bankLines.length > 0) {
+      y += termsList.length > 0 ? 10 : TERMS_GAP_BELOW_TOTALS;
+      if (ensureSpace(62)) {
         noteWidth = 499;
       }
-      doc.fillColor("#121620").font(fontBold).fontSize(9.5).text("Bank Details", noteX, y);
+      doc.fillColor("#121620").font(fontBold).fontSize(9).text("Bank Details", noteX, y);
       y = doc.y + 3;
-      doc.fillColor("#555B68").font(fontRegular).fontSize(8.5);
-      const bankLines = [
-        bank.accountName && `Account Name: ${bank.accountName}`,
-        bank.accountNo && `Account Number: ${bank.accountNo}`,
-        bank.bankName && `Bank Name: ${bank.bankName}`,
-        bank.ifsc && `IFSC: ${bank.ifsc}`
-      ].filter(Boolean);
+      doc.fillColor("#555B68").font(fontRegular).fontSize(8);
       for (const bLine of bankLines) {
-        const bH = doc.heightOfString(bLine, { width: noteWidth }) + 2;
+        const bH = doc.heightOfString(bLine, { width: noteWidth }) + 1.2;
         if (ensureSpace(bH)) {
           noteWidth = 499;
         }
-        doc.fillColor("#555B68").font(fontRegular).fontSize(8.5).text(bLine, noteX, y, { width: noteWidth });
-        y = doc.y + 1.5;
+        doc.fillColor("#555B68").font(fontRegular).fontSize(8).text(bLine, noteX, y, { width: noteWidth });
+        y = doc.y + 1.2;
       }
     }
 

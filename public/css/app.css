@@ -9,6 +9,7 @@
   --color-surface-light: #F2F4F7;
   --color-surface-white: #FFFFFF;
   --color-border-light: rgba(18, 22, 32, 0.12);
+  --color-border: rgba(18, 22, 32, 0.14);
   --color-border-dark: rgba(255, 255, 255, 0.12);
   --color-text-main: #121620;
   --color-text-body: #555B68;
@@ -1028,10 +1029,10 @@ button {
 
 /* Content Area & Cards */
 .content-area {
-  padding: 1.65rem 1.75rem 2.5rem;
+  padding: 1.35rem 1.5rem 2.25rem;
   display: flex;
   flex-direction: column;
-  gap: 1.5rem;
+  gap: 1.25rem;
 }
 
 .section-head {
@@ -1097,8 +1098,8 @@ button {
 .card {
   background-color: #fff;
   border: 1px solid var(--color-border-light);
-  border-radius: var(--radius-lg);
-  padding: 1.35rem;
+  border-radius: 16px;
+  padding: 1.2rem 1.35rem;
   box-shadow: var(--shadow-sm);
 }
 
@@ -1108,21 +1109,33 @@ button {
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
-  margin-bottom: 1rem;
+  margin-bottom: 0.9rem;
+}
+
+.card-header-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
 }
 
 .table-wrap {
   width: 100%;
   overflow-x: auto;
+  overflow-y: visible;
 }
 
 .task-table-scroll {
-  max-height: 490px;
-  overflow-y: auto;
   overflow-x: auto;
+  overflow-y: visible;
 }
 
-.task-table-scroll .data-table thead th {
+.task-table-scroll[style*="max-height"] {
+  overflow-y: auto;
+}
+
+.task-table-scroll[style*="max-height"] .data-table thead th {
   position: sticky;
   top: 0;
   background-color: #fff;
@@ -1132,7 +1145,13 @@ button {
 .task-table-single th,
 .task-table-single td {
   white-space: nowrap;
-  padding: 0.55rem 0.7rem;
+  padding: 0.56rem 0.5rem;
+  font-size: 0.83rem;
+}
+
+.task-table-single th {
+  font-size: 0.68rem;
+  letter-spacing: 0.04em;
 }
 
 /* Prevent horizontal page overflow across portals while keeping table-wrap scrollable */
@@ -1281,7 +1300,7 @@ body.employee-portal .table-actions-inline {
 }
 
 .task-cell-ellipsis {
-  max-width: 220px;
+  max-width: 175px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1290,13 +1309,13 @@ body.employee-portal .table-actions-inline {
 .table-actions-inline {
   display: inline-flex;
   align-items: center;
-  gap: 0.35rem;
+  gap: 0.26rem;
   flex-wrap: nowrap;
 }
 
 .table-icon-btn {
-  width: 30px;
-  height: 30px;
+  width: 28px;
+  height: 28px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--color-border-light);
   background-color: #fff;
@@ -1304,8 +1323,14 @@ body.employee-portal .table-actions-inline {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
   position: relative;
   transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast);
+}
+
+.table-icon-btn svg {
+  width: 14px;
+  height: 14px;
 }
 
 .table-icon-btn:hover {
@@ -2773,8 +2798,13 @@ body,
 
 .perf-podium-grid,
 .perf-podium-card,
-.card {
-  touch-action: pan-y;
+.card,
+.quote-card,
+.client-card,
+.emp-card,
+.project-card,
+.kpi-card {
+  touch-action: pan-x pan-y;
 }
 
 .table-wrap,
@@ -2974,7 +3004,7 @@ canvas {
   overflow-wrap: break-word;
 }
 
-/* Prevent automatic browser zoom and improve iPhone/iOS Safari form usability */
+/* Prevent automatic browser zoom on iPhone/iOS Safari while keeping compact mobile sizes */
 @media (max-width: 900px), (hover: none) and (pointer: coarse) {
   button,
   a,
@@ -2988,7 +3018,7 @@ canvas {
   select,
   textarea {
     font-size: 16px !important;
-    line-height: 1.4;
+    line-height: 1.3;
     -webkit-appearance: none;
     appearance: none;
     max-width: 100%;
@@ -2997,26 +3027,26 @@ canvas {
   }
 
   .form-group {
-    gap: 0.35rem;
+    gap: 0.22rem;
   }
 
   .form-group label {
-    font-size: 0.82rem;
-    line-height: 1.35;
+    font-size: 0.75rem;
+    line-height: 1.25;
   }
 
   .form-group input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]),
   .form-group select,
   .form-group textarea {
     width: 100%;
-    min-height: 44px;
-    padding: 0.65rem 0.85rem;
-    border-radius: 10px;
+    min-height: 38px;
+    padding: 0.45rem 0.68rem;
+    border-radius: var(--radius-sm);
     background-color: #fff;
   }
 
   .form-group textarea {
-    min-height: 96px;
+    min-height: 76px;
     resize: vertical;
   }
 
@@ -3025,7 +3055,7 @@ canvas {
   input[type="month"],
   input[type="datetime-local"] {
     display: block;
-    min-height: 44px;
+    min-height: 38px;
     text-align: left;
   }
 
@@ -3033,25 +3063,20 @@ canvas {
   .form-group select,
   .slicer-select,
   .client-assign-select {
-    min-height: 44px;
-    padding-right: 2.2rem !important;
+    min-height: 38px;
+    padding-right: 1.9rem !important;
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23555B68' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
     background-repeat: no-repeat;
-    background-position: right 0.75rem center;
-    background-size: 12px 12px;
-  }
-
-  .stack-form .btn:not(.btn-sm):not(.table-icon-btn),
-  .modal-body .btn:not(.btn-sm):not(.table-icon-btn) {
-    min-height: 44px;
+    background-position: right 0.6rem center;
+    background-size: 11px 11px;
   }
 
   .auth-right {
-    padding-bottom: max(1.5rem, env(safe-area-inset-bottom));
+    padding-bottom: max(1.25rem, env(safe-area-inset-bottom));
   }
 
   .modal-panel {
-    max-height: 88vh;
+    max-height: 86vh;
     max-height: calc(100dvh - max(1.2rem, env(safe-area-inset-top) + env(safe-area-inset-bottom)));
   }
 
@@ -3061,7 +3086,7 @@ canvas {
 
   .modal-body {
     -webkit-overflow-scrolling: touch;
-    padding-bottom: max(1.1rem, env(safe-area-inset-bottom));
+    padding-bottom: max(0.95rem, env(safe-area-inset-bottom));
   }
 }
 
@@ -3072,12 +3097,6 @@ body {
   overscroll-behavior: none;
   overscroll-behavior-x: none;
   overscroll-behavior-y: none;
-}
-
-*,
-*::before,
-*::after {
-  overscroll-behavior: none;
 }
 
 body:has(.app-shell) {
@@ -3146,7 +3165,8 @@ body:has(.app-shell) {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
-  overflow-x: hidden;
+  overflow-x: clip;
+  touch-action: pan-x pan-y;
   overscroll-behavior: none;
   overscroll-behavior-x: none;
   overscroll-behavior-y: none;
@@ -3172,6 +3192,79 @@ body:has(.app-shell) {
   overflow-y: visible;
   height: auto;
   max-height: none;
+  padding-bottom: 2px;
+}
+
+.content-area .task-table-scroll[style*="max-height"] {
+  overflow-y: auto;
+}
+
+@media (max-width: 900px) {
+  .content-area {
+    padding: 0.75rem 0.75rem 1.75rem;
+    gap: 0.8rem;
+  }
+
+  .card {
+    padding: 0.85rem;
+    border-radius: var(--radius-md);
+  }
+
+  .card-header {
+    align-items: center;
+    gap: 0.5rem;
+    margin-bottom: 0.65rem;
+  }
+
+  .card-header h3 {
+    font-size: 0.94rem;
+    line-height: 1.25;
+  }
+
+  .card-header-controls {
+    width: 100%;
+  }
+
+  .card-header-controls > select,
+  .card-header-controls > input[type="search"],
+  .card-header-controls > .btn,
+  .card-header-controls > a.btn {
+    flex: 1 1 130px;
+    min-width: 0;
+  }
+
+  .quote-card {
+    padding: 0.75rem 0.85rem;
+    gap: 0.55rem;
+  }
+
+  .quote-card-actions .table-icon-btn {
+    width: 28px;
+    height: 28px;
+  }
+
+  .quote-card-actions .table-icon-btn svg {
+    width: 14px;
+    height: 14px;
+  }
+
+  .kpi-grid {
+    gap: 0.6rem;
+  }
+
+  .kpi-card {
+    padding: 0.75rem 0.85rem;
+  }
+
+  .kpi-card strong {
+    font-size: 1.18rem;
+  }
+}
+
+@media (max-width: 360px) {
+  .kpi-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .auth-split {

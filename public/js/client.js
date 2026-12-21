@@ -613,43 +613,85 @@
         .join("");
     };
 
+    const renderCards = (list, emptyLabel) => {
+      if (list.length === 0) {
+        return `<p style="font-size:0.86rem;color:var(--color-text-muted);">${emptyLabel}</p>`;
+      }
+      return list
+        .map((inv) => {
+          const isProforma = inv.invoice_type === "PROFORMA";
+          return `
+            <div class="quote-card">
+              <div class="quote-card-head">
+                <div class="quote-card-title">
+                  <strong class="${isProforma ? "doc-type-proforma" : "doc-type-invoice"}">${TKM.esc(inv.invoice_number)}</strong>
+                  <small>${TKM.esc(inv.invoice_date || "—")}</small>
+                </div>
+                ${TKM.statusBadge(inv.status)}
+              </div>
+              <div class="quote-card-grid">
+                <div class="quote-card-field">
+                  <span>Paid</span>
+                  <strong>${TKM.formatINR(inv.paid_amount)}</strong>
+                </div>
+                <div class="quote-card-field is-total">
+                  <span>Total</span>
+                  <strong>${TKM.formatINR(inv.grand_total)}</strong>
+                </div>
+              </div>
+              <div class="quote-card-actions">
+                <button type="button" class="table-icon-btn" data-view-inv="${inv.id}" title="View ${isProforma ? "Pro Forma Invoice" : "Invoice"}" aria-label="View ${isProforma ? "Pro Forma Invoice" : "Invoice"}">${TKM.icons.eye}</button>
+                <button type="button" class="table-icon-btn" data-dl-menu data-pdf-url="/api/billing/invoices/${inv.id}/download/pdf" data-docx-url="/api/billing/invoices/${inv.id}/download/docx" title="Download" aria-label="Download" aria-haspopup="menu" aria-expanded="false">${TKM.icons.download}</button>
+                <button type="button" class="table-icon-btn is-whatsapp" data-wa-inv="${inv.id}" title="Share PDF on WhatsApp" aria-label="Share PDF on WhatsApp">${TKM.icons.whatsapp}</button>
+              </div>
+            </div>`;
+        })
+        .join("");
+    };
+
     TKM.els.contentArea.innerHTML = `
       <div class="card">
         <div class="card-header"><h3><span class="doc-type-proforma">Pro Forma Invoices</span> (${proformaInvoices.length})</h3></div>
-        <div class="table-wrap task-table-scroll">
-          <table class="data-table task-table-single">
-            <thead>
-              <tr>
-                <th>Pro Forma #</th>
-                <th>Date</th>
-                <th>Total</th>
-                <th>Paid</th>
-                <th>Status</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody>${renderRows(proformaInvoices, "No pro forma invoices generated yet.")}</tbody>
-          </table>
+        <div class="quote-table-desktop">
+          <div class="table-wrap task-table-scroll">
+            <table class="data-table task-table-single">
+              <thead>
+                <tr>
+                  <th>Pro Forma #</th>
+                  <th>Date</th>
+                  <th>Total</th>
+                  <th>Paid</th>
+                  <th>Status</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>${renderRows(proformaInvoices, "No pro forma invoices generated yet.")}</tbody>
+            </table>
+          </div>
         </div>
+        <div class="quote-cards-mobile">${renderCards(proformaInvoices, "No pro forma invoices generated yet.")}</div>
       </div>
 
       <div class="card">
         <div class="card-header"><h3><span class="doc-type-invoice">Invoices</span> (${finalInvoices.length})</h3></div>
-        <div class="table-wrap task-table-scroll">
-          <table class="data-table task-table-single">
-            <thead>
-              <tr>
-                <th>Invoice #</th>
-                <th>Date</th>
-                <th>Total</th>
-                <th>Paid</th>
-                <th>Status</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody>${renderRows(finalInvoices, "No final invoices generated yet.")}</tbody>
-          </table>
+        <div class="quote-table-desktop">
+          <div class="table-wrap task-table-scroll">
+            <table class="data-table task-table-single">
+              <thead>
+                <tr>
+                  <th>Invoice #</th>
+                  <th>Date</th>
+                  <th>Total</th>
+                  <th>Paid</th>
+                  <th>Status</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>${renderRows(finalInvoices, "No final invoices generated yet.")}</tbody>
+            </table>
+          </div>
         </div>
+        <div class="quote-cards-mobile">${renderCards(finalInvoices, "No final invoices generated yet.")}</div>
       </div>
     `;
 

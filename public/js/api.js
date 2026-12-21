@@ -755,7 +755,11 @@
         const sidebar = document.getElementById("sidebar");
         if (sidebar && sidebar.classList.contains("is-open")) return;
         const target = e.target;
-        if (target && target.closest(".table-wrap, .task-table-scroll, .perf-bar-chart, input, select, textarea, button, a, [data-dl-menu]")) {
+        if (target && target.closest("input, select, textarea, button:not(.kpi-card), a, [data-dl-menu]")) {
+          return;
+        }
+        const hScroller = target && target.closest(".table-wrap, .task-table-scroll, .perf-bar-chart");
+        if (hScroller && hScroller.scrollWidth > hScroller.clientWidth + 1) {
           return;
         }
         startX = e.touches[0].clientX;
