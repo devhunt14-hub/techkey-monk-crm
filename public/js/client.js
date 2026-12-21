@@ -585,15 +585,42 @@
 
   function renderInvoices() {
     const { invoices } = cache;
+    const proformaInvoices = invoices.filter((inv) => inv.invoice_type === "PROFORMA");
+    const finalInvoices = invoices.filter((inv) => inv.invoice_type !== "PROFORMA");
+    const renderRows = (list, emptyLabel) => {
+      if (list.length === 0) {
+        return `<tr><td colspan="6">${emptyLabel}</td></tr>`;
+      }
+      return list
+        .map((inv) => {
+          const isProforma = inv.invoice_type === "PROFORMA";
+          return `
+                <tr>
+                  <td><strong class="${isProforma ? "doc-type-proforma" : "doc-type-invoice"}">${TKM.esc(inv.invoice_number)}</strong></td>
+                  <td>${TKM.esc(inv.invoice_date)}</td>
+                  <td><strong>${TKM.formatINR(inv.grand_total)}</strong></td>
+                  <td>${TKM.formatINR(inv.paid_amount)}</td>
+                  <td>${TKM.statusBadge(inv.status)}</td>
+                  <td>
+                    <div class="table-actions-inline">
+                      <button type="button" class="table-icon-btn" data-view-inv="${inv.id}" data-tooltip="View ${isProforma ? "Pro Forma Invoice" : "Invoice"}" title="View ${isProforma ? "Pro Forma Invoice" : "Invoice"}" aria-label="View ${isProforma ? "Pro Forma Invoice" : "Invoice"}">${TKM.icons.eye}</button>
+                      <button type="button" class="table-icon-btn" data-dl-menu data-pdf-url="/api/billing/invoices/${inv.id}/download/pdf" data-docx-url="/api/billing/invoices/${inv.id}/download/docx" data-tooltip="Download" title="Download" aria-label="Download" aria-haspopup="menu" aria-expanded="false">${TKM.icons.download}</button>
+                      <button type="button" class="table-icon-btn is-whatsapp" data-wa-inv="${inv.id}" data-tooltip="Share PDF on WhatsApp" title="Share PDF on WhatsApp" aria-label="Share PDF on WhatsApp">${TKM.icons.whatsapp}</button>
+                    </div>
+                  </td>
+                </tr>`;
+        })
+        .join("");
+    };
+
     TKM.els.contentArea.innerHTML = `
       <div class="card">
-        <div class="card-header"><h3><span class="doc-type-proforma">Pro Forma</span> &amp; <span class="doc-type-invoice">Tax Invoices</span></h3></div>
+        <div class="card-header"><h3><span class="doc-type-proforma">Pro Forma Invoices</span> (${proformaInvoices.length})</h3></div>
         <div class="table-wrap task-table-scroll">
           <table class="data-table task-table-single">
             <thead>
               <tr>
-                <th>Invoice #</th>
-                <th>Type</th>
+                <th>Pro Forma #</th>
                 <th>Date</th>
                 <th>Total</th>
                 <th>Paid</th>
@@ -601,38 +628,122 @@
                 <th>Actions</th>
               </tr>
             </thead>
-            <tbody>
-              ${
-                invoices.length === 0
-                  ? `<tr><td colspan="7">No invoices generated yet.</td></tr>`
-                  : invoices
-                      .map(
-                        (inv) => {
-                          const isProforma = inv.invoice_type === "PROFORMA";
-                          return `
-                <tr>
-                  <td><strong class="${isProforma ? "doc-type-proforma" : "doc-type-invoice"}">${TKM.esc(inv.invoice_number)}</strong></td>
-                  <td><span class="badge ${isProforma ? "doc-badge-proforma" : "doc-badge-invoice"}">${isProforma ? "PROFORMA INVOICE" : "INVOICE"}</span></td>
-                  <td>${TKM.esc(inv.invoice_date)}</td>
-                  <td><strong>${TKM.formatINR(inv.grand_total)}</strong></td>
-                  <td>${TKM.formatINR(inv.paid_amount)}</td>
-                  <td>${TKM.statusBadge(inv.status)}</td>
-                  <td>
-                    <div class="table-actions-inline">
-                      <button type="button" class="table-icon-btn" data-dl-menu data-pdf-url="/api/billing/invoices/${inv.id}/download/pdf" data-docx-url="/api/billing/invoices/${inv.id}/download/docx" data-tooltip="Download" title="Download" aria-label="Download" aria-haspopup="menu" aria-expanded="false">${TKM.icons.download}</button>
-                      <button type="button" class="table-icon-btn is-whatsapp" data-wa-inv="${inv.id}" data-tooltip="Share PDF on WhatsApp" title="Share PDF on WhatsApp" aria-label="Share PDF on WhatsApp">${TKM.icons.whatsapp}</button>
-                    </div>
-                  </td>
-                </tr>`;
-                        }
-                      )
-                      .join("")
-              }
-            </tbody>
+            <tbody>${renderRows(proformaInvoices, "No pro forma invoices generated yet.")}</tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header"><h3><span class="doc-type-invoice">Invoices</span> (${finalInvoices.length})</h3></div>
+        <div class="table-wrap task-table-scroll">
+          <table class="data-table task-table-single">
+            <thead>
+              <tr>
+                <th>Invoice #</th>
+                <th>Date</th>
+                <th>Total</th>
+                <th>Paid</th>
+                <th>Status</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>${renderRows(finalInvoices, "No final invoices generated yet.")}</tbody>
           </table>
         </div>
       </div>
     `;
+
+    const openInvoicePreviewModal = (inv) => {
+      const safeParse = (val, fallback) => {
+        try { return val ? JSON.parse(val) : fallback; } catch { return fallback; }
+      };
+      const isProforma = inv.invoice_type === "PROFORMA";
+      const docLabel = isProforma ? "Pro Forma Invoice" : "Invoice";
+      const accentClass = isProforma ? "doc-type-proforma" : "doc-type-invoice";
+      const badgeClass = isProforma ? "doc-badge-proforma" : "doc-badge-invoice";
+      const accentColor = isProforma ? "#d97706" : "#067647";
+      const items = safeParse(inv.items_json, []);
+      const termsList = safeParse(inv.terms_json, []);
+      const bank = safeParse(inv.bank_details_json, null);
+      const paidAmt = Number(inv.paid_amount || 0);
+      const remainingAmt = Math.max(0, +(Number(inv.grand_total || 0) - paidAmt).toFixed(2));
+      const cgstAmt = Number(inv.cgst_amount || 0);
+      const sgstAmt = Number(inv.sgst_amount || 0);
+      const gstAmt = Number(inv.gst_amount || 0);
+      const taxAmt = Number(inv.tax_amount || 0);
+
+      TKM.openModal(
+        `${docLabel} — ${inv.invoice_number}`,
+        `
+        <div style="margin-bottom:0.85rem;padding-bottom:0.75rem;border-bottom:1px solid var(--color-border-light);">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;flex-wrap:wrap;">
+            <div style="display:flex;align-items:center;gap:0.45rem;min-width:0;flex-wrap:wrap;">
+              <strong class="${accentClass}" style="font-size:1.05rem;">${TKM.esc(inv.invoice_number)}</strong>
+              <span class="badge ${badgeClass}">${isProforma ? "PROFORMA INVOICE" : "INVOICE"}</span>
+            </div>
+            ${TKM.statusBadge(inv.status)}
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;flex-wrap:wrap;font-size:0.8rem;color:var(--color-text-muted);margin-top:0.35rem;">
+            <span>Issued: ${TKM.esc(inv.invoice_date || "—")}</span>
+            <span>Due: ${TKM.esc(inv.due_date || "—")}</span>
+            ${inv.hsn_code ? `<span>HSN: ${TKM.esc(inv.hsn_code)}</span>` : ""}
+          </div>
+        </div>
+        <div class="table-wrap" style="margin-bottom:0.75rem;">
+          <table class="data-table">
+            <thead><tr><th>#</th><th>Service</th><th>Deliverables</th><th>Qty</th><th>Price</th></tr></thead>
+            <tbody>
+              ${items.map((it, i) => `
+                <tr>
+                  <td>${i + 1}</td>
+                  <td><strong>${TKM.esc(it.name || "Service")}</strong></td>
+                  <td>${TKM.esc(it.deliverables || it.description || "—")}</td>
+                  <td>${Number(it.qty || 1)}</td>
+                  <td><strong style="color:${accentColor};">${TKM.formatINR(it.unitPrice || 0)}</strong></td>
+                </tr>`).join("")}
+            </tbody>
+          </table>
+        </div>
+        <div style="text-align:right;font-size:0.9rem;margin-bottom:0.85rem;">
+          <div>Subtotal: <strong>${TKM.formatINR(inv.subtotal)}</strong></div>
+          ${cgstAmt > 0 ? `<div>CGST (${Number(inv.cgst_rate || 0)}%): <strong>${TKM.formatINR(cgstAmt)}</strong></div>` : ""}
+          ${sgstAmt > 0 ? `<div>SGST (${Number(inv.sgst_rate || 0)}%): <strong>${TKM.formatINR(sgstAmt)}</strong></div>` : ""}
+          ${gstAmt > 0 ? `<div>GST (${Number(inv.gst_rate || 0)}%): <strong>${TKM.formatINR(gstAmt)}</strong></div>` : ""}
+          ${cgstAmt === 0 && sgstAmt === 0 && gstAmt === 0 && taxAmt > 0 ? `<div>GST (${Number(inv.tax_rate || 0)}%): <strong>${TKM.formatINR(taxAmt)}</strong></div>` : ""}
+          ${Number(inv.discount || 0) > 0 ? `<div>Discount: <strong>- ${TKM.formatINR(inv.discount)}</strong></div>` : ""}
+          <div style="font-size:1rem;">Total: <strong class="${accentClass}">${TKM.formatINR(inv.grand_total)}</strong></div>
+          <div>Paid Amount: <strong style="color:#067647;">${TKM.formatINR(paidAmt)}</strong></div>
+          <div>Remaining Amount: <strong style="color:${remainingAmt > 0 ? "#d92d20" : "#067647"};">${TKM.formatINR(remainingAmt)}</strong></div>
+        </div>
+        ${Array.isArray(termsList) && termsList.length > 0 ? `<div style="margin-top:0.6rem;"><strong>Terms &amp; Conditions</strong><ol style="padding-left:1.2rem;font-size:0.84rem;color:var(--color-text-muted);margin-top:0.25rem;">${termsList.map((t) => `<li>${TKM.esc(t)}</li>`).join("")}</ol></div>` : ""}
+        ${bank && (bank.accountName || bank.accountNo || bank.bankName || bank.ifsc) ? `<div style="margin-top:0.65rem;font-size:0.84rem;color:var(--color-text-muted);"><strong>Bank Details</strong><div>${[bank.accountName && `Account: ${TKM.esc(bank.accountName)}`, bank.accountNo && `A/C No: ${TKM.esc(bank.accountNo)}`, bank.bankName && `Bank: ${TKM.esc(bank.bankName)}`, bank.ifsc && `IFSC: ${TKM.esc(bank.ifsc)}`].filter(Boolean).join(" • ")}</div></div>` : ""}
+        <div class="table-actions-inline" style="margin-top:1rem;flex-wrap:wrap;">
+          <button type="button" class="table-icon-btn" data-dl-menu data-pdf-url="/api/billing/invoices/${inv.id}/download/pdf" data-docx-url="/api/billing/invoices/${inv.id}/download/docx" data-tooltip="Download" title="Download" aria-label="Download" aria-haspopup="menu" aria-expanded="false">${TKM.icons.download}</button>
+          <button type="button" class="table-icon-btn is-whatsapp" id="cip-whatsapp-btn" data-tooltip="Share PDF on WhatsApp" title="Share PDF on WhatsApp" aria-label="Share PDF on WhatsApp">${TKM.icons.whatsapp}</button>
+        </div>`,
+        { wide: true }
+      );
+      const cipWaBtn = document.getElementById("cip-whatsapp-btn");
+      if (cipWaBtn) {
+        cipWaBtn.addEventListener("click", () =>
+          TKM.safeRun(() =>
+            TKM.sharePdfViaWhatsApp({
+              pdfUrl: `/api/billing/invoices/${inv.id}/download/pdf`,
+              fileName: `${inv.invoice_number}.pdf`,
+              title: `${docLabel} ${inv.invoice_number}`,
+              text: `Please find attached ${docLabel} ${inv.invoice_number} for ${TKM.formatINR(inv.grand_total)}.`
+            })
+          )
+        );
+      }
+    };
+
+    TKM.els.contentArea.querySelectorAll("[data-view-inv]").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        const inv = invoices.find((x) => x.id === Number(btn.dataset.viewInv));
+        if (inv) openInvoicePreviewModal(inv);
+      })
+    );
 
     TKM.els.contentArea.querySelectorAll("[data-wa-inv]").forEach((btn) =>
       btn.addEventListener("click", () =>
