@@ -579,7 +579,21 @@ button {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 0.55rem;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+  flex-shrink: 0;
+}
+
+.sidebar-brand-group {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-width: 0;
+}
+
+.sidebar-brand {
+  display: inline-flex;
+  align-items: center;
   flex-shrink: 0;
 }
 
@@ -587,20 +601,23 @@ button {
   display: none;
   color: #fff;
   font-size: 1.5rem;
+  flex-shrink: 0;
 }
 
 .sidebar-role-badge {
-  font-size: 0.65rem;
+  font-size: 0.6rem;
   font-weight: 700;
-  letter-spacing: 0.13em;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--color-canvas-soft);
-  padding: 0.25rem 0.65rem;
+  padding: 0.22rem 0.55rem;
   background-color: rgba(255, 255, 255, 0.06);
   border-radius: var(--radius-full);
-  align-self: flex-start;
-  margin-bottom: 0.65rem;
-  flex-shrink: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  flex-shrink: 1;
 }
 
 .sidebar-nav {
@@ -620,11 +637,11 @@ button {
 .nav-item {
   display: flex;
   align-items: center;
-  gap: 0.55rem;
-  padding: 0.46rem 0.75rem;
+  gap: 0.52rem;
+  padding: 0.44rem 0.72rem;
   border-radius: 9px;
   color: rgba(255, 255, 255, 0.78);
-  font-size: 0.81rem;
+  font-size: 0.76rem;
   line-height: 1.25;
   font-weight: 600;
   text-align: left;
@@ -634,8 +651,8 @@ button {
 }
 
 .nav-item svg {
-  width: 16px;
-  height: 16px;
+  width: 15px;
+  height: 15px;
   flex-shrink: 0;
 }
 
@@ -660,8 +677,8 @@ button {
 }
 
 .sidebar-footer .btn {
-  padding: 0.38rem 0.75rem;
-  font-size: 0.76rem;
+  padding: 0.34rem 0.7rem;
+  font-size: 0.72rem;
 }
 
 .user-chip {
@@ -671,8 +688,8 @@ button {
 }
 
 .user-avatar {
-  width: 30px;
-  height: 30px;
+  width: 28px;
+  height: 28px;
   border-radius: 50%;
   background-color: var(--color-secondary-dark);
   border: 1px solid rgba(255, 255, 255, 0.2);
@@ -680,7 +697,7 @@ button {
   align-items: center;
   justify-content: center;
   font-weight: 800;
-  font-size: 0.72rem;
+  font-size: 0.68rem;
   flex-shrink: 0;
 }
 
@@ -691,7 +708,7 @@ button {
 }
 
 .user-meta strong {
-  font-size: 0.8rem;
+  font-size: 0.75rem;
   color: #fff;
   white-space: nowrap;
   overflow: hidden;
@@ -699,7 +716,7 @@ button {
 }
 
 .user-meta span {
-  font-size: 0.68rem;
+  font-size: 0.64rem;
   color: rgba(255, 255, 255, 0.6);
 }
 
@@ -3133,6 +3150,28 @@ body:has(.app-shell) {
   overscroll-behavior: none;
   overscroll-behavior-x: none;
   overscroll-behavior-y: none;
+}
+
+/* Prevent flex-column content area from squishing cards into inner vertical scrollbars */
+.content-area > * {
+  flex: 0 0 auto;
+  flex-shrink: 0;
+}
+
+.content-area .card {
+  flex-shrink: 0;
+  height: auto;
+  max-height: none;
+  overflow-y: visible;
+  overflow-x: visible;
+}
+
+.content-area .table-wrap,
+.content-area .task-table-scroll {
+  overflow-x: auto;
+  overflow-y: visible;
+  height: auto;
+  max-height: none;
 }
 
 .auth-split {

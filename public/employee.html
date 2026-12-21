@@ -17,7 +17,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="TKM CRM">
   <link rel="apple-touch-icon" href="/assets/tkm-192.png">
-  <link rel="stylesheet" href="/css/app.css?v=20261221-7">
+  <link rel="stylesheet" href="/css/app.css?v=20261221-8">
 </head>
 
 <body class="employee-portal">
@@ -31,15 +31,16 @@
   <div id="app-shell" class="app-shell" hidden>
     <aside class="sidebar" id="sidebar">
       <div class="sidebar-header">
-        <a href="https://www.techkeymonk.com/" target="_blank" rel="noopener noreferrer" class="sidebar-brand">
-          <img src="/assets/tkm-logo.jpg" alt="Techkey Monk" class="sidebar-logo"
-            onerror="this.style.display='none'; this.nextElementSibling.style.display='inline-flex';">
-          <span class="brand-fallback" style="display:none;"><span class="brand-mark">TM</span> Techkey <strong>monk</strong></span>
-        </a>
+        <div class="sidebar-brand-group">
+          <a href="https://www.techkeymonk.com/" target="_blank" rel="noopener noreferrer" class="sidebar-brand">
+            <img src="/assets/tkm-logo.jpg" alt="Techkey Monk" class="sidebar-logo"
+              onerror="this.style.display='none'; this.nextElementSibling.style.display='inline-flex';">
+            <span class="brand-fallback" style="display:none;"><span class="brand-mark">TM</span> Techkey <strong>monk</strong></span>
+          </a>
+          <div class="sidebar-role-badge" id="sidebar-role-badge">EMPLOYEE WORKSPACE</div>
+        </div>
         <button type="button" class="sidebar-close-btn" id="sidebar-close-btn" aria-label="Close navigation">&times;</button>
       </div>
-
-      <div class="sidebar-role-badge" id="sidebar-role-badge">EMPLOYEE WORKSPACE</div>
 
       <nav class="sidebar-nav" id="sidebar-nav" aria-label="Employee Navigation"></nav>
 
