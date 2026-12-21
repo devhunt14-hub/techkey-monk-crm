@@ -2059,7 +2059,7 @@ body.employee-portal .table-actions-inline {
   .form-group select,
   .form-group textarea {
     padding: 0.45rem 0.68rem;
-    font-size: 0.84rem;
+    font-size: 16px;
   }
 
   .projects-grid {
@@ -2913,4 +2913,13 @@ canvas {
 .quote-card,
 .project-card {
   overflow-wrap: break-word;
+}
+
+/* Prevent automatic browser zoom on mobile/touch when focusing form fields */
+@media (max-width: 900px), (hover: none) and (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
 }
