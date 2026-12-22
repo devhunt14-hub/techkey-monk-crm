@@ -746,16 +746,16 @@
             </tbody>
           </table>
         </div>
-        <div style="text-align:right;font-size:0.9rem;margin-bottom:0.85rem;">
-          <div>Subtotal: <strong>${TKM.formatINR(inv.subtotal)}</strong></div>
-          ${cgstAmt > 0 ? `<div>CGST (${Number(inv.cgst_rate || 0)}%): <strong>${TKM.formatINR(cgstAmt)}</strong></div>` : ""}
-          ${sgstAmt > 0 ? `<div>SGST (${Number(inv.sgst_rate || 0)}%): <strong>${TKM.formatINR(sgstAmt)}</strong></div>` : ""}
-          ${gstAmt > 0 ? `<div>GST (${Number(inv.gst_rate || 0)}%): <strong>${TKM.formatINR(gstAmt)}</strong></div>` : ""}
-          ${cgstAmt === 0 && sgstAmt === 0 && gstAmt === 0 && taxAmt > 0 ? `<div>GST (${Number(inv.tax_rate || 0)}%): <strong>${TKM.formatINR(taxAmt)}</strong></div>` : ""}
-          ${Number(inv.discount || 0) > 0 ? `<div>Discount: <strong>- ${TKM.formatINR(inv.discount)}</strong></div>` : ""}
-          <div style="font-size:1rem;">Total: <strong class="${accentClass}">${TKM.formatINR(inv.grand_total)}</strong></div>
-          <div>Paid Amount: <strong style="color:#067647;">${TKM.formatINR(paidAmt)}</strong></div>
-          <div>Remaining Amount: <strong style="color:${remainingAmt > 0 ? "#d92d20" : "#067647"};">${TKM.formatINR(remainingAmt)}</strong></div>
+        <div style="margin-left:auto;max-width:300px;display:flex;flex-direction:column;gap:0.2rem;font-size:0.9rem;margin-bottom:0.85rem;">
+          <div style="display:flex;justify-content:space-between;gap:1rem;"><span>Subtotal</span><strong>${TKM.formatINR(inv.subtotal)}</strong></div>
+          ${cgstAmt > 0 ? `<div style="display:flex;justify-content:space-between;gap:1rem;"><span>CGST (${Number(inv.cgst_rate || 0)}%)</span><strong>${TKM.formatINR(cgstAmt)}</strong></div>` : ""}
+          ${sgstAmt > 0 ? `<div style="display:flex;justify-content:space-between;gap:1rem;"><span>SGST (${Number(inv.sgst_rate || 0)}%)</span><strong>${TKM.formatINR(sgstAmt)}</strong></div>` : ""}
+          ${gstAmt > 0 ? `<div style="display:flex;justify-content:space-between;gap:1rem;"><span>GST (${Number(inv.gst_rate || 0)}%)</span><strong>${TKM.formatINR(gstAmt)}</strong></div>` : ""}
+          ${cgstAmt === 0 && sgstAmt === 0 && gstAmt === 0 && taxAmt > 0 ? `<div style="display:flex;justify-content:space-between;gap:1rem;"><span>GST (${Number(inv.tax_rate || 0)}%)</span><strong>${TKM.formatINR(taxAmt)}</strong></div>` : ""}
+          ${Number(inv.discount || 0) > 0 ? `<div style="display:flex;justify-content:space-between;gap:1rem;"><span>Discount</span><strong>- ${TKM.formatINR(inv.discount)}</strong></div>` : ""}
+          <div style="display:flex;justify-content:space-between;gap:1rem;"><span>Total</span><strong class="${accentClass}">${TKM.formatINR(inv.grand_total)}</strong></div>
+          <div style="display:flex;justify-content:space-between;gap:1rem;"><span>Paid Amount</span><strong style="color:#067647;">${TKM.formatINR(paidAmt)}</strong></div>
+          <div style="display:flex;justify-content:space-between;gap:1rem;"><span>Remaining Amount</span><strong style="color:${remainingAmt > 0 ? "#d92d20" : "#067647"};">${TKM.formatINR(remainingAmt)}</strong></div>
         </div>
         ${Array.isArray(termsList) && termsList.length > 0 ? `<div style="margin-top:0.6rem;"><strong>Terms &amp; Conditions</strong><ol style="padding-left:1.2rem;font-size:0.84rem;color:var(--color-text-muted);margin-top:0.25rem;">${termsList.map((t) => `<li>${TKM.esc(t)}</li>`).join("")}</ol></div>` : ""}
         ${bank && (bank.accountName || bank.accountNo || bank.bankName || bank.ifsc) ? `<div style="margin-top:0.65rem;font-size:0.84rem;color:var(--color-text-muted);"><strong>Bank Details</strong><div>${[bank.accountName && `Account: ${TKM.esc(bank.accountName)}`, bank.accountNo && `A/C No: ${TKM.esc(bank.accountNo)}`, bank.bankName && `Bank: ${TKM.esc(bank.bankName)}`, bank.ifsc && `IFSC: ${TKM.esc(bank.ifsc)}`].filter(Boolean).join(" • ")}</div></div>` : ""}

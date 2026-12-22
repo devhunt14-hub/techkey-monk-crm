@@ -374,9 +374,9 @@ function buildPdfBuffer(docType, record, client) {
 
     const addTotalRow = (label, value, bold = false, color = "#121620") => {
       ensureSpace(18);
-      doc.fillColor(color).font(bold ? fontBold : fontRegular).fontSize(bold ? 10.5 : 9.5);
-      doc.text(label, 315, y, { width: 115, align: "left" });
-      doc.text(value, 430, y, { width: 112, align: "right" });
+      doc.fillColor(color).font(bold ? fontBold : fontRegular).fontSize(9.5);
+      doc.text(label, 315, y, { width: 115, align: "left", lineBreak: false });
+      doc.text(value, 435, y, { width: 105, align: "right", lineBreak: false });
       y += 16;
     };
 
@@ -716,7 +716,7 @@ async function buildDocxBuffer(docType, record, client) {
           }),
           new Paragraph({
             alignment: AlignmentType.RIGHT,
-            children: [new TextRun({ text: `${hasPlanB ? "Plan A Total Price" : "Total Price"}: ${formatCurrency(record.grand_total)}`, bold: true, font: "Poppins", size: 24, color: "F33A3A" })]
+            children: [new TextRun({ text: `${hasPlanB ? "Plan A Total Price" : "Total Price"}: ${formatCurrency(record.grand_total)}`, bold: true, font: "Poppins", size: 20, color: "F33A3A" })]
           }),
           ...(hasPlanB
             ? [
@@ -762,7 +762,7 @@ async function buildDocxBuffer(docType, record, client) {
                 }),
                 new Paragraph({
                   alignment: AlignmentType.RIGHT,
-                  children: [new TextRun({ text: `Plan B Total Price: ${formatCurrency(planB.grandTotal || 0)}`, bold: true, font: "Poppins", size: 24, color: "2563EB" })]
+                  children: [new TextRun({ text: `Plan B Total Price: ${formatCurrency(planB.grandTotal || 0)}`, bold: true, font: "Poppins", size: 20, color: "2563EB" })]
                 })
               ]
             : []),
@@ -782,7 +782,7 @@ async function buildDocxBuffer(docType, record, client) {
                         text: `Remaining Amount: ${formatCurrency(remainingAmt)}`,
                         bold: true,
                         font: "Poppins",
-                        size: 22,
+                        size: 20,
                         color: remainingAmt > 0 ? "F33A3A" : "067647"
                       })
                     ]
