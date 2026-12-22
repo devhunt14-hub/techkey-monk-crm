@@ -8,10 +8,8 @@ const router = express.Router();
 router.use(requireAuth);
 
 function validateBillingNumbers(items, taxRate, discount, cgstRate, sgstRate, gstRate) {
-  if (!Array.isArray(items) || items.length === 0) {
-    return "At least one line item is required.";
-  }
-  for (const item of items) {
+  const list = Array.isArray(items) ? items : [];
+  for (const item of list) {
     const qty = Number(item.qty ?? 1);
     const price = Number(item.unitPrice ?? 0);
     if (!Number.isFinite(qty) || qty <= 0) {
@@ -154,16 +152,14 @@ router.post("/quotations", requireRole("ADMIN"), (req, res) => {
     planB
   } = req.body || {};
 
-  const numErr = validateBillingNumbers(items, taxRate, discount, cgstRate, sgstRate, gstRate);
+  const safeItems = Array.isArray(items) ? items : [];
+  const numErr = validateBillingNumbers(safeItems, taxRate, discount, cgstRate, sgstRate, gstRate);
   if (numErr) return res.status(400).json({ error: numErr });
-  if (!Array.isArray(items) || items.length === 0) {
-    return res.status(400).json({ error: "At least one line item is required." });
-  }
   const hasClient = clientId !== undefined && clientId !== null && clientId !== "";
   const client = hasClient ? db.getById("clients", Number(clientId)) : null;
   if (hasClient && !client) return res.status(404).json({ error: "Client not found." });
 
-  const totals = computeTotals(items, taxRate, discount, cgstRate, sgstRate, gstRate);
+  const totals = computeTotals(safeItems, taxRate, discount, cgstRate, sgstRate, gstRate);
   const qNum = nextCode("TKM-QT-2026", "quotations");
   const qDate = quotationDate || new Date().toISOString().slice(0, 10);
   const vDate = validityDate || new Date(Date.now() + 1000 * 60 * 60 * 24 * 30).toISOString().slice(0, 10);
@@ -191,7 +187,7 @@ router.post("/quotations", requireRole("ADMIN"), (req, res) => {
     validity_date: vDate,
     from_address_json: JSON.stringify(fromAddress || {}),
     bill_to_json: JSON.stringify(billTo || {}),
-    items_json: JSON.stringify(items),
+    items_json: JSON.stringify(safeItems),
     plan_b_json: planBJson,
     subtotal: totals.subtotal,
     tax_rate: totals.taxRate,
@@ -358,9 +354,6 @@ router.post("/quotations/:id/convert-proforma", requireRole("ADMIN"), (req, res)
 
   const { hsnCode } = req.body || {};
   const trimmedHsn = String(hsnCode || "").trim();
-  if (!trimmedHsn) {
-    return res.status(400).json({ error: "HSN Code is required to generate Pro Forma Invoice." });
-  }
 
   const existing = db.find(
     "invoices",
@@ -499,16 +492,15 @@ router.post("/invoices/:id/convert-final", requireRole("ADMIN"), (req, res) => {
 
 router.post("/invoices", requireRole("ADMIN"), (req, res) => {
   const { clientId, invoiceType, invoiceDate, dueDate, items, taxRate, discount, paidAmount, status, notes } = req.body || {};
-  if (!clientId || !Array.isArray(items) || items.length === 0) {
-    return res.status(400).json({ error: "Client and at least one line item are required." });
-  }
-  const client = db.getById("clients", Number(clientId));
-  if (!client) return res.status(404).json({ error: "Client not found." });
+  const safeItems = Array.isArray(items) ? items : [];
+  const hasClient = clientId !== undefined && clientId !== null && clientId !== "";
+  const client = hasClient ? db.getById("clients", Number(clientId)) : null;
+  if (hasClient && !client) return res.status(404).json({ error: "Client not found." });
 
   const type = invoiceType === "PROFORMA" ? "PROFORMA" : "FINAL";
   const prefix = type === "PROFORMA" ? "TKM-PFI-2026" : "TKM-INV-2026";
   const invNum = nextCode(prefix, "invoices");
-  const totals = computeTotals(items, taxRate, discount);
+  const totals = computeTotals(safeItems, taxRate, discount);
   const today = invoiceDate || new Date().toISOString().slice(0, 10);
   const due = dueDate || new Date(Date.now() + 1000 * 60 * 60 * 24 * 14).toISOString().slice(0, 10);
   const paid = Number(paidAmount || 0);
@@ -518,12 +510,12 @@ router.post("/invoices", requireRole("ADMIN"), (req, res) => {
   const result = db.insert("invoices", {
     invoice_number: invNum,
     quotation_id: null,
-    client_id: client.id,
+    client_id: client ? client.id : null,
     invoice_type: type,
     invoice_date: today,
     due_date: due,
-    items_json: JSON.stringify(items),
-    plan_b_json: planBJson,
+    items_json: JSON.stringify(safeItems),
+    plan_b_json: JSON.stringify({ enabled: false, items: [] }),
     subtotal: totals.subtotal,
     tax_rate: totals.taxRate,
     tax_amount: totals.taxAmount,
@@ -535,7 +527,9 @@ router.post("/invoices", requireRole("ADMIN"), (req, res) => {
     updated_at: now
   });
 
-  createNotification(client.user_id, "New Invoice Issued", `Invoice ${invNum} (${invStatus}) is available in your portal.`, "billing");
+  if (client) {
+    createNotification(client.user_id, "New Invoice Issued", `Invoice ${invNum} (${invStatus}) is available in your portal.`, "billing");
+  }
   recordAudit(req.user, "INVOICE_CREATED", "invoice", result.lastInsertRowid, invNum);
   broadcastEvent("billing_updated", { invoiceId: result.lastInsertRowid });
   res.status(201).json({ ok: true, id: result.lastInsertRowid, invoiceNumber: invNum });

@@ -307,22 +307,22 @@
     TKM.openModal(
       title,
       `
-      <form id="reset-pw-form" class="stack-form">
+      <form id="reset-pw-form" class="stack-form" novalidate>
         ${
           allowUsername
             ? `<div class="form-group">
                 <label>Username</label>
-                <input type="text" id="rp-username" value="${TKM.esc(currentUsername)}" required>
+                <input type="text" id="rp-username" value="${TKM.esc(currentUsername)}">
               </div>`
             : ""
         }
         <div class="form-group">
           <label>${allowUsername ? "New Password (optional, min 6 characters)" : "New Password (min 6 characters)"}</label>
-          <input type="password" id="rp-pass" minlength="6" ${allowUsername ? "" : "required"}>
+          <input type="password" id="rp-pass">
         </div>
         <div class="form-group">
           <label>Confirm New Password</label>
-          <input type="password" id="rp-confirm" minlength="6" ${allowUsername ? "" : "required"}>
+          <input type="password" id="rp-confirm">
         </div>
         <button type="submit" class="btn btn-primary btn-full">${allowUsername ? "Save Credentials" : "Reset Password"}</button>
       </form>`
@@ -548,7 +548,7 @@
         TKM.openModal(
           `Assign Employees — ${c ? c.company_name : "Client"}`,
           `
-          <form id="assign-client-form" class="stack-form">
+          <form id="assign-client-form" class="stack-form" novalidate>
             <div class="form-group">
               <label>Select Employees (Grouped by Department)</label>
               ${renderEmployeeMultiSlicer("ac-emps", "Unassigned", selectedIds)}
@@ -638,12 +638,12 @@
         TKM.openModal(
           `Edit Client — ${c.client_code}`,
           `
-          <form id="edit-client-form" class="form-grid">
-            <div class="form-group"><label>Client Name</label><input id="ec-name" value="${TKM.esc(c.client_name)}" required></div>
-            <div class="form-group"><label>Company Name</label><input id="ec-company" value="${TKM.esc(c.company_name)}" required></div>
-            <div class="form-group"><label>Phone Number 1</label><input id="ec-phone" value="${TKM.esc(c.phone)}" required></div>
+          <form id="edit-client-form" class="form-grid" novalidate>
+            <div class="form-group"><label>Client Name</label><input id="ec-name" value="${TKM.esc(c.client_name)}"></div>
+            <div class="form-group"><label>Company Name</label><input id="ec-company" value="${TKM.esc(c.company_name)}"></div>
+            <div class="form-group"><label>Phone Number 1</label><input id="ec-phone" value="${TKM.esc(c.phone)}"></div>
             <div class="form-group"><label>Phone Number 2</label><input id="ec-phone2" value="${TKM.esc(c.phone_2 || "")}" placeholder="Optional"></div>
-            <div class="form-group"><label>Mail ID</label><input type="email" id="ec-email" value="${TKM.esc(c.email)}" required></div>
+            <div class="form-group"><label>Mail ID</label><input type="email" id="ec-email" value="${TKM.esc(c.email)}"></div>
             <div class="form-group"><label>Address</label><input id="ec-addr" value="${TKM.esc(c.address || "")}"></div>
             <div class="form-group full">
               <label>Service (Select Services or Other)</label>
@@ -665,8 +665,8 @@
                     : []
               )}
             </div>
-            <div class="form-group"><label>Portal Username</label><input id="ec-user" value="${TKM.esc(c.username || "")}" required></div>
-            <div class="form-group"><label>Portal Password (Optional)</label><input type="password" id="ec-pass" minlength="6" placeholder="Leave blank to keep current"></div>
+            <div class="form-group"><label>Portal Username</label><input id="ec-user" value="${TKM.esc(c.username || "")}"></div>
+            <div class="form-group"><label>Portal Password (Optional)</label><input type="password" id="ec-pass" placeholder="Leave blank to keep current"></div>
             <div class="form-group"><label>Client Photo URL</label><input type="text" id="ec-photo" value="${TKM.esc(c.photo_url || "")}" placeholder="https://... or upload below"></div>
             <div class="form-group"><label>Upload Client Photo</label><input type="file" id="ec-photo-file" accept="image/*" style="padding:0.45rem;"></div>
             <div class="form-group full"><button type="submit" class="btn btn-primary btn-full">Save Client Changes</button></div>
@@ -743,12 +743,12 @@
       TKM.openModal(
         "Onboard New Client",
         `
-        <form id="new-client-form" class="form-grid">
-          <div class="form-group"><label>Client Name</label><input id="nc-name" required></div>
-          <div class="form-group"><label>Company Name</label><input id="nc-company" required></div>
-          <div class="form-group"><label>Phone Number 1</label><input id="nc-phone" required></div>
+        <form id="new-client-form" class="form-grid" novalidate>
+          <div class="form-group"><label>Client Name</label><input id="nc-name"></div>
+          <div class="form-group"><label>Company Name</label><input id="nc-company"></div>
+          <div class="form-group"><label>Phone Number 1</label><input id="nc-phone"></div>
           <div class="form-group"><label>Phone Number 2</label><input id="nc-phone2" placeholder="Optional"></div>
-          <div class="form-group"><label>Mail ID</label><input type="email" id="nc-email" required></div>
+          <div class="form-group"><label>Mail ID</label><input type="email" id="nc-email"></div>
           <div class="form-group"><label>Address</label><input id="nc-addr"></div>
           <div class="form-group full">
             <label>Service (Select Services or Other)</label>
@@ -762,8 +762,8 @@
             <label>Assign To Employees (Grouped by Department)</label>
             ${renderEmployeeMultiSlicer("nc-emps", "Unassigned (Assign Later)", [])}
           </div>
-          <div class="form-group"><label>Portal Username</label><input id="nc-user" required></div>
-          <div class="form-group"><label>Portal Password</label><input type="password" id="nc-pass" required minlength="6"></div>
+          <div class="form-group"><label>Portal Username</label><input id="nc-user"></div>
+          <div class="form-group"><label>Portal Password</label><input type="password" id="nc-pass"></div>
           <div class="form-group"><label>Client Photo URL</label><input type="text" id="nc-photo" placeholder="https://... or upload below"></div>
           <div class="form-group"><label>Upload Client Photo</label><input type="file" id="nc-photo-file" accept="image/*" style="padding:0.45rem;"></div>
           <div class="form-group full"><button type="submit" class="btn btn-primary btn-full">Create Client &amp; Portal</button></div>
@@ -890,10 +890,10 @@
       TKM.openModal(
         "Add Service",
         `
-        <form id="new-srv-form" class="stack-form">
+        <form id="new-srv-form" class="stack-form" novalidate>
           <div class="form-group">
             <label>Service Name</label>
-            <input id="ns-name" placeholder="e.g. Web Development" required>
+            <input id="ns-name" placeholder="e.g. Web Development">
           </div>
           <button type="submit" class="btn btn-primary btn-full">Add Service</button>
         </form>`
@@ -1117,17 +1117,17 @@
         TKM.openModal(
           `Edit Employee — ${e.emp_id}`,
           `
-          <form id="edit-emp-form" class="form-grid">
-            <div class="form-group"><label>Employee ID</label><input id="ee-empid" value="${TKM.esc(e.emp_id)}" required></div>
-            <div class="form-group"><label>Full Name</label><input id="ee-name" value="${TKM.esc(e.full_name)}" required></div>
-            <div class="form-group"><label>Username</label><input id="ee-username" value="${TKM.esc(e.username || "")}" required></div>
-            <div class="form-group"><label>Password (Optional)</label><input type="password" id="ee-password" value="${TKM.esc(e.password || "")}" minlength="6" placeholder="Leave blank to keep or enter new password"></div>
-            <div class="form-group"><label>Phone Number</label><input id="ee-phone" value="${TKM.esc(e.phone)}" required></div>
-            <div class="form-group"><label>Emergency Contact</label><input id="ee-emergency" value="${TKM.esc(e.emergency_contact || "")}" placeholder="e.g. Name - Phone" required></div>
-            <div class="form-group"><label>Email ID</label><input type="email" id="ee-email" value="${TKM.esc(e.email)}" required></div>
-            <div class="form-group"><label>Address</label><input id="ee-address" value="${TKM.esc(e.address || "")}" placeholder="Full residential address" required></div>
-            <div class="form-group"><label>Blood Group</label><input id="ee-blood" value="${TKM.esc(e.blood_group || "")}" required></div>
-            <div class="form-group"><label>Designation</label><input id="ee-desig" value="${TKM.esc(e.designation)}" required></div>
+          <form id="edit-emp-form" class="form-grid" novalidate>
+            <div class="form-group"><label>Employee ID</label><input id="ee-empid" value="${TKM.esc(e.emp_id)}"></div>
+            <div class="form-group"><label>Full Name</label><input id="ee-name" value="${TKM.esc(e.full_name)}"></div>
+            <div class="form-group"><label>Username</label><input id="ee-username" value="${TKM.esc(e.username || "")}"></div>
+            <div class="form-group"><label>Password (Optional)</label><input type="password" id="ee-password" value="${TKM.esc(e.password || "")}" placeholder="Leave blank to keep or enter new password"></div>
+            <div class="form-group"><label>Phone Number</label><input id="ee-phone" value="${TKM.esc(e.phone)}"></div>
+            <div class="form-group"><label>Emergency Contact</label><input id="ee-emergency" value="${TKM.esc(e.emergency_contact || "")}" placeholder="e.g. Name - Phone"></div>
+            <div class="form-group"><label>Email ID</label><input type="email" id="ee-email" value="${TKM.esc(e.email)}"></div>
+            <div class="form-group"><label>Address</label><input id="ee-address" value="${TKM.esc(e.address || "")}" placeholder="Full residential address"></div>
+            <div class="form-group"><label>Blood Group</label><input id="ee-blood" value="${TKM.esc(e.blood_group || "")}"></div>
+            <div class="form-group"><label>Designation</label><input id="ee-desig" value="${TKM.esc(e.designation)}"></div>
             <div class="form-group full">
               <label>Department (Service Slicer)</label>
               ${(() => {
@@ -1136,10 +1136,10 @@
                 return renderDropdownSlicer("ee-dept-slicer", "Select Department(s)", opts, activeDepts);
               })()}
             </div>
-            <div class="form-group"><label>Joining Date</label><input type="date" id="ee-join" value="${TKM.esc(e.joining_date)}" required></div>
-            <div class="form-group"><label>Aadhaar Number (Encrypted)</label><input id="ee-aadhaar" value="${TKM.esc(e.aadhaar || "")}" required></div>
-            <div class="form-group"><label>PAN Number (Encrypted)</label><input id="ee-pan" value="${TKM.esc(e.pan || "")}" required></div>
-            <div class="form-group"><label>Monthly Salary (INR)</label><input type="number" id="ee-salary" min="0" value="${TKM.esc(e.salary || 0)}" required></div>
+            <div class="form-group"><label>Joining Date</label><input type="date" id="ee-join" value="${TKM.esc(e.joining_date)}"></div>
+            <div class="form-group"><label>Aadhaar Number (Encrypted)</label><input id="ee-aadhaar" value="${TKM.esc(e.aadhaar || "")}"></div>
+            <div class="form-group"><label>PAN Number (Encrypted)</label><input id="ee-pan" value="${TKM.esc(e.pan || "")}"></div>
+            <div class="form-group"><label>Monthly Salary (INR)</label><input type="number" id="ee-salary" min="0" value="${TKM.esc(e.salary || 0)}"></div>
             <div class="form-group"><label>LinkedIn URL (Optional)</label><input type="url" id="ee-linkedin" value="${TKM.esc(sl.linkedin || "")}"></div>
             <div class="form-group"><label>Instagram URL (Optional)</label><input type="url" id="ee-instagram" value="${TKM.esc(sl.instagram || "")}"></div>
             <div class="form-group"><label>Facebook URL (Optional)</label><input type="url" id="ee-facebook" value="${TKM.esc(sl.facebook || "")}"></div>
@@ -1168,10 +1168,6 @@
           const selectedDepts = Array.from(
             document.querySelectorAll("#ee-dept-slicer input:checked")
           ).map((el) => el.value);
-          if (selectedDepts.length === 0) {
-            TKM.toast("Please select at least one department from the slicer.");
-            return;
-          }
           try {
             await TKM.request(`/api/admin/employees/${empId}`, {
               method: "PUT",
@@ -1225,31 +1221,31 @@
       TKM.openModal(
         "Create Employee Account",
         `
-        <form id="new-emp-form" class="form-grid">
-          <div class="form-group"><label>Employee ID</label><input id="ne-empid" placeholder="e.g. TKM-EMP-0001" required></div>
-          <div class="form-group"><label>Full Name</label><input id="ne-name" required></div>
-          <div class="form-group"><label>Phone Number</label><input id="ne-phone" required></div>
-          <div class="form-group"><label>Emergency Contact</label><input id="ne-emergency" placeholder="e.g. Name - Phone" required></div>
-          <div class="form-group"><label>Email ID</label><input type="email" id="ne-email" required></div>
-          <div class="form-group"><label>Address</label><input id="ne-address" placeholder="Full residential address" required></div>
-          <div class="form-group"><label>Blood Group</label><input id="ne-blood" required></div>
-          <div class="form-group"><label>Designation</label><input id="ne-desig" required></div>
+        <form id="new-emp-form" class="form-grid" novalidate>
+          <div class="form-group"><label>Employee ID</label><input id="ne-empid" placeholder="e.g. TKM-EMP-0001"></div>
+          <div class="form-group"><label>Full Name</label><input id="ne-name"></div>
+          <div class="form-group"><label>Phone Number</label><input id="ne-phone"></div>
+          <div class="form-group"><label>Emergency Contact</label><input id="ne-emergency" placeholder="e.g. Name - Phone"></div>
+          <div class="form-group"><label>Email ID</label><input type="email" id="ne-email"></div>
+          <div class="form-group"><label>Address</label><input id="ne-address" placeholder="Full residential address"></div>
+          <div class="form-group"><label>Blood Group</label><input id="ne-blood"></div>
+          <div class="form-group"><label>Designation</label><input id="ne-desig"></div>
           <div class="form-group full">
             <label>Department (Service Slicer)</label>
             ${renderDropdownSlicer("ne-dept-slicer", "Select Department(s)", getActiveServiceNames())}
           </div>
-          <div class="form-group"><label>Joining Date</label><input type="date" id="ne-join" value="${new Date().toISOString().slice(0, 10)}" required></div>
-          <div class="form-group"><label>Aadhaar Number (Encrypted)</label><input id="ne-aadhaar" required></div>
-          <div class="form-group"><label>PAN Number (Encrypted)</label><input id="ne-pan" required></div>
-          <div class="form-group"><label>Monthly Salary (INR)</label><input type="number" id="ne-salary" min="0" required></div>
+          <div class="form-group"><label>Joining Date</label><input type="date" id="ne-join" value="${new Date().toISOString().slice(0, 10)}"></div>
+          <div class="form-group"><label>Aadhaar Number (Encrypted)</label><input id="ne-aadhaar"></div>
+          <div class="form-group"><label>PAN Number (Encrypted)</label><input id="ne-pan"></div>
+          <div class="form-group"><label>Monthly Salary (INR)</label><input type="number" id="ne-salary" min="0"></div>
           <div class="form-group"><label>LinkedIn URL (Optional)</label><input type="url" id="ne-linkedin" placeholder="https://linkedin.com/in/..."></div>
           <div class="form-group"><label>Instagram URL (Optional)</label><input type="url" id="ne-instagram" placeholder="https://instagram.com/..."></div>
           <div class="form-group"><label>Facebook URL (Optional)</label><input type="url" id="ne-facebook" placeholder="https://facebook.com/..."></div>
           <div class="form-group"><label>Threads URL (Optional)</label><input type="url" id="ne-threads" placeholder="https://threads.net/@..."></div>
           <div class="form-group"><label>Profile Photo URL</label><input type="text" id="ne-photo" placeholder="https://... or upload below"></div>
           <div class="form-group"><label>Upload Photo</label><input type="file" id="ne-photo-file" accept="image/*" style="padding:0.45rem;"></div>
-          <div class="form-group"><label>Username</label><input id="ne-user" required></div>
-          <div class="form-group"><label>Password</label><input type="password" id="ne-pass" required minlength="6"></div>
+          <div class="form-group"><label>Username</label><input id="ne-user"></div>
+          <div class="form-group"><label>Password</label><input type="password" id="ne-pass"></div>
           <div class="form-group full"><button type="submit" class="btn btn-primary btn-full">Create Employee</button></div>
         </form>`
       );
@@ -1270,10 +1266,6 @@
         const selectedDepts = Array.from(
           document.querySelectorAll("#ne-dept-slicer input:checked")
         ).map((el) => el.value);
-        if (selectedDepts.length === 0) {
-          TKM.toast("Please select at least one department from the slicer.");
-          return;
-        }
         try {
           const empPayload = {
             empId: document.getElementById("ne-empid").value.trim(),
@@ -1640,15 +1632,15 @@
         TKM.openModal(
           `Edit Project — ${p.project_name}`,
           `
-          <form id="edit-proj-form" class="form-grid">
+          <form id="edit-proj-form" class="form-grid" novalidate>
             <div class="form-group"><label>Client (Optional)</label>
               <select id="ep-client"><option value="">No Client (Internal Project)</option>${cache.clients.map((c) => `<option value="${c.id}" ${c.id === p.client_id ? "selected" : ""}>${TKM.esc(c.company_name)}</option>`).join("")}</select>
             </div>
             <div class="form-group"><label>Assigned Employee</label>
               <select id="ep-emp"><option value="">Unassigned</option>${cache.employees.map((e) => `<option value="${e.id}" ${e.id === p.assigned_employee_id ? "selected" : ""}>${TKM.esc(e.full_name)}</option>`).join("")}</select>
             </div>
-            <div class="form-group"><label>Project Name</label><input id="ep-name" value="${TKM.esc(p.project_name)}" required></div>
-            <div class="form-group"><label>Category</label><input id="ep-cat" value="${TKM.esc(p.category)}" required></div>
+            <div class="form-group"><label>Project Name</label><input id="ep-name" value="${TKM.esc(p.project_name)}"></div>
+            <div class="form-group"><label>Category</label><input id="ep-cat" value="${TKM.esc(p.category)}"></div>
             <div class="form-group"><label>Status</label>
               <select id="ep-status">
                 ${["Not Started", "Assigned", "In Progress", "Under Review", "Client Review", "Completed", "On Hold"]
@@ -1658,8 +1650,8 @@
             </div>
             <div class="form-group"><label>Progress (%)</label><input type="number" id="ep-prog" min="0" max="100" value="${p.progress_percent}"></div>
             <div class="form-group full"><label>Live Link</label><input type="url" id="ep-link" value="${TKM.esc(p.live_link || "")}"></div>
-            <div class="form-group"><label>Start Date</label><input type="date" id="ep-start" value="${TKM.esc(p.start_date)}" required></div>
-            <div class="form-group"><label>Expected Completion</label><input type="date" id="ep-end" value="${TKM.esc(p.expected_completion_date)}" required></div>
+            <div class="form-group"><label>Start Date</label><input type="date" id="ep-start" value="${TKM.esc(p.start_date)}"></div>
+            <div class="form-group"><label>Expected Completion</label><input type="date" id="ep-end" value="${TKM.esc(p.expected_completion_date)}"></div>
             <div class="form-group full"><label>Description</label><textarea id="ep-desc" rows="2">${TKM.esc(p.description || "")}</textarea></div>
             <div class="form-group full"><button type="submit" class="btn btn-primary btn-full">Save Project Changes</button></div>
           </form>`
@@ -1705,23 +1697,23 @@
       TKM.openModal(
         "Create Project",
         `
-        <form id="new-proj-form" class="form-grid">
+        <form id="new-proj-form" class="form-grid" novalidate>
           <div class="form-group"><label>Client (Optional)</label>
             <select id="np-client"><option value="">No Client (Internal Project)</option>${cache.clients.map((c) => `<option value="${c.id}">${TKM.esc(c.company_name)} (${TKM.esc(c.client_code)})</option>`).join("")}</select>
           </div>
           <div class="form-group"><label>Assign Employee</label>
             <select id="np-emp"><option value="">Unassigned</option>${cache.employees.map((e) => `<option value="${e.id}">${TKM.esc(e.full_name)} (${TKM.esc(e.emp_id)})</option>`).join("")}</select>
           </div>
-          <div class="form-group"><label>Project Name</label><input id="np-name" required></div>
+          <div class="form-group"><label>Project Name</label><input id="np-name"></div>
           <div class="form-group"><label>Category</label>
             ${
               getActiveServiceNames().length > 0
                 ? `<select id="np-cat">${getActiveServiceNames().map((s) => `<option>${TKM.esc(s)}</option>`).join("")}</select>`
-                : `<input id="np-cat" placeholder="e.g. Web Development" required>`
+                : `<input id="np-cat" placeholder="e.g. Web Development">`
             }
           </div>
-          <div class="form-group"><label>Start Date</label><input type="date" id="np-start" value="${today}" required></div>
-          <div class="form-group"><label>Expected Completion</label><input type="date" id="np-end" value="${today}" required></div>
+          <div class="form-group"><label>Start Date</label><input type="date" id="np-start" value="${today}"></div>
+          <div class="form-group"><label>Expected Completion</label><input type="date" id="np-end" value="${today}"></div>
           <div class="form-group full"><label>Description</label><textarea id="np-desc" rows="2"></textarea></div>
           <div class="form-group full"><button type="submit" class="btn btn-primary btn-full">Create Project</button></div>
         </form>`
@@ -1840,17 +1832,17 @@
       TKM.openModal(
         "Add Completion Log",
         `
-        <form id="standalone-add-log-form" class="form-grid">
+        <form id="standalone-add-log-form" class="form-grid" novalidate>
           <div class="form-group"><label>Project</label>
-            <select id="sal-project" required>${projectOptions.map((p) => `<option value="${p.id}" ${String(p.id) === String(defaultPid) ? "selected" : ""}>${TKM.esc(p.project_name)}</option>`).join("")}</select>
+            <select id="sal-project">${projectOptions.map((p) => `<option value="${p.id}" ${String(p.id) === String(defaultPid) ? "selected" : ""}>${TKM.esc(p.project_name)}</option>`).join("")}</select>
           </div>
           <div class="form-group"><label>Status</label>
             <select id="sal-status">${["In Progress", "Under Review", "Client Review", "Completed", "On Hold", "Assigned", "Not Started"].map((s) => `<option>${s}</option>`).join("")}</select>
           </div>
-          <div class="form-group"><label>Work Completed</label><input id="sal-work" required></div>
-          <div class="form-group"><label>Date</label><input type="date" id="sal-date" value="${today}" required></div>
+          <div class="form-group"><label>Work Completed</label><input id="sal-work"></div>
+          <div class="form-group"><label>Date</label><input type="date" id="sal-date" value="${today}"></div>
           <div class="form-group full"><label>Project Link</label><input type="text" id="sal-link" placeholder="https://..."></div>
-          <div class="form-group full"><label>Work Description</label><textarea id="sal-desc" rows="2" required></textarea></div>
+          <div class="form-group full"><label>Work Description</label><textarea id="sal-desc" rows="2"></textarea></div>
           <div class="form-group full"><label>Additional Notes</label><input id="sal-notes" placeholder="Optional"></div>
           <div class="form-group full"><button type="submit" class="btn btn-primary btn-full">Save Completion Log</button></div>
         </form>`
@@ -1901,14 +1893,14 @@
     TKM.openModal(
       "Edit Completion Log",
       `
-      <form id="edit-log-form" class="form-grid">
-        <div class="form-group"><label>Work Completed</label><input id="el-work" value="${TKM.esc(log.work_completed)}" required></div>
+      <form id="edit-log-form" class="form-grid" novalidate>
+        <div class="form-group"><label>Work Completed</label><input id="el-work" value="${TKM.esc(log.work_completed)}"></div>
         <div class="form-group"><label>Status</label>
           <select id="el-status">${["In Progress", "Under Review", "Client Review", "Completed", "On Hold", "Assigned", "Not Started"].map((s) => `<option ${s === log.status ? "selected" : ""}>${s}</option>`).join("")}</select>
         </div>
         <div class="form-group"><label>Project Link</label><input type="text" id="el-link" value="${TKM.esc(log.project_link || "")}" placeholder="https://..."></div>
         <div class="form-group"><label>Date</label><input type="date" id="el-date" value="${TKM.esc(log.completion_date)}"></div>
-        <div class="form-group full"><label>Description</label><textarea id="el-desc" rows="2" required>${TKM.esc(log.work_description)}</textarea></div>
+        <div class="form-group full"><label>Description</label><textarea id="el-desc" rows="2">${TKM.esc(log.work_description)}</textarea></div>
         <div class="form-group full"><label>Additional Notes</label><input id="el-notes" value="${TKM.esc(log.additional_notes || "")}"></div>
         <div class="form-group full"><button type="submit" class="btn btn-primary btn-full">Save Log Changes</button></div>
       </form>`
@@ -1942,14 +1934,14 @@
     TKM.openModal(
       `Completion Logs — ${p.project_name}`,
       `
-      <form id="admin-add-log-form" class="form-grid" style="margin-bottom:1.25rem;padding-bottom:1rem;border-bottom:1px solid var(--color-border-light);">
-        <div class="form-group"><label>Work Completed</label><input id="al-work" required></div>
+      <form id="admin-add-log-form" class="form-grid" style="margin-bottom:1.25rem;padding-bottom:1rem;border-bottom:1px solid var(--color-border-light);" novalidate>
+        <div class="form-group"><label>Work Completed</label><input id="al-work"></div>
         <div class="form-group"><label>Status</label>
           <select id="al-status">${["In Progress", "Under Review", "Client Review", "Completed", "On Hold", "Assigned", "Not Started"].map((s) => `<option>${s}</option>`).join("")}</select>
         </div>
         <div class="form-group"><label>Project Link</label><input type="text" id="al-link" value="${TKM.esc(p.live_link || "")}" placeholder="https://..."></div>
         <div class="form-group"><label>Date</label><input type="date" id="al-date" value="${today}"></div>
-        <div class="form-group full"><label>Work Description</label><input id="al-desc" required></div>
+        <div class="form-group full"><label>Work Description</label><input id="al-desc"></div>
         <div class="form-group full"><button type="submit" class="btn btn-primary btn-sm">+ Add Completion Log</button></div>
       </form>
 
@@ -2078,14 +2070,14 @@
       TKM.openModal(
         "Assign New Task",
         `
-        <form id="new-task-form" class="form-grid">
+        <form id="new-task-form" class="form-grid" novalidate>
           <div class="form-group"><label>Project (Optional)</label>
             <select id="nt-proj"><option value="">No Project (Standalone Task)</option>${cache.projects.map((p) => `<option value="${p.id}">${TKM.esc(p.project_name)}</option>`).join("")}</select>
           </div>
           <div class="form-group"><label>Assign To Employee</label>
-            <select id="nt-emp" required>${cache.employees.map((e) => `<option value="${e.id}">${TKM.esc(e.full_name)} (${TKM.esc(e.emp_id)})</option>`).join("")}</select>
+            <select id="nt-emp">${cache.employees.map((e) => `<option value="${e.id}">${TKM.esc(e.full_name)} (${TKM.esc(e.emp_id)})</option>`).join("")}</select>
           </div>
-          <div class="form-group full"><label>Task Title</label><input id="nt-title" required></div>
+          <div class="form-group full"><label>Task Title</label><input id="nt-title"></div>
           <div class="form-group"><label>Priority</label>
             <select id="nt-prio"><option>Medium</option><option>High</option><option>Urgent</option><option>Low</option></select>
           </div>
@@ -2125,8 +2117,8 @@
         TKM.openModal(
           `Edit Task — ${t.title}`,
           `
-          <form id="edit-task-form" class="form-grid">
-            <div class="form-group full"><label>Task Title</label><input id="et-title" value="${TKM.esc(t.title)}" required></div>
+          <form id="edit-task-form" class="form-grid" novalidate>
+            <div class="form-group full"><label>Task Title</label><input id="et-title" value="${TKM.esc(t.title)}"></div>
             <div class="form-group"><label>Priority</label>
               <select id="et-prio">${["Low", "Medium", "High", "Urgent"].map((p) => `<option ${p === t.priority ? "selected" : ""}>${p}</option>`).join("")}</select>
             </div>
@@ -2165,9 +2157,9 @@
         TKM.openModal(
           "Transfer Task (Admin Only)",
           `
-          <form id="transfer-form" class="stack-form">
+          <form id="transfer-form" class="stack-form" novalidate>
             <div class="form-group"><label>New Employee</label>
-              <select id="tf-emp" required>${cache.employees.map((e) => `<option value="${e.id}">${TKM.esc(e.full_name)} (${TKM.esc(e.emp_id)})</option>`).join("")}</select>
+              <select id="tf-emp">${cache.employees.map((e) => `<option value="${e.id}">${TKM.esc(e.full_name)} (${TKM.esc(e.emp_id)})</option>`).join("")}</select>
             </div>
             <div class="form-group"><label>Transfer Note</label><input id="tf-note" placeholder="Reason for reassignment"></div>
             <button type="submit" class="btn btn-primary">Confirm Transfer</button>
@@ -2222,8 +2214,8 @@
             <small style="color:var(--color-text-muted);">Configure authorized Office Wi-Fi Public IPs and the fallback Admin Punch-In Code for employees when Wi-Fi is unavailable.</small>
           </div>
         </div>
-        <form id="geofence-form" class="form-grid">
-          <div class="form-group"><label>Office Name</label><input id="gf-name" value="${TKM.esc(g.name)}" required></div>
+        <form id="geofence-form" class="form-grid" novalidate>
+          <div class="form-group"><label>Office Name</label><input id="gf-name" value="${TKM.esc(g.name)}"></div>
           <div class="form-group">
             <label>Fallback Punch-In Code (given by Admin)</label>
             <div style="display:flex;gap:0.45rem;align-items:center;">
@@ -2355,18 +2347,18 @@
             </select>
           </div>
         </div>
-        <form id="employee-leave-form" class="form-grid" style="margin-bottom:1rem;">
+        <form id="employee-leave-form" class="form-grid" style="margin-bottom:1rem;" novalidate>
           <div class="form-group">
             <label>Employee</label>
-            <select id="el-emp-id" required>
+            <select id="el-emp-id">
               <option value="">Select Employee</option>
               ${(cache.employees || []).map((e) => `<option value="${e.id}">${TKM.esc(e.full_name)} (${TKM.esc(e.emp_id)})</option>`).join("")}
             </select>
           </div>
-          <div class="form-group"><label>Leave Date</label><input type="date" id="el-leave-date" value="${TKM.esc(todayDateStr)}" required></div>
+          <div class="form-group"><label>Leave Date</label><input type="date" id="el-leave-date" value="${TKM.esc(todayDateStr)}"></div>
           <div class="form-group">
             <label>Leave Type</label>
-            <select id="el-leave-type" required>
+            <select id="el-leave-type">
               <option value="Casual Leave">Casual Leave</option>
               <option value="Sick Leave">Sick Leave</option>
               <option value="Paid Leave">Paid Leave</option>
@@ -2414,9 +2406,9 @@
             <small style="color:var(--color-text-muted);">Every Sunday is automatically a weekly holiday. No salary deduction on Sundays or Company Leaves.</small>
           </div>
         </div>
-        <form id="company-leave-form" class="form-grid" style="margin-bottom:1rem;">
-          <div class="form-group"><label>Leave Date</label><input type="date" id="cl-leave-date" required></div>
-          <div class="form-group"><label>Holiday / Leave Reason</label><input type="text" id="cl-leave-reason" placeholder="e.g. Pongal, Republic Day, Company Off" required></div>
+        <form id="company-leave-form" class="form-grid" style="margin-bottom:1rem;" novalidate>
+          <div class="form-group"><label>Leave Date</label><input type="date" id="cl-leave-date"></div>
+          <div class="form-group"><label>Holiday / Leave Reason</label><input type="text" id="cl-leave-reason" placeholder="e.g. Pongal, Republic Day, Company Off"></div>
           <div class="form-group full"><button type="submit" class="btn btn-dark btn-sm">+ Add Company Leave</button></div>
         </form>
         <div class="table-wrap task-table-scroll">
@@ -2528,16 +2520,16 @@
             <small style="color:var(--color-text-muted);">Shift 09:30 AM – 06:30 PM (no punch-in after 6:30 PM). Buffer 09:30–09:45 AM; late punch-in deducts from 09:30 AM. 3 consecutive late days = half-day deduction. Breaks: 15m AM + 45m Lunch + 15m PM.</small>
           </div>
         </div>
-        <form id="buffer-form" class="form-grid">
-          <div class="form-group"><label>Shift Start Time</label><input type="time" id="bf-start" value="${TKM.esc(b.shiftStartTime || "09:30")}" required></div>
-          <div class="form-group"><label>Shift End Time (Punch-In Cutoff)</label><input type="time" id="bf-end" value="${TKM.esc(b.shiftEndTime || "18:30")}" required></div>
-          <div class="form-group"><label>Punch-In Buffer (mins)</label><input type="number" id="bf-in" min="0" max="180" value="${Number(b.punchInBufferMinutes ?? 15)}" required></div>
-          <div class="form-group"><label>Consecutive Late Days (Half-Day Penalty)</label><input type="number" id="bf-streak" min="1" max="31" value="${Number(b.consecutiveLatePenaltyDays ?? 3)}" required></div>
-          <div class="form-group"><label>Morning Break (mins)</label><input type="number" id="bf-mbreak" min="0" max="120" value="${Number(b.morningBreakMinutes ?? 15)}" required></div>
-          <div class="form-group"><label>Lunch Break (mins)</label><input type="number" id="bf-lbreak" min="0" max="180" value="${Number(b.lunchBreakMinutes ?? 45)}" required></div>
-          <div class="form-group"><label>Evening Break (mins)</label><input type="number" id="bf-ebreak" min="0" max="120" value="${Number(b.eveningBreakMinutes ?? 15)}" required></div>
-          <div class="form-group"><label>Working Days / Week (Sunday Holiday)</label><input type="number" id="bf-wdays" min="1" max="7" value="${Number(b.workingDaysPerWeek ?? 6)}" required></div>
-          <div class="form-group"><label>Punch-Out Buffer (mins)</label><input type="number" id="bf-out" min="0" max="180" value="${Number(b.punchOutBufferMinutes ?? 0)}" required></div>
+        <form id="buffer-form" class="form-grid" novalidate>
+          <div class="form-group"><label>Shift Start Time</label><input type="time" id="bf-start" value="${TKM.esc(b.shiftStartTime || "09:30")}"></div>
+          <div class="form-group"><label>Shift End Time (Punch-In Cutoff)</label><input type="time" id="bf-end" value="${TKM.esc(b.shiftEndTime || "18:30")}"></div>
+          <div class="form-group"><label>Punch-In Buffer (mins)</label><input type="number" id="bf-in" min="0" max="180" value="${Number(b.punchInBufferMinutes ?? 15)}"></div>
+          <div class="form-group"><label>Consecutive Late Days (Half-Day Penalty)</label><input type="number" id="bf-streak" min="1" max="31" value="${Number(b.consecutiveLatePenaltyDays ?? 3)}"></div>
+          <div class="form-group"><label>Morning Break (mins)</label><input type="number" id="bf-mbreak" min="0" max="120" value="${Number(b.morningBreakMinutes ?? 15)}"></div>
+          <div class="form-group"><label>Lunch Break (mins)</label><input type="number" id="bf-lbreak" min="0" max="180" value="${Number(b.lunchBreakMinutes ?? 45)}"></div>
+          <div class="form-group"><label>Evening Break (mins)</label><input type="number" id="bf-ebreak" min="0" max="120" value="${Number(b.eveningBreakMinutes ?? 15)}"></div>
+          <div class="form-group"><label>Working Days / Week (Sunday Holiday)</label><input type="number" id="bf-wdays" min="1" max="7" value="${Number(b.workingDaysPerWeek ?? 6)}"></div>
+          <div class="form-group"><label>Punch-Out Buffer (mins)</label><input type="number" id="bf-out" min="0" max="180" value="${Number(b.punchOutBufferMinutes ?? 0)}"></div>
           <div class="form-group full"><button type="submit" class="btn btn-primary">Save Buffer Timings</button></div>
         </form>
       </div>
@@ -2645,7 +2637,7 @@
       TKM.openModal(
         "Add Buffer Time & Salary Deduction Rule",
         `
-        <form id="new-brule-form" class="form-grid">
+        <form id="new-brule-form" class="form-grid" novalidate>
           <div class="form-group"><label>Rule Name</label><input id="nbr-name" placeholder="e.g. Late Arrival > 15m" required></div>
           <div class="form-group"><label>Buffer Type</label>
             <select id="nbr-type">
@@ -2655,14 +2647,14 @@
               <option>Custom</option>
             </select>
           </div>
-          <div class="form-group"><label>Buffer Time (mins)</label><input type="number" id="nbr-mins" min="0" value="15" required></div>
+          <div class="form-group"><label>Buffer Time (mins)</label><input type="number" id="nbr-mins" min="0" value="15"></div>
           <div class="form-group"><label>Salary Deduction Type</label>
             <select id="nbr-dtype">
               <option value="FIXED">Fixed Amount (INR)</option>
               <option value="PERCENT">Percentage (%)</option>
             </select>
           </div>
-          <div class="form-group"><label>Deduction Amount</label><input type="number" id="nbr-damt" min="0" step="any" value="0" required></div>
+          <div class="form-group"><label>Deduction Amount</label><input type="number" id="nbr-damt" min="0" step="any" value="0"></div>
           <div class="form-group"><label>Status</label>
             <select id="nbr-active"><option value="1">Active</option><option value="0">Inactive</option></select>
           </div>
@@ -2698,8 +2690,8 @@
         TKM.openModal(
           `Edit Buffer Rule — ${r.rule_name}`,
           `
-          <form id="edit-brule-form" class="form-grid">
-            <div class="form-group"><label>Rule Name</label><input id="ebr-name" value="${TKM.esc(r.rule_name)}" required></div>
+          <form id="edit-brule-form" class="form-grid" novalidate>
+            <div class="form-group"><label>Rule Name</label><input id="ebr-name" value="${TKM.esc(r.rule_name)}"></div>
             <div class="form-group"><label>Buffer Type</label>
               <select id="ebr-type">
                 ${["Punch-In Late", "Punch-Out Early", "Break Overrun", "Custom"]
@@ -2707,14 +2699,14 @@
                   .join("")}
               </select>
             </div>
-            <div class="form-group"><label>Buffer Time (mins)</label><input type="number" id="ebr-mins" min="0" value="${r.buffer_minutes}" required></div>
+            <div class="form-group"><label>Buffer Time (mins)</label><input type="number" id="ebr-mins" min="0" value="${r.buffer_minutes}"></div>
             <div class="form-group"><label>Salary Deduction Type</label>
               <select id="ebr-dtype">
                 <option value="FIXED" ${r.deduction_type === "FIXED" ? "selected" : ""}>Fixed Amount (INR)</option>
                 <option value="PERCENT" ${r.deduction_type === "PERCENT" ? "selected" : ""}>Percentage (%)</option>
               </select>
             </div>
-            <div class="form-group"><label>Deduction Amount</label><input type="number" id="ebr-damt" min="0" step="any" value="${r.deduction_amount}" required></div>
+            <div class="form-group"><label>Deduction Amount</label><input type="number" id="ebr-damt" min="0" step="any" value="${r.deduction_amount}"></div>
             <div class="form-group"><label>Status</label>
               <select id="ebr-active">
                 <option value="1" ${r.is_active ? "selected" : ""}>Active</option>
@@ -3044,7 +3036,7 @@
       TKM.openModal(
         isEdit ? `Edit Quotation — ${q.quotation_number}` : "Create Quotation",
         `
-        <form id="quotation-form" class="form-grid">
+        <form id="quotation-form" class="form-grid" novalidate>
           <div class="form-group full" style="background:var(--color-bg-subtle, #f6f8fa);padding:0.75rem 1rem;border-radius:8px;border:1px solid var(--color-border);">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:0.5rem;flex-wrap:wrap;margin-bottom:0.5rem;">
               <div style="display:flex;align-items:center;gap:0.55rem;flex-wrap:wrap;">
@@ -3053,8 +3045,8 @@
               </div>
             </div>
             <div class="form-grid" style="gap:0.65rem;">
-              <div class="form-group"><label>Issued Date</label><input type="date" id="qf-issued-date" value="${TKM.esc(isEdit ? q.quotation_date : todayStr)}" required></div>
-              <div class="form-group"><label>Valid Date</label><input type="date" id="qf-valid-date" value="${TKM.esc(isEdit ? q.validity_date : validDefaultStr)}" required></div>
+              <div class="form-group"><label>Issued Date</label><input type="date" id="qf-issued-date" value="${TKM.esc(isEdit ? q.quotation_date : todayStr)}"></div>
+              <div class="form-group"><label>Valid Date</label><input type="date" id="qf-valid-date" value="${TKM.esc(isEdit ? q.validity_date : validDefaultStr)}"></div>
             </div>
           </div>
 
@@ -3188,9 +3180,9 @@
           row.className = "qf-item-row form-grid";
           row.style.cssText = "padding:0.6rem;border:1px solid var(--color-border);border-radius:6px;";
           row.innerHTML = `
-            <div class="form-group"><label>Services</label><input class="qf-item-name" value="${TKM.esc(item.name || "")}" required></div>
-            <div class="form-group"><label>Price (INR)</label><input type="number" step="0.01" min="0" class="qf-item-price" value="${Number(item.unitPrice || 0)}" required></div>
-            <div class="form-group"><label>Quantity</label><input type="number" min="1" class="qf-item-qty" value="${Number(item.qty || 1)}" required></div>
+            <div class="form-group"><label>Services</label><input class="qf-item-name" value="${TKM.esc(item.name || "")}"></div>
+            <div class="form-group"><label>Price (INR)</label><input type="number" step="0.01" min="0" class="qf-item-price" value="${Number(item.unitPrice || 0)}"></div>
+            <div class="form-group"><label>Quantity</label><input type="number" min="1" class="qf-item-qty" value="${Number(item.qty || 1)}"></div>
             <div class="form-group"><label>Deliverables</label><input class="qf-item-desc" value="${TKM.esc(item.description || "")}"></div>
             ${list.length > 1 ? `<div class="form-group full" style="text-align:right;"><button type="button" class="btn btn-sm qf-remove-item" data-idx="${idx}">Remove Item</button></div>` : ""}
           `;
@@ -3795,17 +3787,13 @@
     );
 
     const openCreateInvoiceModal = (defaultType = "FINAL") => {
-      if (cache.clients.length === 0) {
-        TKM.toast("Onboard a client first before creating an invoice.");
-        return;
-      }
       const modalTitle = defaultType === "PROFORMA" ? "Create Pro Forma Invoice" : "Create Invoice";
       TKM.openModal(
         modalTitle,
         `
-        <form id="new-inv-form" class="form-grid">
+        <form id="new-inv-form" class="form-grid" novalidate>
           <div class="form-group"><label>Client</label>
-            <select id="ni-client" required>${cache.clients.map((c) => `<option value="${c.id}">${TKM.esc(c.company_name)}</option>`).join("")}</select>
+            <select id="ni-client"><option value="">No client / Standalone</option>${cache.clients.map((c) => `<option value="${c.id}">${TKM.esc(c.company_name)}</option>`).join("")}</select>
           </div>
           <div class="form-group"><label>Invoice Type</label>
             <select id="ni-type">
@@ -3813,10 +3801,10 @@
               <option value="PROFORMA"${defaultType === "PROFORMA" ? " selected" : ""}>Pro Forma Invoice</option>
             </select>
           </div>
-          <div class="form-group"><label>Service / Product</label><input id="ni-item" required></div>
-          <div class="form-group"><label>Unit Price (INR)</label><input type="number" id="ni-price" min="0" required></div>
-          <div class="form-group"><label>Qty</label><input type="number" id="ni-qty" value="1" min="1" required></div>
-          <div class="form-group"><label>GST %</label><input type="number" id="ni-tax" value="18" required></div>
+          <div class="form-group"><label>Service / Product</label><input id="ni-item"></div>
+          <div class="form-group"><label>Unit Price (INR)</label><input type="number" id="ni-price" min="0"></div>
+          <div class="form-group"><label>Qty</label><input type="number" id="ni-qty" value="1" min="1"></div>
+          <div class="form-group"><label>GST %</label><input type="number" id="ni-tax" value="18"></div>
           <div class="form-group"><label>Discount (INR)</label><input type="number" id="ni-disc" value="0"></div>
           <div class="form-group"><label>Paid Amount (INR)</label><input type="number" id="ni-paid" value="0"></div>
           <div class="form-group full"><label>Notes</label><input id="ni-notes"></div>
@@ -3825,23 +3813,23 @@
       );
       document.getElementById("new-inv-form").addEventListener("submit", async (e) => {
         e.preventDefault();
+        const clientVal = document.getElementById("ni-client").value;
+        const itemName = document.getElementById("ni-item").value.trim();
+        const itemPrice = Number(document.getElementById("ni-price").value || 0);
+        const itemQty = Number(document.getElementById("ni-qty").value || 1);
         await TKM.request("/api/billing/invoices", {
           method: "POST",
           body: JSON.stringify({
-            clientId: Number(document.getElementById("ni-client").value),
+            clientId: clientVal ? Number(clientVal) : null,
             invoiceType: document.getElementById("ni-type").value,
-            taxRate: Number(document.getElementById("ni-tax").value),
-            discount: Number(document.getElementById("ni-disc").value),
-            paidAmount: Number(document.getElementById("ni-paid").value),
+            taxRate: Number(document.getElementById("ni-tax").value || 0),
+            discount: Number(document.getElementById("ni-disc").value || 0),
+            paidAmount: Number(document.getElementById("ni-paid").value || 0),
             notes: document.getElementById("ni-notes").value,
-            items: [
-              {
-                name: document.getElementById("ni-item").value,
-                description: "",
-                qty: Number(document.getElementById("ni-qty").value),
-                unitPrice: Number(document.getElementById("ni-price").value)
-              }
-            ]
+            items:
+              itemName || itemPrice > 0
+                ? [{ name: itemName || "Service", description: "", qty: itemQty, unitPrice: itemPrice }]
+                : []
           })
         });
         TKM.closeModal();
@@ -3862,7 +3850,7 @@
         TKM.openModal(
           `Edit Invoice — ${inv.invoice_number}`,
           `
-          <form id="edit-inv-form" class="form-grid">
+          <form id="edit-inv-form" class="form-grid" novalidate>
             <div class="form-group"><label>Status</label>
               <select id="ei-status">${["Draft", "Pending Payment", "Partially Paid", "Paid", "Overdue", "Cancelled"].map((s) => `<option ${s === inv.status ? "selected" : ""}>${s}</option>`).join("")}</select>
             </div>
@@ -3921,10 +3909,10 @@
         TKM.openModal(
           `Convert to Pro Forma Invoice${q ? ` — ${q.quotation_number}` : ""}`,
           `
-          <form id="proforma-hsn-form" class="stack-form">
+          <form id="proforma-hsn-form" class="stack-form" novalidate>
             <div class="form-group">
               <label>HSN Code</label>
-              <input id="pf-hsn" placeholder="Enter HSN / SAC Code (e.g. 998314)" required>
+              <input id="pf-hsn" placeholder="Enter HSN / SAC Code (e.g. 998314)">
             </div>
             <button type="submit" class="btn btn-primary btn-full">Generate Pro Forma Invoice</button>
           </form>`
@@ -3953,11 +3941,11 @@
         TKM.openModal(
           `Convert to Invoice${inv ? ` — ${inv.invoice_number}` : ""}`,
           `
-          <form id="final-invoice-form" class="stack-form">
+          <form id="final-invoice-form" class="stack-form" novalidate>
             ${inv ? `<div style="font-size:0.9rem;color:var(--color-text-muted);">Total Invoice Amount: <strong>${TKM.formatINR(inv.grand_total)}</strong></div>` : ""}
             <div class="form-group">
               <label>Paid Amount (INR)</label>
-              <input type="number" step="0.01" min="0" id="fi-paid" value="0" placeholder="Enter paid amount (0 or more)" required>
+              <input type="number" step="0.01" min="0" id="fi-paid" value="0" placeholder="Enter paid amount (0 or more)">
             </div>
             ${inv ? `<div style="font-size:0.9rem;color:var(--color-text-muted);">Remaining Amount: <strong id="fi-remaining">${TKM.formatINR(inv.grand_total)}</strong></div>` : ""}
             <div class="form-group">
@@ -4175,26 +4163,26 @@
     TKM.openModal(
       "Configure Performance Scoring",
       `
-        <form id="perf-config-form" class="form-grid">
+        <form id="perf-config-form" class="form-grid" novalidate>
           <div class="form-group full"><strong style="font-size:0.85rem;">Task Completion Points</strong></div>
-          <div class="form-group"><label>4+ days early</label><input type="number" min="0" id="pc-t-e4" value="${t.early4Plus}" required></div>
-          <div class="form-group"><label>3 days early</label><input type="number" min="0" id="pc-t-e3" value="${t.early3}" required></div>
-          <div class="form-group"><label>2 days early</label><input type="number" min="0" id="pc-t-e2" value="${t.early2}" required></div>
-          <div class="form-group"><label>1 day early</label><input type="number" min="0" id="pc-t-e1" value="${t.early1}" required></div>
-          <div class="form-group"><label>On deadline</label><input type="number" min="0" id="pc-t-on" value="${t.onTime}" required></div>
-          <div class="form-group"><label>1 day late</label><input type="number" min="0" id="pc-t-l1" value="${t.late1}" required></div>
-          <div class="form-group"><label>2 days late</label><input type="number" min="0" id="pc-t-l2" value="${t.late2}" required></div>
-          <div class="form-group"><label>3 days late</label><input type="number" min="0" id="pc-t-l3" value="${t.late3}" required></div>
-          <div class="form-group"><label>4+ days late</label><input type="number" min="0" id="pc-t-l4" value="${t.late4Plus}" required></div>
+          <div class="form-group"><label>4+ days early</label><input type="number" min="0" id="pc-t-e4" value="${t.early4Plus}"></div>
+          <div class="form-group"><label>3 days early</label><input type="number" min="0" id="pc-t-e3" value="${t.early3}"></div>
+          <div class="form-group"><label>2 days early</label><input type="number" min="0" id="pc-t-e2" value="${t.early2}"></div>
+          <div class="form-group"><label>1 day early</label><input type="number" min="0" id="pc-t-e1" value="${t.early1}"></div>
+          <div class="form-group"><label>On deadline</label><input type="number" min="0" id="pc-t-on" value="${t.onTime}"></div>
+          <div class="form-group"><label>1 day late</label><input type="number" min="0" id="pc-t-l1" value="${t.late1}"></div>
+          <div class="form-group"><label>2 days late</label><input type="number" min="0" id="pc-t-l2" value="${t.late2}"></div>
+          <div class="form-group"><label>3 days late</label><input type="number" min="0" id="pc-t-l3" value="${t.late3}"></div>
+          <div class="form-group"><label>4+ days late</label><input type="number" min="0" id="pc-t-l4" value="${t.late4Plus}"></div>
 
           <div class="form-group full" style="border-top:1px solid var(--color-border-light);padding-top:0.6rem;"><strong style="font-size:0.85rem;">Project Completion Points</strong></div>
-          <div class="form-group"><label>5+ days early</label><input type="number" min="0" id="pc-p-e5" value="${p.early5Plus}" required></div>
-          <div class="form-group"><label>3–4 days early</label><input type="number" min="0" id="pc-p-e34" value="${p.early3to4}" required></div>
-          <div class="form-group"><label>1–2 days early</label><input type="number" min="0" id="pc-p-e12" value="${p.early1to2}" required></div>
-          <div class="form-group"><label>On deadline</label><input type="number" min="0" id="pc-p-on" value="${p.onTime}" required></div>
-          <div class="form-group"><label>1–2 days late</label><input type="number" min="0" id="pc-p-l12" value="${p.late1to2}" required></div>
-          <div class="form-group"><label>3–5 days late</label><input type="number" min="0" id="pc-p-l35" value="${p.late3to5}" required></div>
-          <div class="form-group"><label>More than 5 days late</label><input type="number" min="0" id="pc-p-l6" value="${p.late6Plus}" required></div>
+          <div class="form-group"><label>5+ days early</label><input type="number" min="0" id="pc-p-e5" value="${p.early5Plus}"></div>
+          <div class="form-group"><label>3–4 days early</label><input type="number" min="0" id="pc-p-e34" value="${p.early3to4}"></div>
+          <div class="form-group"><label>1–2 days early</label><input type="number" min="0" id="pc-p-e12" value="${p.early1to2}"></div>
+          <div class="form-group"><label>On deadline</label><input type="number" min="0" id="pc-p-on" value="${p.onTime}"></div>
+          <div class="form-group"><label>1–2 days late</label><input type="number" min="0" id="pc-p-l12" value="${p.late1to2}"></div>
+          <div class="form-group"><label>3–5 days late</label><input type="number" min="0" id="pc-p-l35" value="${p.late3to5}"></div>
+          <div class="form-group"><label>More than 5 days late</label><input type="number" min="0" id="pc-p-l6" value="${p.late6Plus}"></div>
 
           <div class="form-group full" style="border-top:1px solid var(--color-border-light);padding-top:0.6rem;">
             <label style="display:flex;align-items:center;gap:0.5rem;cursor:pointer;">

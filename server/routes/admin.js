@@ -1,3 +1,4 @@
+const crypto = require("node:crypto");
 const express = require("express");
 const { db, TABLE_NAMES, createNotification, recordAudit, getOfficeSettings, getBufferSettings, getCompanyLeaves, setCompanyLeaves, getClientAssignedEmployeeIds, setClientAssignedEmployeeIds, ALLOWED_UI_FONTS, nextCode } = require("../db");
 const { evaluateEmployeeDeductions, getIstParts } = require("../attendancePolicy");
@@ -221,25 +222,31 @@ function resolveClientServices(services, otherService) {
 
 router.post("/clients", (req, res) => {
   const { clientName, companyName, phone, phone2, email, address, services, otherService, assignedEmployeeId, assignedEmployeeIds, username, password, photoUrl } = req.body || {};
-  if (!clientName || !companyName || !phone || !email || !username || !password) {
-    return res.status(400).json({ error: "Client Name, Company Name, Phone Number 1, Mail ID, Portal Username, and Portal Password are required." });
-  }
-
   const servicesStr = resolveClientServices(services, otherService);
+  const clientCode = nextCode("TKM-CL", "clients");
+  const cleanClientName = String(clientName || "").trim();
+  const cleanCompanyName = String(companyName || "").trim();
+  const cleanPhone = String(phone || "").trim();
+  const cleanEmailRaw = String(email || "").trim().toLowerCase();
+  const cleanUsernameRaw = String(username || "").trim().toLowerCase();
+  const cleanPassword = String(password || "");
+  const fallbackSlug = `${clientCode.toLowerCase().replace(/[^a-z0-9]/g, "")}_${crypto.randomBytes(2).toString("hex")}`;
+  const finalUsername = cleanUsernameRaw || `client_${fallbackSlug}`;
+  const finalEmail = cleanEmailRaw || `${finalUsername}@no-email.local`;
+  const finalPassword = cleanPassword || crypto.randomBytes(16).toString("hex");
 
   let createdUserId = null;
   try {
     const userRes = db.insert("users", {
-      username: username.trim().toLowerCase(),
-      email: email.trim().toLowerCase(),
-      password_hash: hashPassword(password),
+      username: finalUsername,
+      email: finalEmail,
+      password_hash: hashPassword(finalPassword),
       role: "CLIENT",
-      full_name: clientName.trim(),
+      full_name: cleanClientName || cleanCompanyName || clientCode,
       is_active: 1
     });
     createdUserId = userRes.lastInsertRowid;
 
-    const clientCode = nextCode("TKM-CL", "clients");
     const empIdsList = Array.isArray(assignedEmployeeIds)
       ? assignedEmployeeIds.map((x) => Number(x)).filter((n) => n > 0)
       : assignedEmployeeId
@@ -250,11 +257,11 @@ router.post("/clients", (req, res) => {
     const cRes = db.insert("clients", {
       user_id: createdUserId,
       client_code: clientCode,
-      client_name: clientName.trim(),
-      company_name: companyName.trim(),
-      phone: phone.trim(),
+      client_name: cleanClientName,
+      company_name: cleanCompanyName,
+      phone: cleanPhone,
       phone_2: (phone2 || "").trim(),
-      email: email.trim().toLowerCase(),
+      email: cleanEmailRaw,
       address: (address || "").trim(),
       services: servicesStr,
       photo_url: typeof photoUrl === "string" ? photoUrl.trim() : "",
@@ -268,14 +275,14 @@ router.post("/clients", (req, res) => {
         createNotification(
           emp.user_id,
           "New Client Assigned",
-          `Client "${companyName.trim()}" (${clientCode}) has been assigned to you.`,
+          `Client "${cleanCompanyName || cleanClientName || clientCode}" (${clientCode}) has been assigned to you.`,
           "client"
         );
       }
     }
 
-    recordAudit(req.user, "CLIENT_ONBOARDED", "client", cRes.lastInsertRowid, `${companyName} (${clientCode})`);
-    broadcastEvent("client_updated", { clientId: cRes.lastInsertRowid, summary: `New client onboarded: ${companyName}` });
+    recordAudit(req.user, "CLIENT_ONBOARDED", "client", cRes.lastInsertRowid, `${cleanCompanyName || cleanClientName || clientCode} (${clientCode})`);
+    broadcastEvent("client_updated", { clientId: cRes.lastInsertRowid, summary: `New client onboarded: ${cleanCompanyName || cleanClientName || clientCode}` });
     res.status(201).json({ ok: true, id: cRes.lastInsertRowid, clientCode });
   } catch (err) {
     if (createdUserId) db.removeById("users", createdUserId);
@@ -331,9 +338,11 @@ router.put("/clients/:id", (req, res) => {
   if (!client) return res.status(404).json({ error: "Client not found." });
 
   const { clientName, companyName, phone, phone2, email, address, services, otherService, assignedEmployeeId, assignedEmployeeIds, username, password, photoUrl } = req.body || {};
-  if (!clientName || !companyName || !phone || !email) {
-    return res.status(400).json({ error: "Client name, company, phone, and mail address are required." });
-  }
+  const nextClientName = clientName !== undefined ? String(clientName || "").trim() : (client.client_name || "");
+  const nextCompanyName = companyName !== undefined ? String(companyName || "").trim() : (client.company_name || "");
+  const nextPhone = phone !== undefined ? String(phone || "").trim() : (client.phone || "");
+  const nextEmail = email !== undefined ? String(email || "").trim().toLowerCase() : (client.email || "");
+  const nextAddress = (address ?? client.address ?? "").trim();
 
   const servicesStr = resolveClientServices(services ?? client.services, otherService);
   const empIdsList = Array.isArray(assignedEmployeeIds)
@@ -345,21 +354,18 @@ router.put("/clients/:id", (req, res) => {
 
   try {
     const userPatch = {
-      full_name: clientName.trim(),
-      email: email.trim().toLowerCase()
+      full_name: nextClientName || nextCompanyName || client.client_code
     };
+    if (nextEmail) {
+      userPatch.email = nextEmail;
+    }
     if (username && String(username).trim()) {
       userPatch.username = String(username).trim().toLowerCase();
     }
-    if (password && String(password).length >= 6) {
+    if (password && String(password).length > 0) {
       userPatch.password_hash = hashPassword(String(password));
     }
     db.updateById("users", client.user_id, userPatch);
-    const nextClientName = clientName.trim();
-    const nextCompanyName = companyName.trim();
-    const nextPhone = phone.trim();
-    const nextEmail = email.trim().toLowerCase();
-    const nextAddress = (address || "").trim();
 
     db.updateById("clients", client.id, {
       client_name: nextClientName,
@@ -521,37 +527,26 @@ router.post("/employees", (req, res) => {
     department
   } = req.body || {};
 
-  const empId = String(rawEmpId || "").trim();
-  if (
-    !empId ||
-    !String(fullName || "").trim() ||
-    !String(phone || "").trim() ||
-    !String(email || "").trim() ||
-    !String(username || "").trim() ||
-    !String(password || "").trim() ||
-    !String(designation || "").trim() ||
-    !String(department || "").trim() ||
-    !String(joiningDate || "").trim() ||
-    !String(aadhaar || "").trim() ||
-    !String(pan || "").trim() ||
-    salary === undefined ||
-    salary === "" ||
-    !String(bloodGroup || "").trim() ||
-    !String(emergencyContact || "").trim() ||
-    !String(address || "").trim()
-  ) {
-    return res.status(400).json({ error: "All employee details are required (except social media links)." });
-  }
+  const empId = String(rawEmpId || "").trim() || nextCode("TKM-EMP", "employees");
+  const cleanFullName = String(fullName || "").trim();
+  const cleanPhone = String(phone || "").trim();
+  const cleanEmailRaw = String(email || "").trim().toLowerCase();
+  const cleanUsernameRaw = String(username || "").trim().toLowerCase();
+  const cleanPassword = String(password || "");
+  const fallbackSlug = `${empId.toLowerCase().replace(/[^a-z0-9]/g, "")}_${crypto.randomBytes(2).toString("hex")}`;
+  const finalUsername = cleanUsernameRaw || `emp_${fallbackSlug}`;
+  const finalEmail = cleanEmailRaw || `${finalUsername}@no-email.local`;
+  const finalPassword = cleanPassword || crypto.randomBytes(16).toString("hex");
 
   let createdUserId = null;
   try {
     const cleanPhoto = sanitizePhotoUrl(photoUrl) ?? "";
     const userRes = db.insert("users", {
-      username: username.trim().toLowerCase(),
-      email: email.trim().toLowerCase(),
-      password_hash: hashPassword(password),
+      username: finalUsername,
+      email: finalEmail,
+      password_hash: hashPassword(finalPassword),
       role: "EMPLOYEE",
-      full_name: fullName.trim(),
+      full_name: cleanFullName || empId,
       is_active: 1
     });
     createdUserId = userRes.lastInsertRowid;
@@ -559,25 +554,27 @@ router.post("/employees", (req, res) => {
     const eRes = db.insert("employees", {
       user_id: createdUserId,
       emp_id: empId,
-      full_name: fullName.trim(),
-      phone: phone.trim(),
-      email: email.trim().toLowerCase(),
+      full_name: cleanFullName,
+      phone: cleanPhone,
+      email: cleanEmailRaw,
       aadhaar_enc: encryptField(aadhaar || ""),
       pan_enc: encryptField(pan || ""),
-      salary_enc: encryptField(salary || "0"),
+      salary_enc: encryptField(salary === undefined || salary === "" ? "0" : String(salary)),
       blood_group: (bloodGroup || "").trim(),
       emergency_contact: String(emergencyContact || "").trim(),
       address: String(address || "").trim(),
       social_links: JSON.stringify(socialLinks || {}),
       photo_url: cleanPhoto,
       joining_date: joiningDate || new Date().toISOString().slice(0, 10),
-      designation: designation.trim(),
-      department: department.trim()
+      designation: String(designation || "").trim(),
+      department: String(department || "").trim()
     });
-    db.setSetting(`emp_pw:${eRes.lastInsertRowid}`, encryptField(String(password)));
+    if (cleanPassword) {
+      db.setSetting(`emp_pw:${eRes.lastInsertRowid}`, encryptField(cleanPassword));
+    }
 
-    recordAudit(req.user, "EMPLOYEE_CREATED", "employee", eRes.lastInsertRowid, `${fullName} (${empId})`);
-    broadcastEvent("employee_updated", { employeeId: eRes.lastInsertRowid, summary: `New employee added: ${fullName}` });
+    recordAudit(req.user, "EMPLOYEE_CREATED", "employee", eRes.lastInsertRowid, `${cleanFullName || empId} (${empId})`);
+    broadcastEvent("employee_updated", { employeeId: eRes.lastInsertRowid, summary: `New employee added: ${cleanFullName || empId}` });
     res.status(201).json({ ok: true, id: eRes.lastInsertRowid, empId });
   } catch (err) {
     if (createdUserId) db.removeById("users", createdUserId);
@@ -614,30 +611,14 @@ router.put("/employees/:id", (req, res) => {
     department
   } = req.body || {};
 
-  const nextEmpId = rawEmpId !== undefined ? String(rawEmpId).trim() : emp.emp_id;
-  if (
-    !nextEmpId ||
-    !String(fullName || "").trim() ||
-    !String(phone || "").trim() ||
-    !String(email || "").trim() ||
-    !String(designation || "").trim() ||
-    !String(department || "").trim() ||
-    !String(joiningDate || "").trim() ||
-    !String(aadhaar || "").trim() ||
-    !String(pan || "").trim() ||
-    salary === undefined ||
-    salary === "" ||
-    !String(bloodGroup || "").trim() ||
-    !String(emergencyContact || "").trim() ||
-    !String(address || "").trim()
-  ) {
-    return res.status(400).json({ error: "All employee details are required (except social media links)." });
-  }
+  const nextEmpId = rawEmpId !== undefined && String(rawEmpId).trim() ? String(rawEmpId).trim() : emp.emp_id;
+  const nextFullName = fullName !== undefined ? String(fullName || "").trim() : (emp.full_name || "");
+  const nextPhone = phone !== undefined ? String(phone || "").trim() : (emp.phone || "");
+  const nextEmail = email !== undefined ? String(email || "").trim().toLowerCase() : (emp.email || "");
+  const nextDesignation = designation !== undefined ? String(designation || "").trim() : (emp.designation || "");
+  const nextDepartment = department !== undefined ? String(department || "").trim() : (emp.department || "");
 
   try {
-    if (password && String(password).length > 0 && String(password).length < 6) {
-      return res.status(400).json({ error: "Password must be at least 6 characters." });
-    }
     const cleanUsername = username !== undefined ? String(username).trim().toLowerCase() : "";
     if (cleanUsername) {
       const conflict = db.find(
@@ -652,37 +633,39 @@ router.put("/employees/:id", (req, res) => {
     const cleanPhoto = sanitizePhotoUrl(photoUrl);
     db.updateById("employees", emp.id, {
       emp_id: nextEmpId,
-      full_name: fullName.trim(),
-      phone: phone.trim(),
-      email: email.trim().toLowerCase(),
+      full_name: nextFullName,
+      phone: nextPhone,
+      email: nextEmail,
       aadhaar_enc: aadhaar !== undefined ? encryptField(aadhaar) : emp.aadhaar_enc,
       pan_enc: pan !== undefined ? encryptField(pan) : emp.pan_enc,
-      salary_enc: salary !== undefined ? encryptField(salary) : emp.salary_enc,
-      blood_group: (bloodGroup ?? emp.blood_group).trim(),
+      salary_enc: salary !== undefined ? encryptField(salary === "" ? "0" : String(salary)) : emp.salary_enc,
+      blood_group: (bloodGroup ?? emp.blood_group ?? "").trim(),
       emergency_contact:
         emergencyContact !== undefined ? String(emergencyContact).trim() : (emp.emergency_contact || ""),
       address:
         address !== undefined ? String(address).trim() : (emp.address || ""),
       photo_url: cleanPhoto !== undefined ? cleanPhoto : (emp.photo_url || ""),
       social_links: JSON.stringify(socialLinks || JSON.parse(emp.social_links || "{}")),
-      joining_date: joiningDate || emp.joining_date,
-      designation: designation.trim(),
-      department: department.trim()
+      joining_date: joiningDate || emp.joining_date || "",
+      designation: nextDesignation,
+      department: nextDepartment
     });
     const userPatch = {
-      full_name: fullName.trim(),
-      email: email.trim().toLowerCase()
+      full_name: nextFullName || nextEmpId
     };
+    if (nextEmail) {
+      userPatch.email = nextEmail;
+    }
     if (cleanUsername) {
       userPatch.username = cleanUsername;
     }
-    if (password && String(password).length >= 6) {
+    if (password && String(password).length > 0) {
       userPatch.password_hash = hashPassword(String(password));
       db.setSetting(`emp_pw:${emp.id}`, encryptField(String(password)));
     }
     db.updateById("users", emp.user_id, userPatch);
 
-    recordAudit(req.user, "EMPLOYEE_UPDATED", "employee", emp.id, `${fullName} (${nextEmpId})`);
+    recordAudit(req.user, "EMPLOYEE_UPDATED", "employee", emp.id, `${nextFullName || nextEmpId} (${nextEmpId})`);
     broadcastEvent("employee_updated", { employeeId: emp.id });
     res.json({ ok: true });
   } catch (err) {
@@ -983,36 +966,29 @@ router.post("/projects", (req, res) => {
     expectedCompletionDate
   } = req.body || {};
 
-  if (!projectName || !startDate || !expectedCompletionDate) {
-    return res.status(400).json({ error: "Project name, start date, and expected completion date are required." });
-  }
-
+  const cleanProjectName = String(projectName || "").trim();
   const clientIdNum = clientId ? Number(clientId) : null;
   const pRes = db.insert("projects", {
     client_id: clientIdNum,
     assigned_employee_id: assignedEmployeeId ? Number(assignedEmployeeId) : null,
-    project_name: projectName.trim(),
-    category: (category || "Web Development").trim(),
+    project_name: cleanProjectName,
+    category: (category || "").trim(),
     description: (description || "").trim(),
     live_link: (liveLink || "").trim(),
     status: status || (assignedEmployeeId ? "Assigned" : "Not Started"),
     progress_percent: 0,
-    start_date: startDate,
-    expected_completion_date: expectedCompletionDate,
+    start_date: startDate || "",
+    expected_completion_date: expectedCompletionDate || "",
     updated_at: db.nowSql()
   });
 
   if (clientIdNum) {
     const client = db.getById("clients", clientIdNum);
-    if (status === "Completed") {
-    awardProjectCompletion(project.id, req.user, completionDate || null);
-  }
-
-  if (client) {
+    if (client) {
       createNotification(
         client.user_id,
         "New Project Created",
-        `Project "${projectName}" has been added to your portal.`,
+        `Project "${cleanProjectName || "New Project"}" has been added to your portal.`,
         "project"
       );
     }
@@ -1020,11 +996,11 @@ router.post("/projects", (req, res) => {
   if (assignedEmployeeId) {
     const emp = db.getById("employees", Number(assignedEmployeeId));
     if (emp) {
-      createNotification(emp.user_id, "Project Assigned", `You have been assigned to "${projectName}".`, "project");
+      createNotification(emp.user_id, "Project Assigned", `You have been assigned to "${cleanProjectName || "New Project"}".`, "project");
     }
   }
 
-  recordAudit(req.user, "PROJECT_CREATED", "project", pRes.lastInsertRowid, projectName);
+  recordAudit(req.user, "PROJECT_CREATED", "project", pRes.lastInsertRowid, cleanProjectName || "Project");
   broadcastEvent("project_updated", { projectId: pRes.lastInsertRowid });
   res.status(201).json({ ok: true, id: pRes.lastInsertRowid });
 });
@@ -1046,8 +1022,7 @@ router.put("/projects/:id", (req, res) => {
     expectedCompletionDate
   } = req.body || {};
 
-  if (!projectName) return res.status(400).json({ error: "Project name is required." });
-
+  const nextProjectName = projectName !== undefined ? String(projectName || "").trim() : (project.project_name || "");
   const nextStatus = status || project.status;
   const nextProgress =
     nextStatus === "Completed"
@@ -1060,7 +1035,7 @@ router.put("/projects/:id", (req, res) => {
     client_id: clientId !== undefined ? (clientId ? Number(clientId) : null) : project.client_id,
     assigned_employee_id:
       assignedEmployeeId !== undefined ? (assignedEmployeeId ? Number(assignedEmployeeId) : null) : project.assigned_employee_id,
-    project_name: projectName.trim(),
+    project_name: nextProjectName,
     category: (category ?? project.category).trim(),
     description: (description ?? project.description).trim(),
     live_link: (liveLink ?? project.live_link).trim(),
@@ -1099,15 +1074,13 @@ router.post("/projects/:id/logs", (req, res) => {
   const { workCompleted, workDescription, projectLink, completionDate, status, progressPercent, additionalNotes } = req.body || {};
   const cleanWork = String(workCompleted || "").trim();
   const cleanDesc = String(workDescription || "").trim();
-  if (!cleanWork || !cleanDesc || !status) {
-    return res.status(400).json({ error: "Work completed, description, and status are required." });
-  }
+  const nextStatus = status || project.status || "In Progress";
 
   const rawLink = String(projectLink ?? "").trim();
   const normalizedLink = rawLink && !/^https?:\/\//i.test(rawLink) ? `https://${rawLink}` : rawLink;
   const nextLink = normalizedLink ? normalizedLink : (project.live_link || "");
   const nextProgress =
-    status === "Completed" ? 100 : progressPercent !== undefined ? Math.max(0, Math.min(100, Number(progressPercent))) : project.progress_percent;
+    nextStatus === "Completed" ? 100 : progressPercent !== undefined ? Math.max(0, Math.min(100, Number(progressPercent))) : project.progress_percent;
 
   const logRes = db.insert("completion_logs", {
     project_id: project.id,
@@ -1116,25 +1089,25 @@ router.post("/projects/:id/logs", (req, res) => {
     work_description: cleanDesc,
     project_link: nextLink,
     completion_date: completionDate || new Date().toISOString().slice(0, 10),
-    status,
+    status: nextStatus,
     additional_notes: String(additionalNotes ?? "").trim()
   });
 
   db.updateById("projects", project.id, {
-    status,
+    status: nextStatus,
     live_link: nextLink,
     progress_percent: nextProgress,
     updated_at: db.nowSql()
   });
 
-  if (status === "Completed") {
+  if (nextStatus === "Completed") {
     awardProjectCompletion(project.id, req.user, completionDate || null);
   }
 
   if (client) {
-    createNotification(client.user_id, "Project Completion Log Added", `${project.project_name}: ${cleanWork} (${status})`, "project");
+    createNotification(client.user_id, "Project Completion Log Added", `${project.project_name}: ${cleanWork || "Update"} (${nextStatus})`, "project");
   }
-  recordAudit(req.user, "COMPLETION_LOG_ADDED", "completion_log", logRes.lastInsertRowid, `${project.project_name}: ${cleanWork}`);
+  recordAudit(req.user, "COMPLETION_LOG_ADDED", "completion_log", logRes.lastInsertRowid, `${project.project_name}: ${cleanWork || "Update"}`);
   broadcastEvent("project_updated", { projectId: project.id, logId: logRes.lastInsertRowid });
   res.status(201).json({ ok: true, id: logRes.lastInsertRowid });
 });
@@ -1146,9 +1119,6 @@ router.put("/completion-logs/:logId", (req, res) => {
   const { workCompleted, workDescription, projectLink, completionDate, status, additionalNotes } = req.body || {};
   const nextWork = String(workCompleted ?? log.work_completed ?? "").trim();
   const nextDesc = String(workDescription ?? log.work_description ?? "").trim();
-  if (!nextWork || !nextDesc) {
-    return res.status(400).json({ error: "Work completed and description are required." });
-  }
 
   const rawLink = String(projectLink ?? log.project_link ?? "").trim();
   const nextLink = rawLink && !/^https?:\/\//i.test(rawLink) ? `https://${rawLink}` : rawLink;
@@ -1231,15 +1201,14 @@ router.get("/tasks", (req, res) => {
 
 router.post("/tasks", (req, res) => {
   const { projectId, assignedToEmployeeId, title, description, priority, dueDate } = req.body || {};
-  if (!assignedToEmployeeId || !title) {
-    return res.status(400).json({ error: "Employee and task title are required." });
-  }
+  const cleanTitle = String(title || "").trim();
+  const empIdNum = assignedToEmployeeId ? Number(assignedToEmployeeId) : null;
 
   const tRes = db.insert("tasks", {
     project_id: projectId ? Number(projectId) : null,
-    assigned_to_employee_id: Number(assignedToEmployeeId),
+    assigned_to_employee_id: empIdNum,
     assigned_by_user_id: req.user.id,
-    title: title.trim(),
+    title: cleanTitle,
     description: (description || "").trim(),
     priority: priority || "Medium",
     status: "Pending",
@@ -1254,17 +1223,19 @@ router.post("/tasks", (req, res) => {
     task_id: tRes.lastInsertRowid,
     action: "ASSIGNED",
     from_employee_id: null,
-    to_employee_id: Number(assignedToEmployeeId),
+    to_employee_id: empIdNum,
     performed_by_user_id: req.user.id,
     note: "Assigned by Admin"
   });
 
-  const emp = db.getById("employees", Number(assignedToEmployeeId));
-  if (emp) {
-    createNotification(emp.user_id, "New Task Assigned", `Task "${title}" has been assigned to you.`, "task");
+  if (empIdNum) {
+    const emp = db.getById("employees", empIdNum);
+    if (emp) {
+      createNotification(emp.user_id, "New Task Assigned", `Task "${cleanTitle || "Task"}" has been assigned to you.`, "task");
+    }
   }
 
-  recordAudit(req.user, "TASK_ASSIGNED", "task", tRes.lastInsertRowid, title);
+  recordAudit(req.user, "TASK_ASSIGNED", "task", tRes.lastInsertRowid, cleanTitle || "Task");
   broadcastEvent("task_updated", { taskId: tRes.lastInsertRowid });
   res.status(201).json({ ok: true, id: tRes.lastInsertRowid });
 });
@@ -1337,11 +1308,11 @@ router.put("/tasks/:id", (req, res) => {
   if (!task) return res.status(404).json({ error: "Task not found." });
 
   const { title, description, priority, status, progressPercent, dueDate, projectId } = req.body || {};
-  if (!title) return res.status(400).json({ error: "Task title is required." });
+  const nextTitle = title !== undefined ? String(title || "").trim() : (task.title || "");
 
   db.updateById("tasks", task.id, {
     project_id: projectId !== undefined ? (projectId ? Number(projectId) : null) : task.project_id,
-    title: title.trim(),
+    title: nextTitle,
     description: (description ?? task.description).trim(),
     priority: priority || task.priority,
     status: status || task.status,
@@ -1350,7 +1321,7 @@ router.put("/tasks/:id", (req, res) => {
     updated_at: db.nowSql()
   });
 
-  recordAudit(req.user, "TASK_UPDATED", "task", task.id, title);
+  recordAudit(req.user, "TASK_UPDATED", "task", task.id, nextTitle || "Task");
   broadcastEvent("task_updated", { taskId: task.id });
   res.json({ ok: true });
 });
@@ -1437,23 +1408,19 @@ router.get("/attendance", (req, res) => {
 
 router.post("/employee-leaves", (req, res) => {
   const { employeeId, date, leaveType, reason } = req.body || {};
-  const emp = db.getById("employees", Number(employeeId));
-  if (!emp) {
-    return res.status(400).json({ error: "Please select a valid employee." });
-  }
-  if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(String(date).trim())) {
-    return res.status(400).json({ error: "Valid leave date (YYYY-MM-DD) is required." });
-  }
-  const cleanDate = String(date).trim();
+  const emp = employeeId ? db.getById("employees", Number(employeeId)) : null;
+  const rawDate = String(date || "").trim();
+  const cleanDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : new Date().toISOString().slice(0, 10);
   const cleanType = String(leaveType || "Leave").trim() || "Leave";
   const cleanReason = String(reason || "").trim();
+  const empIdNum = emp ? emp.id : null;
 
   const existing = getEmployeeLeaves().filter(
-    (l) => !(Number(l.employeeId) === emp.id && l.date === cleanDate)
+    (l) => !(empIdNum !== null && Number(l.employeeId) === empIdNum && l.date === cleanDate)
   );
   const entry = {
     id: Date.now(),
-    employeeId: emp.id,
+    employeeId: empIdNum,
     date: cleanDate,
     leaveType: cleanType,
     reason: cleanReason,
@@ -1462,20 +1429,22 @@ router.post("/employee-leaves", (req, res) => {
   };
   const updated = setEmployeeLeaves([entry, ...existing]);
 
-  createNotification(
-    emp.user_id,
-    "Leave Marked by Admin",
-    `You have been marked on ${cleanType} for ${cleanDate}${cleanReason ? ` (${cleanReason})` : ""}.`,
-    "attendance"
-  );
-  recordAudit(
-    req.user,
-    "EMPLOYEE_LEAVE_MARKED",
-    "employee",
-    emp.id,
-    `${emp.full_name} (${emp.emp_id}) — ${cleanDate} [${cleanType}]${cleanReason ? ` (${cleanReason})` : ""}`
-  );
-  broadcastEvent("attendance_updated", { employeeId: emp.id, summary: `Leave marked for ${emp.full_name} on ${cleanDate}` });
+  if (emp) {
+    createNotification(
+      emp.user_id,
+      "Leave Marked by Admin",
+      `You have been marked on ${cleanType} for ${cleanDate}${cleanReason ? ` (${cleanReason})` : ""}.`,
+      "attendance"
+    );
+    recordAudit(
+      req.user,
+      "EMPLOYEE_LEAVE_MARKED",
+      "employee",
+      emp.id,
+      `${emp.full_name} (${emp.emp_id}) — ${cleanDate} [${cleanType}]${cleanReason ? ` (${cleanReason})` : ""}`
+    );
+  }
+  broadcastEvent("attendance_updated", { employeeId: empIdNum, summary: `Leave marked on ${cleanDate}` });
   res.status(201).json({ ok: true, employeeLeaves: updated });
 });
 
@@ -1494,10 +1463,8 @@ router.delete("/employee-leaves/:id", (req, res) => {
 
 router.post("/company-leaves", (req, res) => {
   const { date, reason } = req.body || {};
-  if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(String(date).trim())) {
-    return res.status(400).json({ error: "Valid leave date (YYYY-MM-DD) is required." });
-  }
-  const cleanDate = String(date).trim();
+  const rawDate = String(date || "").trim();
+  const cleanDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : new Date().toISOString().slice(0, 10);
   const existing = getCompanyLeaves().filter((l) => l.date !== cleanDate);
   const updated = setCompanyLeaves([...existing, { date: cleanDate, reason: String(reason || "Company Holiday").trim() }]);
   recordAudit(req.user, "COMPANY_LEAVE_ADDED", "settings", "company_leaves", `${cleanDate} (${reason || "Company Holiday"})`);
@@ -1516,12 +1483,10 @@ router.delete("/company-leaves/:date", (req, res) => {
 // Multiple Buffer Time & Salary Deduction Rules CRUD
 router.post("/buffer-rules", (req, res) => {
   const { ruleName, bufferType, bufferMinutes, deductionType, deductionAmount, isActive } = req.body || {};
-  if (!ruleName || !String(ruleName).trim()) {
-    return res.status(400).json({ error: "Rule name is required." });
-  }
+  const cleanRuleName = String(ruleName || "").trim();
   const dType = deductionType === "PERCENT" ? "PERCENT" : "FIXED";
   const result = db.insert("buffer_rules", {
-    rule_name: String(ruleName).trim(),
+    rule_name: cleanRuleName,
     buffer_type: String(bufferType || "Punch-In Late").trim(),
     buffer_minutes: Math.max(0, Number(bufferMinutes || 0)),
     deduction_type: dType,
@@ -1529,8 +1494,8 @@ router.post("/buffer-rules", (req, res) => {
     is_active: isActive === false ? 0 : 1
   });
 
-  recordAudit(req.user, "BUFFER_RULE_CREATED", "buffer_rule", result.lastInsertRowid, ruleName.trim());
-  broadcastEvent("attendance_updated", { summary: `Buffer rule added: ${ruleName.trim()}` });
+  recordAudit(req.user, "BUFFER_RULE_CREATED", "buffer_rule", result.lastInsertRowid, cleanRuleName || "Rule");
+  broadcastEvent("attendance_updated", { summary: `Buffer rule added: ${cleanRuleName || "Rule"}` });
   res.status(201).json({ ok: true, id: result.lastInsertRowid });
 });
 
@@ -1539,12 +1504,10 @@ router.put("/buffer-rules/:id", (req, res) => {
   if (!rule) return res.status(404).json({ error: "Buffer rule not found." });
 
   const { ruleName, bufferType, bufferMinutes, deductionType, deductionAmount, isActive } = req.body || {};
-  if (!ruleName || !String(ruleName).trim()) {
-    return res.status(400).json({ error: "Rule name is required." });
-  }
+  const cleanRuleName = ruleName !== undefined ? String(ruleName || "").trim() : (rule.rule_name || "");
 
   db.updateById("buffer_rules", rule.id, {
-    rule_name: String(ruleName).trim(),
+    rule_name: cleanRuleName,
     buffer_type: String(bufferType ?? rule.buffer_type).trim(),
     buffer_minutes: bufferMinutes !== undefined ? Math.max(0, Number(bufferMinutes)) : rule.buffer_minutes,
     deduction_type: deductionType === "PERCENT" ? "PERCENT" : deductionType === "FIXED" ? "FIXED" : rule.deduction_type,
@@ -1552,8 +1515,8 @@ router.put("/buffer-rules/:id", (req, res) => {
     is_active: isActive !== undefined ? (isActive ? 1 : 0) : rule.is_active
   });
 
-  recordAudit(req.user, "BUFFER_RULE_UPDATED", "buffer_rule", rule.id, ruleName.trim());
-  broadcastEvent("attendance_updated", { summary: `Buffer rule updated: ${ruleName.trim()}` });
+  recordAudit(req.user, "BUFFER_RULE_UPDATED", "buffer_rule", rule.id, cleanRuleName || "Rule");
+  broadcastEvent("attendance_updated", { summary: `Buffer rule updated: ${cleanRuleName || "Rule"}` });
   res.json({ ok: true });
 });
 
@@ -1627,17 +1590,10 @@ router.put("/settings/geofence", (req, res) => {
     new Set(rawIps.map((ip) => String(ip || "").trim()).filter(Boolean))
   );
 
-  if (!cleanCode && normalizedWifiIps.length === 0) {
-    return res.status(400).json({ error: "Please provide at least an Office Wi-Fi IP or a Punch-In Code." });
-  }
-  if (cleanCode && cleanCode.length < 3) {
-    return res.status(400).json({ error: "Punch-In Code must be at least 3 characters." });
-  }
-
   const existing = getOfficeSettings();
   const updated = {
     ...existing,
-    name: String(name || existing.name || "Techkey Monk HQ").trim(),
+    name: String(name ?? existing.name ?? "").trim(),
     address: String(address ?? existing.address ?? "").trim(),
     officeWifiIps: normalizedWifiIps,
     punchInCode: cleanCode
@@ -1673,18 +1629,16 @@ router.get("/services", (req, res) => {
 
 router.post("/services", (req, res) => {
   const { name, category, description, basePrice, isActive } = req.body || {};
-  if (!name || !String(name).trim()) {
-    return res.status(400).json({ error: "Service name is required." });
-  }
+  const cleanName = String(name || "").trim() || `Service ${db.all("services").length + 1}`;
   try {
     const result = db.insert("services", {
-      name: String(name).trim(),
+      name: cleanName,
       category: String(category || "General").trim(),
       description: String(description || "").trim(),
       base_price: Number(basePrice || 0),
       is_active: isActive === false ? 0 : 1
     });
-    recordAudit(req.user, "SERVICE_CREATED", "service", result.lastInsertRowid, name.trim());
+    recordAudit(req.user, "SERVICE_CREATED", "service", result.lastInsertRowid, cleanName);
     broadcastEvent("service_updated", { serviceId: result.lastInsertRowid });
     res.status(201).json({ ok: true, id: result.lastInsertRowid });
   } catch (err) {
@@ -1697,18 +1651,16 @@ router.put("/services/:id", (req, res) => {
   if (!service) return res.status(404).json({ error: "Service not found." });
 
   const { name, category, description, basePrice, isActive } = req.body || {};
-  if (!name || !String(name).trim()) {
-    return res.status(400).json({ error: "Service name is required." });
-  }
+  const cleanName = name !== undefined && String(name || "").trim() ? String(name).trim() : service.name;
   try {
     db.updateById("services", service.id, {
-      name: String(name).trim(),
+      name: cleanName,
       category: String(category ?? service.category).trim(),
       description: String(description ?? service.description).trim(),
       base_price: basePrice !== undefined ? Number(basePrice) : service.base_price,
       is_active: isActive !== undefined ? (isActive ? 1 : 0) : service.is_active
     });
-    recordAudit(req.user, "SERVICE_UPDATED", "service", service.id, name.trim());
+    recordAudit(req.user, "SERVICE_UPDATED", "service", service.id, cleanName);
     broadcastEvent("service_updated", { serviceId: service.id });
     res.json({ ok: true });
   } catch (err) {
