@@ -287,12 +287,28 @@ function buildPdfBuffer(docType, record, client) {
     // Align with the actual top of "Regards," in document-last-page.jpg (~635pt) with zero Y-shift
     // so the watermark stays seamlessly aligned with quotation-bg.png.
     const FOOTER_START_Y = 630;
-    const PAGE_BOTTOM = hasEndingFooter ? FOOTER_START_Y - 10 : useQuotationBg ? 745 : 775;
+    const LAST_PAGE_BOTTOM = hasEndingFooter ? FOOTER_START_Y - 10 : useQuotationBg ? 745 : 775;
+    // Intermediate pages (without the ending footer) can use the full printable height so Plan B
+    // flows right beneath Plan A without leaving a large empty gap at the bottom of page 1.
+    const BODY_PAGE_BOTTOM = useQuotationBg ? 775 : 775;
+    const PAGE_BOTTOM = LAST_PAGE_BOTTOM;
     const TOP_CONT_Y = useQuotationBg ? 156 : 52;
 
+    const termsList = resolveTermsList(record);
+    const bank = resolveBankDetails(record);
+    const bankLines = bank
+      ? [
+          bank.accountName && `Account Name: ${bank.accountName}`,
+          bank.accountNo && `Account Number: ${bank.accountNo}`,
+          bank.bankName && `Bank Name: ${bank.bankName}`,
+          bank.ifsc && `IFSC: ${bank.ifsc}`
+        ].filter(Boolean)
+      : [];
+    const hasTrailingNotes = termsList.length > 0 || bankLines.length > 0;
+
     let y = Math.max(fromY, billY, startY + 56) + 8;
-    const ensureSpace = (needed) => {
-      if (y + needed > PAGE_BOTTOM) {
+    const ensureSpace = (needed, limit = PAGE_BOTTOM) => {
+      if (y + needed > limit) {
         doc.addPage();
         y = TOP_CONT_Y;
         return true;
@@ -372,8 +388,8 @@ function buildPdfBuffer(docType, record, client) {
     doc.moveTo(315, y).lineTo(547, y).strokeColor("#D0D5DD").stroke();
     y += 8;
 
-    const addTotalRow = (label, value, bold = false, color = "#121620") => {
-      ensureSpace(18);
+    const addTotalRow = (label, value, bold = false, color = "#121620", limit = PAGE_BOTTOM) => {
+      ensureSpace(18, limit);
       doc.fillColor(color).font(bold ? fontBold : fontRegular).fontSize(9.5);
       doc.text(label, 315, y, { width: 115, align: "left", lineBreak: false });
       doc.text(value, 435, y, { width: 105, align: "right", lineBreak: false });
@@ -411,8 +427,11 @@ function buildPdfBuffer(docType, record, client) {
       const planBItemsH = planBRowHeights.reduce((sum, h) => sum + h + 2, 0);
       const planBFullBlockH = 18 + 28 + planBItemsH + planBTotalsH;
 
-      // Keep Plan B heading, table, items, and total calculations together on the same page whenever possible.
-      const brokeForPlanB = ensureSpace(14 + planBFullBlockH);
+      // When trailing Terms/Bank Details exist, Plan B can flow right under Plan A using the full
+      // page height (no big empty gap on page 1); trailing notes then share the last page with the footer.
+      // Only when there are NO trailing notes do we bound Plan B to LAST_PAGE_BOTTOM to avoid a blank footer-only page.
+      const planBLimit = hasTrailingNotes ? BODY_PAGE_BOTTOM : LAST_PAGE_BOTTOM;
+      const brokeForPlanB = ensureSpace(14 + planBFullBlockH, planBLimit);
       if (!brokeForPlanB) {
         y += 14;
       }
@@ -431,7 +450,7 @@ function buildPdfBuffer(docType, record, client) {
         // If Plan B spans more than one page, carry its last row with the totals so totals are never orphaned.
         const neededH = isLastItem ? rowH + 2 + planBTotalsH : rowH + 4;
 
-        if (ensureSpace(neededH)) {
+        if (ensureSpace(neededH, planBLimit)) {
           drawTableHeader();
         }
         if (idx % 2 === 1) {
@@ -449,12 +468,12 @@ function buildPdfBuffer(docType, record, client) {
       y += 10;
       doc.moveTo(315, y).lineTo(547, y).strokeColor("#D0D5DD").stroke();
       y += 8;
-      addTotalRow("Plan B Subtotal", formatCurrency(planB.subtotal || 0));
-      if (Number(planB.cgstAmount || 0) > 0) addTotalRow(`CGST (${record.cgst_rate || 0}%)`, formatCurrency(planB.cgstAmount));
-      if (Number(planB.sgstAmount || 0) > 0) addTotalRow(`SGST (${record.sgst_rate || 0}%)`, formatCurrency(planB.sgstAmount));
-      if (Number(planB.gstAmount || 0) > 0) addTotalRow(`GST (${record.gst_rate || 0}%)`, formatCurrency(planB.gstAmount));
-      if (Number(planB.discount || 0) > 0) addTotalRow("Discount", `- ${formatCurrency(planB.discount)}`);
-      addTotalRow("Plan B Total Price", formatCurrency(planB.grandTotal || 0), true, "#2563EB");
+      addTotalRow("Plan B Subtotal", formatCurrency(planB.subtotal || 0), false, "#121620", planBLimit);
+      if (Number(planB.cgstAmount || 0) > 0) addTotalRow(`CGST (${record.cgst_rate || 0}%)`, formatCurrency(planB.cgstAmount), false, "#121620", planBLimit);
+      if (Number(planB.sgstAmount || 0) > 0) addTotalRow(`SGST (${record.sgst_rate || 0}%)`, formatCurrency(planB.sgstAmount), false, "#121620", planBLimit);
+      if (Number(planB.gstAmount || 0) > 0) addTotalRow(`GST (${record.gst_rate || 0}%)`, formatCurrency(planB.gstAmount), false, "#121620", planBLimit);
+      if (Number(planB.discount || 0) > 0) addTotalRow("Discount", `- ${formatCurrency(planB.discount)}`, false, "#121620", planBLimit);
+      addTotalRow("Plan B Total Price", formatCurrency(planB.grandTotal || 0), true, "#2563EB", planBLimit);
     }
 
     if (hasPaid) {
@@ -469,16 +488,6 @@ function buildPdfBuffer(docType, record, client) {
 
     // Measure Terms & Conditions + Bank Details so we give them generous space BELOW totals whenever
     // they fit cleanly on the current page, only falling back beside Totals when needed to stay on 1 page.
-    const termsList = resolveTermsList(record);
-    const bank = resolveBankDetails(record);
-    const bankLines = bank
-      ? [
-          bank.accountName && `Account Name: ${bank.accountName}`,
-          bank.accountNo && `Account Number: ${bank.accountNo}`,
-          bank.bankName && `Bank Name: ${bank.bankName}`,
-          bank.ifsc && `IFSC: ${bank.ifsc}`
-        ].filter(Boolean)
-      : [];
 
     const estimateNotesHeight = (width) => {
       let h = 0;
