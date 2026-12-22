@@ -167,16 +167,17 @@ button {
 .auth-left {
   background-color: #10141E;
   color: #fff;
-  padding: clamp(2rem, 4.5vw, 3.75rem);
+  padding: clamp(1.75rem, 3.5vw, 3rem);
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
+  justify-content: center;
+  gap: 1.75rem;
   position: relative;
   overflow: hidden;
 }
 
 .auth-split-logo {
-  height: 64px;
+  height: 58px;
   width: auto;
   object-fit: contain;
   border-radius: 12px;
@@ -186,16 +187,16 @@ button {
   position: relative;
   z-index: 2;
   max-width: 470px;
-  margin: 2rem 0;
+  margin: 0;
 }
 
 .auth-left-center h1 {
   color: #FFFFFF;
-  font-size: clamp(2.1rem, 3.8vw, 3.25rem);
+  font-size: clamp(2rem, 3.4vw, 3rem);
   font-weight: 800;
-  line-height: 1.08;
+  line-height: 1.1;
   letter-spacing: -0.03em;
-  margin-bottom: 1.15rem;
+  margin-bottom: 0;
 }
 
 .auth-left-sub {
@@ -250,7 +251,7 @@ button {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: clamp(2rem, 5vw, 4rem);
+  padding: clamp(1.5rem, 3vw, 2.5rem);
 }
 
 .auth-form-box {
@@ -259,23 +260,27 @@ button {
 }
 
 .auth-form-box h2 {
-  font-size: 1.85rem;
+  font-size: 1.7rem;
   font-weight: 800;
   color: var(--color-text-main);
-  margin-bottom: 0.45rem;
+  margin-bottom: 0.3rem;
 }
 
 .auth-right-sub {
-  font-size: 0.9rem;
+  font-size: 0.88rem;
   color: var(--color-text-body);
-  margin-bottom: 1.75rem;
+  margin-bottom: 1.15rem;
+}
+
+.auth-form-box .stack-form {
+  gap: 0.7rem;
 }
 
 .auth-form-box .form-group input {
   background-color: #EEF1F6;
   border: 1px solid #DDE3EC;
   border-radius: 10px;
-  padding: 0.78rem 0.95rem;
+  padding: 0.65rem 0.85rem;
 }
 
 .auth-form-box .form-group input:focus {
@@ -284,8 +289,8 @@ button {
 }
 
 .auth-submit-btn {
-  margin-top: 0.35rem;
-  padding: 0.82rem 1.4rem;
+  margin-top: 0.15rem;
+  padding: 0.72rem 1.25rem;
   background-color: #DC2626;
   border-color: #DC2626;
 }
@@ -299,7 +304,7 @@ button {
   text-align: center;
   font-size: 0.78rem;
   color: var(--color-text-muted);
-  margin-top: 1.35rem;
+  margin-top: 0.85rem;
 }
 
 @media (max-width: 860px) {
@@ -311,13 +316,13 @@ button {
   }
 
   .auth-left {
-    padding: 1.5rem 1.25rem 1.65rem;
+    padding: 1.15rem 1.1rem 1.2rem;
     justify-content: flex-start;
-    gap: 0.85rem;
+    gap: 0.55rem;
   }
 
   .auth-split-logo {
-    height: 52px;
+    height: 44px;
     border-radius: 10px;
   }
 
@@ -327,30 +332,30 @@ button {
   }
 
   .auth-left-center .eyebrow {
-    margin-bottom: 0.4rem;
+    margin-bottom: 0.25rem;
   }
 
   .auth-left-center h1 {
-    font-size: 1.7rem;
+    font-size: 1.5rem;
     line-height: 1.12;
     margin-bottom: 0;
   }
 
   .auth-orb-outer {
-    width: 130px;
-    height: 130px;
-    right: -45px;
-    bottom: -50px;
+    width: 110px;
+    height: 110px;
+    right: -40px;
+    bottom: -44px;
   }
 
   .auth-orb-inner {
-    width: 44px;
-    height: 44px;
+    width: 38px;
+    height: 38px;
   }
 
   .auth-right {
-    padding: 1.75rem 1.25rem 2rem;
-    align-items: center;
+    padding: 1.25rem 1.1rem 1.5rem;
+    align-items: flex-start;
   }
 
   .auth-form-box {
@@ -358,33 +363,33 @@ button {
   }
 
   .auth-form-box h2 {
-    font-size: 1.65rem;
-    margin-bottom: 0.4rem;
+    font-size: 1.5rem;
+    margin-bottom: 0.25rem;
   }
 
   .auth-right-sub {
-    font-size: 0.9rem;
-    margin-bottom: 1.35rem;
+    font-size: 0.86rem;
+    margin-bottom: 1rem;
   }
 
   .auth-form-box .stack-form {
-    gap: 1rem;
+    gap: 0.72rem;
   }
 
   .auth-form-box .form-group input {
-    padding: 0.9rem 1rem;
-    font-size: 1rem;
+    padding: 0.65rem 0.85rem;
+    font-size: 16px;
   }
 
   .auth-submit-btn {
-    margin-top: 0.5rem;
-    padding: 0.95rem 1.4rem;
-    font-size: 1rem;
+    margin-top: 0.25rem;
+    padding: 0.75rem 1.2rem;
+    font-size: 0.96rem;
   }
 
   .auth-help-text {
-    margin-top: 1.15rem;
-    font-size: 0.82rem;
+    margin-top: 0.8rem;
+    font-size: 0.78rem;
   }
 }
 

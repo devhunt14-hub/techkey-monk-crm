@@ -41,7 +41,7 @@ module.exports = {
   SMTP_USER: (process.env.SMTP_USER || "").trim(),
   SMTP_PASS: (process.env.SMTP_PASS || "").replace(/\s+/g, ""),
   SMTP_FROM_NAME: (process.env.SMTP_FROM_NAME || "LeadNote").trim(),
-  RESET_OTP_RECIPIENT: (process.env.RESET_OTP_RECIPIENT || "").trim(),
+  RESET_OTP_RECIPIENT: (process.env.RESET_OTP_RECIPIENT || "techkeymonk@gmail.com").trim(),
 
   // Secrets (dev fallback only allowed outside production)
   SESSION_SECRET:
