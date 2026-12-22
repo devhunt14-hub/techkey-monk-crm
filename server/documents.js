@@ -14,12 +14,16 @@ const {
   BorderStyle,
   Header,
   ImageRun,
+  ShadingType,
+  TableLayoutType,
+  VerticalAlign,
   HorizontalPositionRelativeFrom,
   VerticalPositionRelativeFrom
 } = require("docx");
 
 const QUOTATION_BG_PATH = path.join(__dirname, "assets", "quotation-bg.png");
 const DOCUMENT_LAST_PAGE_PATH = path.join(__dirname, "assets", "document-last-page.jpg");
+const DOCUMENT_FOOTER_PATH = path.join(__dirname, "assets", "document-footer.jpg");
 const POPPINS_REGULAR_PATH = path.join(__dirname, "assets", "fonts", "Poppins-Regular.ttf");
 const POPPINS_BOLD_PATH = path.join(__dirname, "assets", "fonts", "Poppins-Bold.ttf");
 
@@ -32,11 +36,15 @@ const COMPANY = {
   website: "https://www.techkeymonk.com/"
 };
 
-function formatCurrency(amount) {
-  return `INR ${Number(amount || 0).toLocaleString("en-IN", {
+function formatAmount(amount) {
+  return Number(amount || 0).toLocaleString("en-IN", {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2
-  })}`;
+  });
+}
+
+function formatCurrency(amount) {
+  return `INR ${formatAmount(amount)}`;
 }
 
 function safeJson(str, fallback) {
@@ -316,14 +324,30 @@ function buildPdfBuffer(docType, record, client) {
       return false;
     };
 
+    // Shared price-column coordinates so table item prices and all summary rows align razor-sharp.
+    const PRICE_MINUS_X = 454;
+    const PRICE_INR_X = 462;
+    const PRICE_NUM_X = 480;
+    const PRICE_NUM_W = 60;
+    const PRICE_RIGHT_X = PRICE_NUM_X + PRICE_NUM_W; // 540
+
+    const drawAlignedPrice = (amount, rowY, { bold = false, color = "#121620", negative = false } = {}) => {
+      doc.fillColor(color).font(bold ? fontBold : fontRegular).fontSize(9);
+      if (negative) {
+        doc.text("-", PRICE_MINUS_X, rowY, { width: 7, align: "right", lineBreak: false });
+      }
+      doc.text("INR", PRICE_INR_X, rowY, { width: 18, align: "left", lineBreak: false });
+      doc.text(formatAmount(amount), PRICE_NUM_X, rowY, { width: PRICE_NUM_W, align: "right", lineBreak: false });
+    };
+
     const drawTableHeader = () => {
       doc.rect(48, y, 499, 24).fill("#121620");
       doc.fillColor("#FFFFFF").fontSize(8.5).font(fontBold);
-      doc.text("S.NO", 56, y + 7, { width: 32 });
-      doc.text("SERVICES", 92, y + 7, { width: 140 });
-      doc.text("DELIVERABLES", 238, y + 7, { width: 160 });
-      doc.text("QTY", 404, y + 7, { width: 40, align: "right" });
-      doc.text("PRICE", 450, y + 7, { width: 90, align: "right" });
+      doc.text("S.NO", 56, y + 7, { width: 32, lineBreak: false });
+      doc.text("SERVICES", 92, y + 7, { width: 140, lineBreak: false });
+      doc.text("DELIVERABLES", 238, y + 7, { width: 160, lineBreak: false });
+      doc.text("QTY", 400, y + 7, { width: 38, align: "right", lineBreak: false });
+      doc.text("PRICE", PRICE_INR_X, y + 7, { width: PRICE_RIGHT_X - PRICE_INR_X, align: "right", lineBreak: false });
       y += 28;
     };
 
@@ -372,8 +396,8 @@ function buildPdfBuffer(docType, record, client) {
         .fontSize(8.5)
         .text(deliverables, 238, y + 4, { width: 160 });
       doc.fillColor("#121620").font(fontRegular).fontSize(9);
-      doc.text(String(qty), 404, y + 4, { width: 40, align: "right" });
-      doc.text(formatCurrency(price), 450, y + 4, { width: 90, align: "right" });
+      doc.text(String(qty), 400, y + 4, { width: 38, align: "right", lineBreak: false });
+      drawAlignedPrice(price, y + 4, { bold: false, color: "#121620" });
       y += rowH + 2;
     });
 
@@ -385,25 +409,25 @@ function buildPdfBuffer(docType, record, client) {
 
     const summaryStartY = y + 12;
     y = summaryStartY;
-    doc.moveTo(315, y).lineTo(547, y).strokeColor("#D0D5DD").stroke();
+    doc.moveTo(315, y).lineTo(PRICE_RIGHT_X, y).strokeColor("#D0D5DD").stroke();
     y += 8;
 
-    const addTotalRow = (label, value, bold = false, color = "#121620", limit = PAGE_BOTTOM) => {
+    const addTotalRow = (label, amount, bold = false, color = "#121620", limit = PAGE_BOTTOM, negative = false) => {
       ensureSpace(18, limit);
-      doc.fillColor(color).font(bold ? fontBold : fontRegular).fontSize(9.5);
-      doc.text(label, 315, y, { width: 115, align: "left", lineBreak: false });
-      doc.text(value, 435, y, { width: 105, align: "right", lineBreak: false });
+      doc.fillColor(color).font(bold ? fontBold : fontRegular).fontSize(9);
+      doc.text(label, 315, y, { width: 135, align: "left", lineBreak: false });
+      drawAlignedPrice(amount, y, { bold, color, negative });
       y += 16;
     };
 
-    addTotalRow("Subtotal", formatCurrency(record.subtotal));
+    addTotalRow("Subtotal", record.subtotal);
     for (const tr of taxRows) {
-      addTotalRow(tr.label, formatCurrency(tr.amount));
+      addTotalRow(tr.label, tr.amount);
     }
     if (Number(record.discount) > 0) {
-      addTotalRow("Discount", `- ${formatCurrency(record.discount)}`);
+      addTotalRow("Discount", record.discount, false, "#121620", PAGE_BOTTOM, true);
     }
-    addTotalRow(hasPlanB ? "Plan A Total Price" : "Total Price", formatCurrency(record.grand_total), true, "#F33A3A");
+    addTotalRow(hasPlanB ? "Plan A Total Price" : "Total Price", record.grand_total, true, "#F33A3A");
 
     if (hasPlanB) {
       const planBTaxCount =
@@ -460,27 +484,27 @@ function buildPdfBuffer(docType, record, client) {
         doc.fillColor("#121620").font(fontBold).fontSize(9).text(itemName, 92, y + 4, { width: 140 });
         doc.fillColor("#555B68").font(fontRegular).fontSize(8.5).text(deliverables, 238, y + 4, { width: 160 });
         doc.fillColor("#121620").font(fontRegular).fontSize(9);
-        doc.text(String(qty), 404, y + 4, { width: 40, align: "right" });
-        doc.text(formatCurrency(price), 450, y + 4, { width: 90, align: "right" });
+        doc.text(String(qty), 400, y + 4, { width: 38, align: "right", lineBreak: false });
+        drawAlignedPrice(price, y + 4, { bold: false, color: "#121620" });
         y += rowH + 2;
       });
 
       y += 10;
-      doc.moveTo(315, y).lineTo(547, y).strokeColor("#D0D5DD").stroke();
+      doc.moveTo(315, y).lineTo(PRICE_RIGHT_X, y).strokeColor("#D0D5DD").stroke();
       y += 8;
-      addTotalRow("Plan B Subtotal", formatCurrency(planB.subtotal || 0), false, "#121620", planBLimit);
-      if (Number(planB.cgstAmount || 0) > 0) addTotalRow(`CGST (${record.cgst_rate || 0}%)`, formatCurrency(planB.cgstAmount), false, "#121620", planBLimit);
-      if (Number(planB.sgstAmount || 0) > 0) addTotalRow(`SGST (${record.sgst_rate || 0}%)`, formatCurrency(planB.sgstAmount), false, "#121620", planBLimit);
-      if (Number(planB.gstAmount || 0) > 0) addTotalRow(`GST (${record.gst_rate || 0}%)`, formatCurrency(planB.gstAmount), false, "#121620", planBLimit);
-      if (Number(planB.discount || 0) > 0) addTotalRow("Discount", `- ${formatCurrency(planB.discount)}`, false, "#121620", planBLimit);
-      addTotalRow("Plan B Total Price", formatCurrency(planB.grandTotal || 0), true, "#2563EB", planBLimit);
+      addTotalRow("Plan B Subtotal", planB.subtotal || 0, false, "#121620", planBLimit);
+      if (Number(planB.cgstAmount || 0) > 0) addTotalRow(`CGST (${record.cgst_rate || 0}%)`, planB.cgstAmount, false, "#121620", planBLimit);
+      if (Number(planB.sgstAmount || 0) > 0) addTotalRow(`SGST (${record.sgst_rate || 0}%)`, planB.sgstAmount, false, "#121620", planBLimit);
+      if (Number(planB.gstAmount || 0) > 0) addTotalRow(`GST (${record.gst_rate || 0}%)`, planB.gstAmount, false, "#121620", planBLimit);
+      if (Number(planB.discount || 0) > 0) addTotalRow("Discount", planB.discount, false, "#121620", planBLimit, true);
+      addTotalRow("Plan B Total Price", planB.grandTotal || 0, true, "#2563EB", planBLimit);
     }
 
     if (hasPaid) {
       const paidAmt = Number(record.paid_amount || 0);
       const remainingAmt = Math.max(0, +(Number(record.grand_total || 0) - paidAmt).toFixed(2));
-      addTotalRow("Paid Amount", formatCurrency(paidAmt), false, "#067647");
-      addTotalRow("Remaining Amount", formatCurrency(remainingAmt), true, remainingAmt > 0 ? "#F33A3A" : "#067647");
+      addTotalRow("Paid Amount", paidAmt, false, "#067647");
+      addTotalRow("Remaining Amount", remainingAmt, true, remainingAmt > 0 ? "#F33A3A" : "#067647");
     }
 
     const totalsEndY = y;
@@ -597,8 +621,13 @@ function buildPdfBuffer(docType, record, client) {
 async function buildDocxBuffer(docType, record, client) {
   const items = safeJson(record.items_json, []);
   const planB = safeJson(record.plan_b_json, null);
-  const isQuotationDoc = docType.toLowerCase() === "quotation";
-  const hasPlanB = Boolean(isQuotationDoc && planB && planB.enabled && Array.isArray(planB.items) && planB.items.length > 0);
+  const isQuotation = docType.toLowerCase() === "quotation";
+  const hasPlanB = Boolean(isQuotation && planB && planB.enabled && Array.isArray(planB.items) && planB.items.length > 0);
+  const isProforma = docType.toLowerCase() === "pro forma invoice" || record.invoice_type === "PROFORMA";
+  const isFinalInvoice =
+    docType.toLowerCase() === "invoice" ||
+    docType.toLowerCase() === "tax invoice" ||
+    record.invoice_type === "FINAL";
   const docNumber = record.quotation_number || record.invoice_number;
   const docDate = record.quotation_date || record.invoice_date;
   const secondaryLabel = record.validity_date ? "Valid Date" : "Due Date";
@@ -606,63 +635,417 @@ async function buildDocxBuffer(docType, record, client) {
   const fromInfo = resolveFromAddress(record);
   const billTo = resolveBillTo(record, client);
   const termsList = resolveTermsList(record);
+  const bank = resolveBankDetails(record);
   const taxRows = buildTaxRows(record);
+  const hasPaid = record.paid_amount !== undefined && record.paid_amount !== null;
 
-  const makeCell = (text, bold = false, align = AlignmentType.LEFT) =>
+  const useQuotationBg = (isQuotation || isProforma || isFinalInvoice) && fs.existsSync(QUOTATION_BG_PATH);
+  const useFooterImage = (isQuotation || isProforma || isFinalInvoice) && fs.existsSync(DOCUMENT_FOOTER_PATH);
+
+  // Exact A4 geometry matching buildPdfBuffer (1pt = 20 twips, content width = 499pt = 9980 twips)
+  const CONTENT_W = 9980;
+  const COL_W = { sno: 880, service: 2920, deliverables: 3320, qty: 900, inr: 520, amount: 1440 };
+  const SUMMARY_W = { spacer: 5340, label: 2680, inr: 520, amount: 1440 };
+
+  const noneBorder = { style: BorderStyle.NONE, size: 0, color: "FFFFFF" };
+  const noTableBorders = {
+    top: noneBorder,
+    bottom: noneBorder,
+    left: noneBorder,
+    right: noneBorder,
+    insideHorizontal: noneBorder,
+    insideVertical: noneBorder
+  };
+  const cellNoBorders = { top: noneBorder, bottom: noneBorder, left: noneBorder, right: noneBorder };
+  const summaryTopRule = {
+    top: { style: BorderStyle.SINGLE, size: 4, color: "D0D5DD" },
+    bottom: noneBorder,
+    left: noneBorder,
+    right: noneBorder
+  };
+
+  const makeHeaderCell = (text, width, align = AlignmentType.LEFT, columnSpan = 1, padLeft = 100, padRight = 100) =>
     new TableCell({
-      margins: { top: 100, bottom: 100, left: 120, right: 120 },
+      columnSpan,
+      width: { size: width, type: WidthType.DXA },
+      verticalAlign: VerticalAlign.CENTER,
+      shading: { type: ShadingType.CLEAR, color: "auto", fill: "121620" },
+      borders: cellNoBorders,
+      margins: { top: 100, bottom: 100, left: padLeft, right: padRight },
       children: [
         new Paragraph({
           alignment: align,
-          children: [new TextRun({ text: String(text), bold, font: "Poppins", size: 20 })]
+          spacing: { before: 0, after: 0 },
+          children: [new TextRun({ text, bold: true, font: "Poppins", size: 17, color: "FFFFFF" })]
         })
       ]
     });
 
-  const rows = [
-    new TableRow({
+  const makeItemTable = (list) => {
+    const headerRow = new TableRow({
+      tableHeader: true,
+      cantSplit: true,
       children: [
-        makeCell("S.No", true),
-        makeCell("Services", true),
-        makeCell("Deliverables", true),
-        makeCell("Qty", true, AlignmentType.RIGHT),
-        makeCell("Price", true, AlignmentType.RIGHT)
+        makeHeaderCell("S.NO", COL_W.sno, AlignmentType.LEFT, 1, 140, 60),
+        makeHeaderCell("SERVICES", COL_W.service, AlignmentType.LEFT, 1, 60, 60),
+        makeHeaderCell("DELIVERABLES", COL_W.deliverables, AlignmentType.LEFT, 1, 60, 60),
+        makeHeaderCell("QTY", COL_W.qty, AlignmentType.RIGHT, 1, 40, 120),
+        makeHeaderCell("PRICE", COL_W.inr + COL_W.amount, AlignmentType.RIGHT, 2, 40, 140)
       ]
-    }),
-    ...items.map((item, idx) => {
+    });
+
+    const dataRows = list.map((item, idx) => {
       const qty = Number(item.qty || 1);
       const price = Number(item.unitPrice || 0);
+      const fill = idx % 2 === 1 ? "F8F9FB" : "FFFFFF";
+      const shading = { type: ShadingType.CLEAR, color: "auto", fill };
+      const cell = (text, width, { bold = false, color = "121620", size = 18, align = AlignmentType.LEFT, padLeft = 60, padRight = 60 } = {}) =>
+        new TableCell({
+          width: { size: width, type: WidthType.DXA },
+          verticalAlign: VerticalAlign.TOP,
+          shading,
+          borders: cellNoBorders,
+          margins: { top: 90, bottom: 90, left: padLeft, right: padRight },
+          children: [
+            new Paragraph({
+              alignment: align,
+              spacing: { before: 0, after: 0 },
+              children: [new TextRun({ text: String(text), bold, font: "Poppins", size, color })]
+            })
+          ]
+        });
+
       return new TableRow({
+        cantSplit: true,
         children: [
-          makeCell(idx + 1),
-          makeCell(item.name || "Service", true),
-          makeCell(item.deliverables || item.description || "-"),
-          makeCell(qty, false, AlignmentType.RIGHT),
-          makeCell(formatCurrency(price), false, AlignmentType.RIGHT)
+          cell(idx + 1, COL_W.sno, { padLeft: 140 }),
+          cell(item.name || "Service", COL_W.service, { bold: true }),
+          cell(item.deliverables || item.description || "—", COL_W.deliverables, { color: "555B68", size: 17 }),
+          cell(qty, COL_W.qty, { align: AlignmentType.RIGHT, padLeft: 40, padRight: 120 }),
+          cell("INR", COL_W.inr, { align: AlignmentType.LEFT, padLeft: 40, padRight: 0 }),
+          cell(formatAmount(price), COL_W.amount, { align: AlignmentType.RIGHT, padLeft: 20, padRight: 140 })
         ]
       });
-    })
+    });
+
+    return new Table({
+      width: { size: CONTENT_W, type: WidthType.DXA },
+      layout: TableLayoutType.FIXED,
+      columnWidths: [COL_W.sno, COL_W.service, COL_W.deliverables, COL_W.qty, COL_W.inr, COL_W.amount],
+      borders: noTableBorders,
+      rows: [headerRow, ...dataRows]
+    });
+  };
+
+  const makeSummaryTable = (summaryRows) =>
+    new Table({
+      width: { size: CONTENT_W, type: WidthType.DXA },
+      layout: TableLayoutType.FIXED,
+      columnWidths: [SUMMARY_W.spacer, SUMMARY_W.label, SUMMARY_W.inr, SUMMARY_W.amount],
+      borders: noTableBorders,
+      rows: summaryRows.map((row, idx) => {
+        const borders = idx === 0 ? summaryTopRule : cellNoBorders;
+        const padTop = idx === 0 ? 110 : 35;
+        const color = (row.color || "#121620").replace("#", "");
+        const bold = Boolean(row.bold);
+        const prefix = row.negative ? "- INR" : "INR";
+        return new TableRow({
+          cantSplit: true,
+          children: [
+            new TableCell({
+              width: { size: SUMMARY_W.spacer, type: WidthType.DXA },
+              borders: cellNoBorders,
+              margins: { top: 0, bottom: 0, left: 0, right: 0 },
+              children: [new Paragraph({ spacing: { before: 0, after: 0 }, text: "" })]
+            }),
+            new TableCell({
+              width: { size: SUMMARY_W.label, type: WidthType.DXA },
+              borders,
+              margins: { top: padTop, bottom: 35, left: 0, right: 40 },
+              children: [
+                new Paragraph({
+                  alignment: AlignmentType.LEFT,
+                  spacing: { before: 0, after: 0 },
+                  children: [new TextRun({ text: row.label, bold, font: "Poppins", size: 18, color })]
+                })
+              ]
+            }),
+            new TableCell({
+              width: { size: SUMMARY_W.inr, type: WidthType.DXA },
+              borders,
+              margins: { top: padTop, bottom: 35, left: row.negative ? 0 : 40, right: 0 },
+              children: [
+                new Paragraph({
+                  alignment: row.negative ? AlignmentType.RIGHT : AlignmentType.LEFT,
+                  spacing: { before: 0, after: 0 },
+                  children: [new TextRun({ text: prefix, bold, font: "Poppins", size: 18, color })]
+                })
+              ]
+            }),
+            new TableCell({
+              width: { size: SUMMARY_W.amount, type: WidthType.DXA },
+              borders,
+              margins: { top: padTop, bottom: 35, left: 20, right: 140 },
+              children: [
+                new Paragraph({
+                  alignment: AlignmentType.RIGHT,
+                  spacing: { before: 0, after: 0 },
+                  children: [new TextRun({ text: formatAmount(row.amount), bold, font: "Poppins", size: 18, color })]
+                })
+              ]
+            })
+          ]
+        });
+      })
+    });
+
+  const fromLines = [
+    fromInfo.name,
+    fromInfo.address,
+    fromInfo.phone && `Phone: ${fromInfo.phone}`,
+    fromInfo.email && `E-mail: ${fromInfo.email}`,
+    fromInfo.gst && `GSTIN: ${fromInfo.gst}`
+  ].filter(Boolean);
+  const billLines = [
+    billTo.clientName,
+    billTo.companyName,
+    billTo.address,
+    billTo.phone && `Phone: ${billTo.phone}`,
+    billTo.email && `Email: ${billTo.email}`,
+    record.hsn_code && `HSN Code: ${record.hsn_code}`,
+    billTo.gst && `GSTIN: ${billTo.gst}`
+  ].filter(Boolean);
+  const bankLines = bank
+    ? [
+        bank.accountName && `Account Name: ${bank.accountName}`,
+        bank.accountNo && `Account Number: ${bank.accountNo}`,
+        bank.bankName && `Bank Name: ${bank.bankName}`,
+        bank.ifsc && `IFSC: ${bank.ifsc}`
+      ].filter(Boolean)
+    : [];
+
+  const metaParts = [`Issued Date: ${docDate}`, `${secondaryLabel}: ${secondaryDate}`];
+  if (!isProforma && !isFinalInvoice) {
+    metaParts.push(`Status: ${record.status}`);
+  }
+
+  const planASummaryRows = [
+    { label: "Subtotal", amount: record.subtotal },
+    ...taxRows.map((tr) => ({ label: tr.label, amount: tr.amount })),
+    ...(Number(record.discount) > 0 ? [{ label: "Discount", amount: record.discount, negative: true }] : []),
+    { label: hasPlanB ? "Plan A Total Price" : "Total Price", amount: record.grand_total, bold: true, color: "#F33A3A" }
   ];
 
-  const fromParts = [fromInfo.name, fromInfo.address, fromInfo.phone && `Phone: ${fromInfo.phone}`, fromInfo.email && `E-mail: ${fromInfo.email}`, fromInfo.gst && `GSTIN: ${fromInfo.gst}`].filter(Boolean);
-  const billParts = [billTo.clientName, billTo.companyName, billTo.address, billTo.phone && `Phone: ${billTo.phone}`, billTo.email && `Email: ${billTo.email}`, record.hsn_code && `HSN Code: ${record.hsn_code}`, billTo.gst && `GSTIN: ${billTo.gst}`].filter(Boolean);
-  const bank = resolveBankDetails(record);
-  const isQuotation = docType.toLowerCase() === "quotation";
-  const isProforma = docType.toLowerCase() === "pro forma invoice" || record.invoice_type === "PROFORMA";
-  const isFinalInvoice =
-    docType.toLowerCase() === "invoice" ||
-    docType.toLowerCase() === "tax invoice" ||
-    record.invoice_type === "FINAL";
-  const useQuotationBg = (isQuotation || isProforma || isFinalInvoice) && fs.existsSync(QUOTATION_BG_PATH);
+  if (!hasPlanB && hasPaid) {
+    const paidAmt = Number(record.paid_amount || 0);
+    const remainingAmt = Math.max(0, +(Number(record.grand_total || 0) - paidAmt).toFixed(2));
+    planASummaryRows.push(
+      { label: "Paid Amount", amount: paidAmt, color: "#067647" },
+      { label: "Remaining Amount", amount: remainingAmt, bold: true, color: remainingAmt > 0 ? "#F33A3A" : "#067647" }
+    );
+  }
+
+  const planBSummaryRows = hasPlanB
+    ? [
+        { label: "Plan B Subtotal", amount: planB.subtotal || 0 },
+        ...(Number(planB.cgstAmount || 0) > 0 ? [{ label: `CGST (${record.cgst_rate || 0}%)`, amount: planB.cgstAmount }] : []),
+        ...(Number(planB.sgstAmount || 0) > 0 ? [{ label: `SGST (${record.sgst_rate || 0}%)`, amount: planB.sgstAmount }] : []),
+        ...(Number(planB.gstAmount || 0) > 0 ? [{ label: `GST (${record.gst_rate || 0}%)`, amount: planB.gstAmount }] : []),
+        ...(Number(planB.discount || 0) > 0 ? [{ label: "Discount", amount: planB.discount, negative: true }] : []),
+        { label: "Plan B Total Price", amount: planB.grandTotal || 0, bold: true, color: "#2563EB" }
+      ]
+    : [];
+
+  const addressTable = new Table({
+    width: { size: CONTENT_W, type: WidthType.DXA },
+    layout: TableLayoutType.FIXED,
+    columnWidths: [5440, 4540],
+    borders: noTableBorders,
+    rows: [
+      new TableRow({
+        cantSplit: true,
+        children: [
+          new TableCell({
+            width: { size: 5440, type: WidthType.DXA },
+            borders: cellNoBorders,
+            margins: { top: 0, bottom: 0, left: 0, right: 200 },
+            children: [
+              new Paragraph({
+                spacing: { before: 0, after: 60 },
+                children: [new TextRun({ text: "FROM ADDRESS", bold: true, font: "Poppins", size: 20, color: "121620" })]
+              }),
+              ...(fromLines.length > 0 ? fromLines : ["—"]).map(
+                (line) =>
+                  new Paragraph({
+                    spacing: { before: 0, after: 30 },
+                    children: [new TextRun({ text: line, font: "Poppins", size: 18, color: "555B68" })]
+                  })
+              )
+            ]
+          }),
+          new TableCell({
+            width: { size: 4540, type: WidthType.DXA },
+            borders: cellNoBorders,
+            margins: { top: 0, bottom: 0, left: 0, right: 0 },
+            children: [
+              new Paragraph({
+                spacing: { before: 0, after: 60 },
+                children: [new TextRun({ text: "BILL TO", bold: true, font: "Poppins", size: 20, color: "121620" })]
+              }),
+              ...(billLines.length > 0 ? billLines : ["—"]).map(
+                (line) =>
+                  new Paragraph({
+                    spacing: { before: 0, after: 30 },
+                    children: [new TextRun({ text: line, font: "Poppins", size: 18, color: "555B68" })]
+                  })
+              )
+            ]
+          })
+        ]
+      })
+    ]
+  });
+
+  const children = [
+    ...(useQuotationBg
+      ? [
+          new Paragraph({
+            alignment: AlignmentType.CENTER,
+            spacing: { before: 0, after: 40 },
+            children: [new TextRun({ text: docType.toUpperCase(), bold: true, font: "Poppins", size: 32, color: "F33A3A" })]
+          }),
+          new Paragraph({
+            alignment: AlignmentType.CENTER,
+            spacing: { before: 0, after: 30 },
+            children: [new TextRun({ text: `#${docNumber}`, bold: true, font: "Poppins", size: 18, color: "121620" })]
+          }),
+          new Paragraph({
+            alignment: AlignmentType.CENTER,
+            spacing: { before: 0, after: 220 },
+            children: [new TextRun({ text: metaParts.join("   |   "), font: "Poppins", size: 17, color: "555B68" })]
+          })
+        ]
+      : [
+          new Paragraph({
+            spacing: { before: 0, after: 40 },
+            children: [
+              new TextRun({ text: `${fromInfo.name || COMPANY.name} — ${docType.toUpperCase()}`, bold: true, font: "Poppins", size: 30, color: "121620" })
+            ]
+          }),
+          new Paragraph({
+            spacing: { before: 0, after: 180 },
+            children: [new TextRun({ text: `#${docNumber}   |   ${metaParts.join("   |   ")}`, font: "Poppins", size: 17, color: "555B68" })]
+          })
+        ]),
+    addressTable,
+    new Paragraph({ spacing: { before: 0, after: 160 }, text: "" }),
+    ...(hasPlanB
+      ? [
+          new Paragraph({
+            keepNext: true,
+            spacing: { before: 0, after: 80 },
+            children: [new TextRun({ text: "PLAN A", bold: true, font: "Poppins", size: 22, color: "F33A3A" })]
+          })
+        ]
+      : []),
+    makeItemTable(items),
+    new Paragraph({ spacing: { before: 0, after: 140 }, text: "" }),
+    makeSummaryTable(planASummaryRows),
+    ...(hasPlanB
+      ? [
+          new Paragraph({ spacing: { before: 0, after: 200 }, text: "" }),
+          new Paragraph({
+            keepNext: true,
+            spacing: { before: 0, after: 80 },
+            children: [new TextRun({ text: "PLAN B", bold: true, font: "Poppins", size: 22, color: "2563EB" })]
+          }),
+          makeItemTable(planB.items),
+          new Paragraph({ spacing: { before: 0, after: 140 }, text: "" }),
+          makeSummaryTable(planBSummaryRows),
+          ...(hasPaid
+            ? [
+                makeSummaryTable([
+                  { label: "Paid Amount", amount: Number(record.paid_amount || 0), color: "#067647" },
+                  {
+                    label: "Remaining Amount",
+                    amount: Math.max(0, +(Number(record.grand_total || 0) - Number(record.paid_amount || 0)).toFixed(2)),
+                    bold: true,
+                    color: Number(record.grand_total || 0) - Number(record.paid_amount || 0) > 0 ? "#F33A3A" : "#067647"
+                  }
+                ])
+              ]
+            : [])
+        ]
+      : []),
+    ...(termsList.length > 0
+      ? [
+          new Paragraph({
+            keepNext: true,
+            spacing: { before: 260, after: 60 },
+            children: [new TextRun({ text: "Terms & Conditions", bold: true, font: "Poppins", size: 18, color: "121620" })]
+          }),
+          ...termsList.map(
+            (point, idx) =>
+              new Paragraph({
+                spacing: { before: 0, after: 35 },
+                children: [new TextRun({ text: `${idx + 1}. ${point}`, font: "Poppins", size: 16, color: "555B68" })]
+              })
+          )
+        ]
+      : []),
+    ...(bankLines.length > 0
+      ? [
+          new Paragraph({
+            keepNext: true,
+            spacing: { before: termsList.length > 0 ? 180 : 260, after: 60 },
+            children: [new TextRun({ text: "Bank Details", bold: true, font: "Poppins", size: 18, color: "121620" })]
+          }),
+          ...bankLines.map(
+            (bLine) =>
+              new Paragraph({
+                spacing: { before: 0, after: 30 },
+                children: [new TextRun({ text: bLine, font: "Poppins", size: 16, color: "555B68" })]
+              })
+          )
+        ]
+      : []),
+    // Anchor the ending footer image on the final paragraph so it renders ONLY on the last page (matching PDF).
+    ...(useFooterImage
+      ? [
+          new Paragraph({
+            spacing: { before: 0, after: 0 },
+            children: [
+              new ImageRun({
+                type: "jpg",
+                data: fs.readFileSync(DOCUMENT_FOOTER_PATH),
+                transformation: { width: 794, height: 283 },
+                floating: {
+                  horizontalPosition: {
+                    relative: HorizontalPositionRelativeFrom.PAGE,
+                    offset: 0
+                  },
+                  verticalPosition: {
+                    relative: VerticalPositionRelativeFrom.PAGE,
+                    offset: 8001000 // 630pt in EMU (matches PDF FOOTER_START_Y = 630)
+                  },
+                  behindDocument: true
+                }
+              })
+            ]
+          })
+        ]
+      : [])
+  ];
 
   const sectionConfig = {
-    properties: useQuotationBg
-      ? {
-          page: {
-            margin: { top: 2600, bottom: 3200, left: 900, right: 900 }
-          }
-        }
-      : undefined,
+    properties: {
+      page: {
+        size: { width: 11906, height: 16838 }, // A4 (595.28 x 841.89 pt)
+        margin: useQuotationBg
+          ? { top: 3040, bottom: useFooterImage ? 4260 : 1200, left: 960, right: 960, header: 0, footer: 0 }
+          : { top: 960, bottom: 960, left: 960, right: 960 }
+      }
+    },
     headers: useQuotationBg
       ? {
           default: new Header({
@@ -691,173 +1074,8 @@ async function buildDocxBuffer(docType, record, client) {
           })
         }
       : undefined,
-    children: [
-          new Paragraph({
-            children: [
-              new TextRun({ text: `${fromInfo.name || COMPANY.name} — ${docType.toUpperCase()}`, bold: true, font: "Poppins", size: 32, color: "121620" })
-            ]
-          }),
-          new Paragraph({
-            children: [
-              new TextRun({
-                text: `Document #: ${docNumber}   |   Issued Date: ${docDate}   |   ${secondaryLabel}: ${secondaryDate}${!isProforma && !isFinalInvoice ? `   |   Status: ${record.status}` : ""}`,
-                font: "Poppins",
-                size: 20,
-                color: "555B68"
-              })
-            ]
-          }),
-          new Paragraph({ text: "" }),
-          new Paragraph({
-            children: [new TextRun({ text: "From Address: ", bold: true, font: "Poppins" }), new TextRun({ text: fromParts.join(" | ") || "—", font: "Poppins" })]
-          }),
-          new Paragraph({
-            children: [
-              new TextRun({ text: "Bill To: ", bold: true, font: "Poppins" }),
-              new TextRun({ text: billParts.join(" | ") || "—", font: "Poppins" })
-            ]
-          }),
-          new Paragraph({ text: "" }),
-          new Table({
-            width: { size: 100, type: WidthType.PERCENTAGE },
-            borders: {
-              top: { style: BorderStyle.SINGLE, size: 1, color: "D0D5DD" },
-              bottom: { style: BorderStyle.SINGLE, size: 1, color: "D0D5DD" },
-              left: { style: BorderStyle.SINGLE, size: 1, color: "D0D5DD" },
-              right: { style: BorderStyle.SINGLE, size: 1, color: "D0D5DD" }
-            },
-            rows
-          }),
-          new Paragraph({ text: "" }),
-          new Paragraph({
-            alignment: AlignmentType.RIGHT,
-            children: [new TextRun({ text: `Subtotal: ${formatCurrency(record.subtotal)}`, font: "Poppins", size: 20 })]
-          }),
-          ...taxRows.map(
-            (tr) =>
-              new Paragraph({
-                alignment: AlignmentType.RIGHT,
-                children: [new TextRun({ text: `${tr.label}: ${formatCurrency(tr.amount)}`, font: "Poppins", size: 20 })]
-              })
-          ),
-          new Paragraph({
-            alignment: AlignmentType.RIGHT,
-            children: [new TextRun({ text: `Discount: ${formatCurrency(record.discount)}`, font: "Poppins", size: 20 })]
-          }),
-          new Paragraph({
-            alignment: AlignmentType.RIGHT,
-            children: [new TextRun({ text: `${hasPlanB ? "Plan A Total Price" : "Total Price"}: ${formatCurrency(record.grand_total)}`, bold: true, font: "Poppins", size: 20, color: "F33A3A" })]
-          }),
-          ...(hasPlanB
-            ? [
-                new Paragraph({ text: "" }),
-                new Paragraph({
-                  children: [new TextRun({ text: "PLAN B", bold: true, font: "Poppins", size: 24, color: "2563EB" })]
-                }),
-                new Table({
-                  width: { size: 100, type: WidthType.PERCENTAGE },
-                  borders: {
-                    top: { style: BorderStyle.SINGLE, size: 1, color: "D0D5DD" },
-                    bottom: { style: BorderStyle.SINGLE, size: 1, color: "D0D5DD" },
-                    left: { style: BorderStyle.SINGLE, size: 1, color: "D0D5DD" },
-                    right: { style: BorderStyle.SINGLE, size: 1, color: "D0D5DD" }
-                  },
-                  rows: [
-                    new TableRow({
-                      children: [
-                        makeCell("S.No", true),
-                        makeCell("Services", true),
-                        makeCell("Deliverables", true),
-                        makeCell("Qty", true, AlignmentType.RIGHT),
-                        makeCell("Price", true, AlignmentType.RIGHT)
-                      ]
-                    }),
-                    ...planB.items.map((item, idx) =>
-                      new TableRow({
-                        children: [
-                          makeCell(idx + 1),
-                          makeCell(item.name || "Service", true),
-                          makeCell(item.deliverables || item.description || "-"),
-                          makeCell(Number(item.qty || 1), false, AlignmentType.RIGHT),
-                          makeCell(formatCurrency(Number(item.unitPrice || 0)), false, AlignmentType.RIGHT)
-                        ]
-                      })
-                    )
-                  ]
-                }),
-                new Paragraph({ text: "" }),
-                new Paragraph({
-                  alignment: AlignmentType.RIGHT,
-                  children: [new TextRun({ text: `Plan B Subtotal: ${formatCurrency(planB.subtotal || 0)}`, font: "Poppins", size: 20 })]
-                }),
-                new Paragraph({
-                  alignment: AlignmentType.RIGHT,
-                  children: [new TextRun({ text: `Plan B Total Price: ${formatCurrency(planB.grandTotal || 0)}`, bold: true, font: "Poppins", size: 20, color: "2563EB" })]
-                })
-              ]
-            : []),
-          ...(record.paid_amount !== undefined && record.paid_amount !== null
-            ? (() => {
-                const paidAmt = Number(record.paid_amount || 0);
-                const remainingAmt = Math.max(0, +(Number(record.grand_total || 0) - paidAmt).toFixed(2));
-                return [
-                  new Paragraph({
-                    alignment: AlignmentType.RIGHT,
-                    children: [new TextRun({ text: `Paid Amount: ${formatCurrency(paidAmt)}`, font: "Poppins", size: 20, color: "067647" })]
-                  }),
-                  new Paragraph({
-                    alignment: AlignmentType.RIGHT,
-                    children: [
-                      new TextRun({
-                        text: `Remaining Amount: ${formatCurrency(remainingAmt)}`,
-                        bold: true,
-                        font: "Poppins",
-                        size: 20,
-                        color: remainingAmt > 0 ? "F33A3A" : "067647"
-                      })
-                    ]
-                  })
-                ];
-              })()
-            : []),
-          new Paragraph({ text: "" }),
-          new Paragraph({
-            children: [new TextRun({ text: "Terms & Conditions:", bold: true, font: "Poppins" })]
-          }),
-          ...(termsList.length > 0
-            ? termsList.map(
-                (point, idx) =>
-                  new Paragraph({
-                    children: [new TextRun({ text: `${idx + 1}. ${point}`, font: "Poppins", size: 20 })]
-                  })
-              )
-            : [
-                new Paragraph({
-                  children: [new TextRun({ text: "1. Standard Techkey Monk terms apply.", font: "Poppins", size: 20 })]
-                })
-              ]),
-          ...(bank
-            ? [
-                new Paragraph({ text: "" }),
-                new Paragraph({
-                  children: [new TextRun({ text: "Bank Details:", bold: true, font: "Poppins" })]
-                }),
-                ...(bank.accountName
-                  ? [new Paragraph({ children: [new TextRun({ text: `Account Name: ${bank.accountName}`, font: "Poppins", size: 20 })] })]
-                  : []),
-                ...(bank.accountNo
-                  ? [new Paragraph({ children: [new TextRun({ text: `Account Number: ${bank.accountNo}`, font: "Poppins", size: 20 })] })]
-                  : []),
-                ...(bank.bankName
-                  ? [new Paragraph({ children: [new TextRun({ text: `Bank Name: ${bank.bankName}`, font: "Poppins", size: 20 })] })]
-                  : []),
-                ...(bank.ifsc
-                  ? [new Paragraph({ children: [new TextRun({ text: `IFSC: ${bank.ifsc}`, font: "Poppins", size: 20 })] })]
-                  : [])
-              ]
-            : [])
-        ]
-      };
+    children
+  };
 
   const wordDoc = new Document({
     sections: [sectionConfig]
