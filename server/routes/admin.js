@@ -131,7 +131,7 @@ router.get("/dashboard", (req, res) => {
       outstandingRevenue,
       pendingQuotations,
       totalQuotations: quotations.length,
-      generatedInvoices: invoices.length
+      generatedInvoices: invoices.filter((i) => i.invoice_type !== "PROFORMA").length
     },
     officeGeofence: getOfficeSettings(),
     currentClientIp: getClientIp(req)
