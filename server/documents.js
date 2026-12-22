@@ -390,8 +390,33 @@ function buildPdfBuffer(docType, record, client) {
     addTotalRow(hasPlanB ? "Plan A Total Price" : "Total Price", formatCurrency(record.grand_total), true, "#F33A3A");
 
     if (hasPlanB) {
-      y += 14;
-      ensureSpace(76);
+      const planBTaxCount =
+        (Number(planB.cgstAmount || 0) > 0 ? 1 : 0) +
+        (Number(planB.sgstAmount || 0) > 0 ? 1 : 0) +
+        (Number(planB.gstAmount || 0) > 0 ? 1 : 0);
+      const planBTotalRows = 2 + planBTaxCount + (Number(planB.discount || 0) > 0 ? 1 : 0);
+      const planBTotalsH = 10 + 8 + planBTotalRows * 16;
+
+      const measureItemRowH = (item) => {
+        const itemName = item.name || "Service";
+        const deliverables = item.deliverables || item.description || "—";
+        doc.font(fontBold).fontSize(9);
+        const nameH = doc.heightOfString(itemName, { width: 140 });
+        doc.font(fontRegular).fontSize(8.5);
+        const delivH = doc.heightOfString(deliverables, { width: 160 });
+        return Math.max(24, Math.ceil(Math.max(nameH, delivH)) + 12);
+      };
+
+      const planBRowHeights = planB.items.map(measureItemRowH);
+      const planBItemsH = planBRowHeights.reduce((sum, h) => sum + h + 2, 0);
+      const planBFullBlockH = 18 + 28 + planBItemsH + planBTotalsH;
+
+      // Keep Plan B heading, table, items, and total calculations together on the same page whenever possible.
+      const brokeForPlanB = ensureSpace(14 + planBFullBlockH);
+      if (!brokeForPlanB) {
+        y += 14;
+      }
+
       doc.fillColor("#2563EB").fontSize(11).font(fontBold).text("PLAN B", 48, y);
       y += 18;
       drawTableHeader();
@@ -401,14 +426,12 @@ function buildPdfBuffer(docType, record, client) {
         const price = Number(item.unitPrice || 0);
         const itemName = item.name || "Service";
         const deliverables = item.deliverables || item.description || "—";
+        const rowH = planBRowHeights[idx];
+        const isLastItem = idx === planB.items.length - 1;
+        // If Plan B spans more than one page, carry its last row with the totals so totals are never orphaned.
+        const neededH = isLastItem ? rowH + 2 + planBTotalsH : rowH + 4;
 
-        doc.font(fontBold).fontSize(9);
-        const nameH = doc.heightOfString(itemName, { width: 140 });
-        doc.font(fontRegular).fontSize(8.5);
-        const delivH = doc.heightOfString(deliverables, { width: 160 });
-        const rowH = Math.max(24, Math.ceil(Math.max(nameH, delivH)) + 12);
-
-        if (ensureSpace(rowH + 4)) {
+        if (ensureSpace(neededH)) {
           drawTableHeader();
         }
         if (idx % 2 === 1) {
@@ -423,11 +446,9 @@ function buildPdfBuffer(docType, record, client) {
         y += rowH + 2;
       });
 
-      const planBTotalRows = 2 + taxRows.length + (Number(planB.discount || record.discount || 0) > 0 ? 1 : 0);
-      ensureSpace(planBTotalRows * 19 + 28);
-      y += 12;
-      doc.moveTo(315, y).lineTo(547, y).strokeColor("#D0D5DD").stroke();
       y += 10;
+      doc.moveTo(315, y).lineTo(547, y).strokeColor("#D0D5DD").stroke();
+      y += 8;
       addTotalRow("Plan B Subtotal", formatCurrency(planB.subtotal || 0));
       if (Number(planB.cgstAmount || 0) > 0) addTotalRow(`CGST (${record.cgst_rate || 0}%)`, formatCurrency(planB.cgstAmount));
       if (Number(planB.sgstAmount || 0) > 0) addTotalRow(`SGST (${record.sgst_rate || 0}%)`, formatCurrency(planB.sgstAmount));
