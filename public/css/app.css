@@ -3362,3 +3362,55 @@ body:has(.app-shell) {
   overscroll-behavior-x: contain;
   overscroll-behavior-y: auto;
 }
+
+/* Forgot password link & OTP reset form */
+.forgot-password-row {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 0.2rem;
+}
+
+.forgot-password-link {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--color-accent);
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  transition: opacity var(--transition-fast);
+}
+
+.forgot-password-link:hover {
+  text-decoration: underline;
+  opacity: 0.85;
+}
+
+.forgot-password-link:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+
+.auth-inline-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-top: 0.15rem;
+}
+
+.form-success {
+  background-color: rgba(16, 185, 129, 0.12);
+  color: #067647;
+  padding: 0.6rem 0.85rem;
+  border-radius: var(--radius-sm);
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.otp-input {
+  text-align: center;
+  letter-spacing: 0.45em;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}

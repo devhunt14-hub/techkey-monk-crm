@@ -16,7 +16,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <meta name="apple-mobile-web-app-title" content="TKM CRM">
   <link rel="apple-touch-icon" href="/assets/tkm-192.png">
-  <link rel="stylesheet" href="/css/app.css?v=20261221-12">
+  <link rel="stylesheet" href="/css/app.css?v=20261222-1">
 </head>
 
 <body>
@@ -58,11 +58,53 @@
           <div class="form-group">
             <label for="login-password">Password</label>
             <input type="password" id="login-password" placeholder="Enter your password" required>
+            <div class="forgot-password-row">
+              <button type="button" id="forgot-password-btn" class="forgot-password-link">Forgot password?</button>
+            </div>
           </div>
           <div id="login-error" class="form-error" hidden></div>
           <button type="submit" class="btn btn-primary btn-full auth-submit-btn">
             Sign in <span class="btn-arrow">&rarr;</span>
           </button>
+        </form>
+
+        <form id="forgot-form" class="stack-form" hidden>
+          <div class="form-group">
+            <label for="forgot-identifier">Username or email</label>
+            <input type="text" id="forgot-identifier" placeholder="Enter your username or email" required>
+          </div>
+          <div id="forgot-error" class="form-error" hidden></div>
+          <div id="forgot-success" class="form-success" hidden></div>
+          <button type="submit" id="forgot-send-btn" class="btn btn-primary btn-full">
+            Send 6-digit OTP
+          </button>
+          <div class="auth-inline-actions">
+            <button type="button" id="forgot-back-btn" class="forgot-password-link">&larr; Back to Sign in</button>
+          </div>
+        </form>
+
+        <form id="reset-form" class="stack-form" hidden>
+          <div class="form-group">
+            <label for="reset-otp">6-digit OTP</label>
+            <input type="text" id="reset-otp" class="otp-input" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" placeholder="000000" required>
+          </div>
+          <div class="form-group">
+            <label for="reset-new-password">New password</label>
+            <input type="password" id="reset-new-password" minlength="6" placeholder="At least 6 characters" required>
+          </div>
+          <div class="form-group">
+            <label for="reset-confirm-password">Confirm new password</label>
+            <input type="password" id="reset-confirm-password" minlength="6" placeholder="Re-enter new password" required>
+          </div>
+          <div id="reset-error" class="form-error" hidden></div>
+          <div id="reset-success" class="form-success" hidden></div>
+          <button type="submit" id="reset-submit-btn" class="btn btn-primary btn-full">
+            Reset Password
+          </button>
+          <div class="auth-inline-actions">
+            <button type="button" id="reset-resend-btn" class="forgot-password-link">Resend OTP</button>
+            <button type="button" id="reset-back-btn" class="forgot-password-link">&larr; Back to Sign in</button>
+          </div>
         </form>
 
         <p class="auth-help-text">Trouble signing in? Contact your workspace admin.</p>
@@ -72,7 +114,7 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="/js/api.js?v=20261221-1"></script>
+  <script src="/js/api.js?v=20261222-1"></script>
   <script>
     window.TKM.bootLoginPage();
   </script>

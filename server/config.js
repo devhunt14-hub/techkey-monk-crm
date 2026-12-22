@@ -38,6 +38,11 @@ module.exports = {
   TURSO_DATABASE_URL: process.env.TURSO_DATABASE_URL || "",
   TURSO_AUTH_TOKEN: process.env.TURSO_AUTH_TOKEN || "",
 
+  SMTP_USER: (process.env.SMTP_USER || "").trim(),
+  SMTP_PASS: (process.env.SMTP_PASS || "").replace(/\s+/g, ""),
+  SMTP_FROM_NAME: (process.env.SMTP_FROM_NAME || "LeadNote").trim(),
+  RESET_OTP_RECIPIENT: (process.env.RESET_OTP_RECIPIENT || "").trim(),
+
   // Secrets (dev fallback only allowed outside production)
   SESSION_SECRET:
     process.env.TKM_SESSION_SECRET ||
