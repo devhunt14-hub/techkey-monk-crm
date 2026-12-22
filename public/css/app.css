@@ -3364,6 +3364,13 @@ body:has(.app-shell) {
 }
 
 /* Forgot password link & OTP reset form */
+.stack-form[hidden],
+.form-error[hidden],
+.form-success[hidden],
+[hidden] {
+  display: none !important;
+}
+
 .forgot-password-row {
   display: flex;
   justify-content: flex-end;

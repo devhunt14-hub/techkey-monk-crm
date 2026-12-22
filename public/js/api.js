@@ -923,158 +923,6 @@
     const password = document.getElementById("login-password");
     const errorBox = document.getElementById("login-error");
 
-    const forgotBtn = document.getElementById("forgot-password-btn");
-    const forgotForm = document.getElementById("forgot-form");
-    const forgotIdentifier = document.getElementById("forgot-identifier");
-    const forgotError = document.getElementById("forgot-error");
-    const forgotSuccess = document.getElementById("forgot-success");
-    const forgotSendBtn = document.getElementById("forgot-send-btn");
-    const forgotBackBtn = document.getElementById("forgot-back-btn");
-
-    const resetForm = document.getElementById("reset-form");
-    const resetOtp = document.getElementById("reset-otp");
-    const resetNewPw = document.getElementById("reset-new-password");
-    const resetConfirmPw = document.getElementById("reset-confirm-password");
-    const resetError = document.getElementById("reset-error");
-    const resetSuccess = document.getElementById("reset-success");
-    const resetSubmitBtn = document.getElementById("reset-submit-btn");
-    const resetResendBtn = document.getElementById("reset-resend-btn");
-    const resetBackBtn = document.getElementById("reset-back-btn");
-
-    let activeResetIdentifier = "";
-
-    const showAuthPanel = (panel) => {
-      form.hidden = panel !== "login";
-      if (forgotForm) forgotForm.hidden = panel !== "forgot";
-      if (resetForm) resetForm.hidden = panel !== "reset";
-      errorBox.hidden = true;
-      if (forgotError) forgotError.hidden = true;
-      if (forgotSuccess) forgotSuccess.hidden = true;
-      if (resetError) resetError.hidden = true;
-      if (resetSuccess) resetSuccess.hidden = true;
-    };
-
-    const requestResetOtp = async (targetIdentifier, btnEl, errEl, okEl) => {
-      errEl.hidden = true;
-      if (okEl) okEl.hidden = true;
-      const cleanId = String(targetIdentifier || "").trim();
-      if (!cleanId) {
-        errEl.textContent = "Please enter your username or email.";
-        errEl.hidden = false;
-        return false;
-      }
-      const prevLabel = btnEl.textContent;
-      btnEl.disabled = true;
-      btnEl.textContent = "Sending OTP...";
-      try {
-        const res = await request("/api/auth/forgot-password", {
-          method: "POST",
-          body: JSON.stringify({ identifier: cleanId })
-        });
-        activeResetIdentifier = cleanId;
-        showAuthPanel("reset");
-        if (resetSuccess) {
-          resetSuccess.textContent = res.message || "A 6-digit OTP has been sent to the recovery email.";
-          resetSuccess.hidden = false;
-        }
-        if (resetOtp) {
-          resetOtp.value = "";
-          resetOtp.focus();
-        }
-        toast("6-digit OTP sent.");
-        return true;
-      } catch (err) {
-        errEl.textContent = err.message || "Failed to send OTP.";
-        errEl.hidden = false;
-        return false;
-      } finally {
-        btnEl.disabled = false;
-        btnEl.textContent = prevLabel;
-      }
-    };
-
-    if (forgotBtn && forgotForm) {
-      forgotBtn.addEventListener("click", () => {
-        forgotIdentifier.value = identifier.value.trim();
-        showAuthPanel("forgot");
-        forgotIdentifier.focus();
-      });
-    }
-    if (forgotBackBtn) {
-      forgotBackBtn.addEventListener("click", () => showAuthPanel("login"));
-    }
-    if (resetBackBtn) {
-      resetBackBtn.addEventListener("click", () => showAuthPanel("login"));
-    }
-    if (forgotForm) {
-      forgotForm.addEventListener("submit", (e) => {
-        e.preventDefault();
-        requestResetOtp(forgotIdentifier.value, forgotSendBtn, forgotError, forgotSuccess);
-      });
-    }
-    if (resetResendBtn) {
-      resetResendBtn.addEventListener("click", () => {
-        requestResetOtp(activeResetIdentifier || forgotIdentifier.value || identifier.value, resetResendBtn, resetError, resetSuccess);
-      });
-    }
-    if (resetOtp) {
-      resetOtp.addEventListener("input", () => {
-        resetOtp.value = resetOtp.value.replace(/\D/g, "").slice(0, 6);
-      });
-    }
-    if (resetForm) {
-      resetForm.addEventListener("submit", async (e) => {
-        e.preventDefault();
-        resetError.hidden = true;
-        resetSuccess.hidden = true;
-        const otpVal = String(resetOtp.value || "").trim();
-        const newPw = String(resetNewPw.value || "");
-        const confirmPw = String(resetConfirmPw.value || "");
-        if (!/^\d{6}$/.test(otpVal)) {
-          resetError.textContent = "Please enter a valid 6-digit OTP.";
-          resetError.hidden = false;
-          return;
-        }
-        if (newPw.trim().length < 6) {
-          resetError.textContent = "New password must be at least 6 characters.";
-          resetError.hidden = false;
-          return;
-        }
-        if (newPw !== confirmPw) {
-          resetError.textContent = "New passwords do not match.";
-          resetError.hidden = false;
-          return;
-        }
-        const prevLabel = resetSubmitBtn.textContent;
-        resetSubmitBtn.disabled = true;
-        resetSubmitBtn.textContent = "Resetting...";
-        try {
-          const res = await request("/api/auth/reset-password", {
-            method: "POST",
-            body: JSON.stringify({
-              identifier: activeResetIdentifier || forgotIdentifier.value || identifier.value,
-              otp: otpVal,
-              newPassword: newPw
-            })
-          });
-          identifier.value = activeResetIdentifier || identifier.value;
-          password.value = "";
-          resetOtp.value = "";
-          resetNewPw.value = "";
-          resetConfirmPw.value = "";
-          showAuthPanel("login");
-          toast(res.message || "Password reset successfully. Sign in now.");
-          password.focus();
-        } catch (err) {
-          resetError.textContent = err.message || "Failed to reset password.";
-          resetError.hidden = false;
-        } finally {
-          resetSubmitBtn.disabled = false;
-          resetSubmitBtn.textContent = prevLabel;
-        }
-      });
-    }
-
     document.querySelectorAll(".demo-pill").forEach((btn) => {
       btn.addEventListener("click", () => {
         identifier.value = btn.dataset.user;
@@ -1635,6 +1483,104 @@
 
   window.addEventListener("scroll", closeDownloadMenu, true);
 
+  async function bootForgotPasswordPage() {
+    syncUiFont();
+    try {
+      const { user } = await request("/api/auth/me");
+      if (user && user.role === "ADMIN") {
+        window.location.replace("/admin");
+        return;
+      }
+    } catch {
+      // Not authenticated; continue with OTP login
+    }
+
+    const form = document.getElementById("otp-login-form");
+    const otpInput = document.getElementById("otp-code");
+    const statusSub = document.getElementById("otp-status-sub");
+    const errorBox = document.getElementById("otp-error");
+    const successBox = document.getElementById("otp-success");
+    const submitBtn = document.getElementById("otp-submit-btn");
+    const resendBtn = document.getElementById("otp-resend-btn");
+
+    const sendOtp = async (isResend = false) => {
+      errorBox.hidden = true;
+      successBox.hidden = true;
+      if (resendBtn) resendBtn.disabled = true;
+      if (statusSub) {
+        statusSub.textContent = isResend
+          ? "Sending a new 6-digit OTP..."
+          : "Sending a 6-digit OTP to the registered recovery email...";
+      }
+      try {
+        const res = await request("/api/auth/forgot-password", {
+          method: "POST",
+          body: JSON.stringify({})
+        });
+        const msg = res.message || "A 6-digit OTP has been sent to the registered recovery email.";
+        if (statusSub) statusSub.textContent = msg;
+        successBox.textContent = msg;
+        successBox.hidden = false;
+        if (isResend) toast("New 6-digit OTP sent.");
+      } catch (err) {
+        const msg = err.message || "Failed to send OTP.";
+        if (statusSub) statusSub.textContent = "Enter your 6-digit OTP to open the Admin Portal.";
+        errorBox.textContent = msg;
+        errorBox.hidden = false;
+      } finally {
+        if (resendBtn) resendBtn.disabled = false;
+        if (otpInput) otpInput.focus();
+      }
+    };
+
+    if (otpInput) {
+      otpInput.addEventListener("input", () => {
+        otpInput.value = otpInput.value.replace(/\D/g, "").slice(0, 6);
+      });
+    }
+
+    if (resendBtn) {
+      resendBtn.addEventListener("click", () => sendOtp(true));
+    }
+
+    if (form) {
+      form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        errorBox.hidden = true;
+        successBox.hidden = true;
+        const otpVal = String(otpInput.value || "").trim();
+        if (!/^\d{6}$/.test(otpVal)) {
+          errorBox.textContent = "Please enter a valid 6-digit OTP.";
+          errorBox.hidden = false;
+          return;
+        }
+        const prevText = submitBtn.innerHTML;
+        submitBtn.disabled = true;
+        submitBtn.textContent = "Verifying...";
+        try {
+          const { user } = await request("/api/auth/verify-otp-login", {
+            method: "POST",
+            body: JSON.stringify({ otp: otpVal })
+          });
+          try {
+            sessionStorage.setItem("tkm_session_user", JSON.stringify(user));
+          } catch {
+            // Ignore storage errors
+          }
+          window.location.replace("/admin");
+        } catch (err) {
+          errorBox.textContent = err.message || "Invalid OTP.";
+          errorBox.hidden = false;
+          submitBtn.disabled = false;
+          submitBtn.innerHTML = prevText;
+        }
+      });
+    }
+
+    // Automatically send OTP when opening /forgot-password (no username prompt)
+    sendOtp(false);
+  }
+
   window.TKM = {
     state,
     els,
@@ -1673,6 +1619,7 @@
       whatsapp: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"></circle><circle cx="6" cy="12" r="3"></circle><circle cx="18" cy="19" r="3"></circle><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line></svg>`
     },
     bootLoginPage,
+    bootForgotPasswordPage,
     bootRolePage
   };
 })();

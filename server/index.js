@@ -112,6 +112,7 @@ const sendNoCacheHtml = (file) => (req, res) => {
 app.get("/admin", sendNoCacheHtml("admin.html"));
 app.get("/employee", sendNoCacheHtml("employee.html"));
 app.get("/client", sendNoCacheHtml("client.html"));
+app.get("/forgot-password", sendNoCacheHtml("forgot-password.html"));
 app.use(
   express.static(config.PUBLIC_DIR, {
     etag: true,

@@ -203,29 +203,24 @@ router.post("/change-password", requireAuth, (req, res) => {
   res.json({ ok: true, reloginRequired: true });
 });
 
-router.post("/forgot-password", async (req, res) => {
-  const { identifier } = req.body || {};
-  const normalized = String(identifier || "").trim().toLowerCase();
-  if (!normalized || normalized.length > 150) {
-    return res.status(400).json({ error: "Please enter your username or email." });
-  }
+function findActiveAdminUser() {
+  return db.find("users", (u) => u.role === "ADMIN" && u.is_active === 1);
+}
 
-  const user = db.find(
-    "users",
-    (u) =>
-      u.is_active === 1 &&
-      (String(u.username || "").toLowerCase() === normalized ||
-        String(u.email || "").toLowerCase() === normalized)
-  );
+router.post("/forgot-password", async (req, res) => {
+  const user = findActiveAdminUser();
   if (!user) {
-    return res.status(404).json({ error: "No active account found with that username or email." });
+    return res.status(404).json({ error: "No active admin account found." });
   }
 
   const now = Date.now();
   const prev = readOtpRecord();
-  if (prev && prev.lastSentAt && now - prev.lastSentAt < OTP_RESEND_COOLDOWN_MS) {
+  if (prev && prev.userId === user.id && prev.lastSentAt && now - prev.lastSentAt < OTP_RESEND_COOLDOWN_MS) {
     const waitSec = Math.ceil((OTP_RESEND_COOLDOWN_MS - (now - prev.lastSentAt)) / 1000);
-    return res.status(429).json({ error: `Please wait ${waitSec} seconds before requesting another OTP.` });
+    return res.status(429).json({
+      error: `OTP was already sent recently. Please check your email or wait ${waitSec} seconds to resend.`,
+      retryAfterSec: waitSec
+    });
   }
 
   const otp = String(crypto.randomInt(100000, 1000000));
@@ -254,7 +249,7 @@ router.post("/forgot-password", async (req, res) => {
     "PASSWORD_RESET_OTP_SENT",
     "user",
     user.id,
-    "Sent 6-digit password reset OTP email"
+    "Sent 6-digit OTP email for admin login"
   );
 
   res.json({
@@ -263,43 +258,30 @@ router.post("/forgot-password", async (req, res) => {
   });
 });
 
-router.post("/reset-password", (req, res) => {
-  const { identifier, otp, newPassword } = req.body || {};
-  const normalized = String(identifier || "").trim().toLowerCase();
+router.post("/verify-otp-login", (req, res) => {
+  const { otp } = req.body || {};
   const cleanOtp = String(otp || "").trim();
 
-  if (!normalized || !/^\d{6}$/.test(cleanOtp)) {
+  if (!/^\d{6}$/.test(cleanOtp)) {
     return res.status(400).json({ error: "Please enter a valid 6-digit OTP." });
   }
-  if (!newPassword || typeof newPassword !== "string" || newPassword.trim().length < 6) {
-    return res.status(400).json({ error: "New password must be at least 6 non-space characters." });
-  }
-  if (newPassword.length > 200) {
-    return res.status(400).json({ error: "Password is too long." });
-  }
 
-  const user = db.find(
-    "users",
-    (u) =>
-      u.is_active === 1 &&
-      (String(u.username || "").toLowerCase() === normalized ||
-        String(u.email || "").toLowerCase() === normalized)
-  );
+  const user = findActiveAdminUser();
   if (!user) {
-    return res.status(400).json({ error: "Invalid OTP or account." });
+    return res.status(404).json({ error: "No active admin account found." });
   }
 
   const rec = readOtpRecord();
   if (!rec || rec.userId !== user.id || !rec.otpHash || !rec.expiresAt) {
-    return res.status(400).json({ error: "No active OTP found. Please request a new OTP." });
+    return res.status(400).json({ error: "No active OTP found. Please click Resend OTP." });
   }
   if (Date.now() > Number(rec.expiresAt)) {
     writeOtpRecord(null);
-    return res.status(400).json({ error: "OTP has expired. Please request a new OTP." });
+    return res.status(400).json({ error: "OTP has expired. Please click Resend OTP." });
   }
   if (Number(rec.attempts || 0) >= OTP_MAX_ATTEMPTS) {
     writeOtpRecord(null);
-    return res.status(429).json({ error: "Too many invalid OTP attempts. Please request a new OTP." });
+    return res.status(429).json({ error: "Too many invalid OTP attempts. Please click Resend OTP." });
   }
 
   const expected = Buffer.from(String(rec.otpHash), "hex");
@@ -310,7 +292,7 @@ router.post("/reset-password", (req, res) => {
     const nextAttempts = Number(rec.attempts || 0) + 1;
     if (nextAttempts >= OTP_MAX_ATTEMPTS) {
       writeOtpRecord(null);
-      return res.status(429).json({ error: "Too many invalid OTP attempts. Please request a new OTP." });
+      return res.status(429).json({ error: "Too many invalid OTP attempts. Please click Resend OTP." });
     }
     writeOtpRecord({ ...rec, attempts: nextAttempts });
     return res.status(400).json({
@@ -318,18 +300,22 @@ router.post("/reset-password", (req, res) => {
     });
   }
 
-  db.updateById("users", user.id, { password_hash: hashPassword(newPassword) });
-  bumpUserTokenVersion(user.id);
   writeOtpRecord(null);
-  recordAudit(
-    { id: user.id, full_name: user.full_name || user.username, role: user.role },
-    "PASSWORD_RESET_OTP",
-    "user",
-    user.id,
-    "Reset password using 6-digit email OTP"
-  );
-  res.clearCookie("tkm_token", { path: "/" });
-  res.json({ ok: true, message: "Password reset successfully. Please sign in with your new password." });
+  const context = buildUserContext(user);
+  const token = signToken(context);
+
+  recordAudit(context, "LOGIN_OTP", "user", user.id, "Admin signed in via 6-digit email OTP");
+
+  const isHttps = Boolean(config.IS_VERCEL || req.secure || req.headers["x-forwarded-proto"] === "https");
+  res.cookie("tkm_token", token, {
+    httpOnly: true,
+    secure: isHttps,
+    sameSite: "lax",
+    path: "/",
+    maxAge: config.TOKEN_TTL_MS
+  });
+
+  res.json({ user: context });
 });
 
 module.exports = router;
