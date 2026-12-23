@@ -498,8 +498,13 @@
         if (!q) return;
         let items = [];
         let planB = null;
+        let billTo = {};
         try { items = JSON.parse(q.items_json || "[]"); } catch { items = []; }
         try { planB = q.plan_b_json ? JSON.parse(q.plan_b_json) : null; } catch { planB = null; }
+        try { billTo = q.bill_to_json ? JSON.parse(q.bill_to_json) : {}; } catch { billTo = {}; }
+        const clientAddress = (billTo.address || (cache.client && cache.client.address) || "").trim();
+        const clientPhone = (billTo.phone || (cache.client && cache.client.phone) || "").trim();
+        const clientEmail = (billTo.email || (cache.client && cache.client.email) || "").trim();
         const hasPlanB = Boolean(planB && planB.enabled && Array.isArray(planB.items) && planB.items.length > 0);
         const renderTbl = (list, color) => `
           <div class="table-wrap" style="margin-bottom:0.7rem;">
@@ -520,6 +525,13 @@
               <span style="white-space:nowrap;">Issued: ${TKM.esc(q.quotation_date || "—")}</span>
               <span style="white-space:nowrap;">Valid: ${TKM.esc(q.validity_date || "—")}</span>
             </div>
+          </div>
+          <div class="emp-profile-grid" style="margin-bottom:0.85rem;">
+            <div class="emp-profile-field"><span>Client / Company</span><strong>${TKM.esc(billTo.companyName || (cache.client && cache.client.company_name) || "—")}</strong></div>
+            <div class="emp-profile-field"><span>Contact Name</span><strong>${TKM.esc(billTo.clientName || (cache.client && cache.client.client_name) || "—")}</strong></div>
+            <div class="emp-profile-field"><span>Phone</span><strong>${TKM.esc(clientPhone || "—")}</strong></div>
+            <div class="emp-profile-field"><span>Email</span><strong>${TKM.esc(clientEmail || "—")}</strong></div>
+            <div class="emp-profile-field" style="grid-column:1/-1;"><span>Address</span><strong>${TKM.esc(clientAddress || "—")}</strong></div>
           </div>
           ${hasPlanB ? `<h4 class="doc-type-quotation" style="margin-bottom:0.35rem;">Plan A</h4>` : ""}
           ${renderTbl(items, "#dc2626")}

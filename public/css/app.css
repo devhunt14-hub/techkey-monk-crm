@@ -1114,6 +1114,22 @@ button {
   color: var(--color-accent);
 }
 
+.kpi-card.is-money strong {
+  font-size: 1.32rem;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.kpi-card .kpi-sub {
+  display: block;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--color-text-muted);
+  margin-top: 0.2rem;
+  overflow-wrap: anywhere;
+}
+
 .card {
   background-color: #fff;
   border: 1px solid var(--color-border-light);
@@ -2119,6 +2135,10 @@ body.employee-portal .table-actions-inline {
 
   .kpi-card strong {
     font-size: 1.35rem;
+  }
+
+  .kpi-card.is-money strong {
+    font-size: 1.1rem;
   }
 
   .card {

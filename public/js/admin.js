@@ -143,6 +143,12 @@
 
   function renderOverview() {
     const k = cache.dash.kpis;
+    const qPaid = Number(k.quotationTotalPayments ?? 0);
+    const qPending = Number(k.quotationPendingPayments ?? 0);
+    const qTotal = Number(k.quotationTotalAmount ?? 0);
+    const iPaid = Number(k.invoiceTotalPayments ?? 0);
+    const iPending = Number(k.invoicePendingPayments ?? 0);
+    const iTotal = Number(k.invoiceTotalAmount ?? 0);
     TKM.els.contentArea.innerHTML = `
       <div class="kpi-grid">
         <button type="button" class="kpi-card is-clickable" data-nav-tab="employees"><span>Total Employees</span><strong>${k.totalEmployees}</strong></button>
@@ -153,6 +159,24 @@
         <button type="button" class="kpi-card is-clickable" data-nav-tab="attendance"><span>Today Attendance</span><strong>${k.todayAttendanceCount}</strong></button>
         <button type="button" class="kpi-card is-clickable" data-nav-tab="billing"><span>Quotations</span><strong>${k.totalQuotations ?? k.pendingQuotations}</strong></button>
         <button type="button" class="kpi-card is-clickable" data-nav-tab="billing"><span>Invoices</span><strong>${k.generatedInvoices}</strong></button>
+        <button type="button" class="kpi-card is-money is-clickable" data-nav-tab="billing">
+          <span>Quotation Total Payments</span>
+          <strong style="color:#067647;">${TKM.formatINR(qPaid)}</strong>
+          <small class="kpi-sub">Total Quoted: ${TKM.formatINR(qTotal)}</small>
+        </button>
+        <button type="button" class="kpi-card is-money is-clickable" data-nav-tab="billing">
+          <span>Quotation Pending Payments</span>
+          <strong style="color:${qPending > 0 ? "#d92d20" : "#067647"};">${TKM.formatINR(qPending)}</strong>
+        </button>
+        <button type="button" class="kpi-card is-money is-clickable" data-nav-tab="billing">
+          <span>Invoice Total Payments</span>
+          <strong style="color:#067647;">${TKM.formatINR(iPaid)}</strong>
+          <small class="kpi-sub">Total Billed: ${TKM.formatINR(iTotal)}</small>
+        </button>
+        <button type="button" class="kpi-card is-money is-clickable" data-nav-tab="billing">
+          <span>Invoice Pending Payments</span>
+          <strong style="color:${iPending > 0 ? "#d92d20" : "#067647"};">${TKM.formatINR(iPending)}</strong>
+        </button>
       </div>
     `;
 
@@ -2792,7 +2816,7 @@
                           <button type="button" class="table-icon-btn is-whatsapp" data-wa-q="${q.id}" data-tooltip="Share PDF on WhatsApp" title="Share PDF on WhatsApp" aria-label="Share PDF on WhatsApp">${TKM.icons.whatsapp}</button>
                           <button type="button" class="table-icon-btn" data-edit-q="${q.id}" data-tooltip="Edit" title="Edit" aria-label="Edit">${TKM.icons.edit}</button>
                           ${q.status === "Draft" ? `<button type="button" class="table-icon-btn" data-send-q="${q.id}" data-tooltip="Send" title="Send" aria-label="Send">${TKM.icons.send}</button>` : ""}
-                          ${!q.admin_verified ? `<button type="button" class="table-icon-btn" data-proforma="${q.id}" data-tooltip="Convert to Pro Forma" title="Convert to Pro Forma" aria-label="Convert to Pro Forma">${TKM.icons.arrowRight}</button>` : ""}
+                          <button type="button" class="table-icon-btn" data-proforma="${q.id}" data-tooltip="Convert to Pro Forma" title="Convert to Pro Forma" aria-label="Convert to Pro Forma">${TKM.icons.arrowRight}</button>
                           <button type="button" class="table-icon-btn is-danger" data-del-q="${q.id}" data-tooltip="Delete" title="Delete" aria-label="Delete">${TKM.icons.trash}</button>
                         </div>
                       </td>
@@ -2847,7 +2871,7 @@
                   <button type="button" class="table-icon-btn is-whatsapp" data-wa-q="${q.id}" title="Share PDF on WhatsApp" aria-label="Share PDF on WhatsApp">${TKM.icons.whatsapp}</button>
                   <button type="button" class="table-icon-btn" data-edit-q="${q.id}" title="Edit" aria-label="Edit">${TKM.icons.edit}</button>
                   ${q.status === "Draft" ? `<button type="button" class="table-icon-btn" data-send-q="${q.id}" title="Send" aria-label="Send">${TKM.icons.send}</button>` : ""}
-                  ${!q.admin_verified ? `<button type="button" class="table-icon-btn" data-proforma="${q.id}" title="Convert to Pro Forma" aria-label="Convert to Pro Forma">${TKM.icons.arrowRight}</button>` : ""}
+                  <button type="button" class="table-icon-btn" data-proforma="${q.id}" title="Convert to Pro Forma" aria-label="Convert to Pro Forma">${TKM.icons.arrowRight}</button>
                   <button type="button" class="table-icon-btn is-danger" data-del-q="${q.id}" title="Delete" aria-label="Delete" style="margin-left:auto;">${TKM.icons.trash}</button>
                 </div>
               </div>`
@@ -2891,7 +2915,7 @@
                         <button type="button" class="table-icon-btn" data-dl-menu data-pdf-url="/api/billing/invoices/${inv.id}/download/pdf" data-docx-url="/api/billing/invoices/${inv.id}/download/docx" data-tooltip="Download" title="Download" aria-label="Download" aria-haspopup="menu" aria-expanded="false">${TKM.icons.download}</button>
                         <button type="button" class="table-icon-btn is-whatsapp" data-wa-inv="${inv.id}" data-tooltip="Share PDF on WhatsApp" title="Share PDF on WhatsApp" aria-label="Share PDF on WhatsApp">${TKM.icons.whatsapp}</button>
                         <button type="button" class="table-icon-btn" data-edit-inv="${inv.id}" data-tooltip="Edit" title="Edit" aria-label="Edit">${TKM.icons.edit}</button>
-                        ${isProforma && inv.status !== "Paid" ? `<button type="button" class="table-icon-btn" data-final="${inv.id}" data-tooltip="Convert to Final" title="Convert to Final" aria-label="Convert to Final">${TKM.icons.arrowRight}</button>` : ""}
+                        ${isProforma ? `<button type="button" class="table-icon-btn" data-final="${inv.id}" data-tooltip="Convert to Final" title="Convert to Final" aria-label="Convert to Final">${TKM.icons.arrowRight}</button>` : ""}
                         <button type="button" class="table-icon-btn is-danger" data-del-inv="${inv.id}" data-tooltip="Delete" title="Delete" aria-label="Delete">${TKM.icons.trash}</button>
                       </div>
                     </td>
@@ -2936,7 +2960,7 @@
                     <button type="button" class="table-icon-btn" data-dl-menu data-pdf-url="/api/billing/invoices/${inv.id}/download/pdf" data-docx-url="/api/billing/invoices/${inv.id}/download/docx" title="Download" aria-label="Download" aria-haspopup="menu" aria-expanded="false">${TKM.icons.download}</button>
                     <button type="button" class="table-icon-btn is-whatsapp" data-wa-inv="${inv.id}" title="Share PDF on WhatsApp" aria-label="Share PDF on WhatsApp">${TKM.icons.whatsapp}</button>
                     <button type="button" class="table-icon-btn" data-edit-inv="${inv.id}" title="Edit" aria-label="Edit">${TKM.icons.edit}</button>
-                    ${isProforma && inv.status !== "Paid" ? `<button type="button" class="table-icon-btn" data-final="${inv.id}" title="Convert to Final" aria-label="Convert to Final">${TKM.icons.arrowRight}</button>` : ""}
+                    ${isProforma ? `<button type="button" class="table-icon-btn" data-final="${inv.id}" title="Convert to Final" aria-label="Convert to Final">${TKM.icons.arrowRight}</button>` : ""}
                     <button type="button" class="table-icon-btn is-danger" data-del-inv="${inv.id}" title="Delete" aria-label="Delete" style="margin-left:auto;">${TKM.icons.trash}</button>
                   </div>
                 </div>`;
@@ -3489,12 +3513,18 @@
               : { enabled: false, items: [] }
           };
 
-          await TKM.request(isEdit ? `/api/billing/quotations/${q.id}` : "/api/billing/quotations", {
+          const res = await TKM.request(isEdit ? `/api/billing/quotations/${q.id}` : "/api/billing/quotations", {
             method: isEdit ? "PUT" : "POST",
             body: JSON.stringify(payload)
           });
           TKM.closeModal();
-          TKM.toast(isEdit ? "Quotation updated." : "Quotation created.");
+          TKM.toast(
+            isEdit
+              ? "Quotation updated."
+              : res && res.autoCreatedClient
+                ? `Quotation created and added client (${res.autoCreatedClient.clientCode}).`
+                : "Quotation created."
+          );
           await loadAll();
         } catch (err) {
           TKM.toast(err.message);
@@ -3511,6 +3541,8 @@
       const hasPlanB = Boolean(planB && planB.enabled && Array.isArray(planB.items) && planB.items.length > 0);
       const billTo = safeParse(q.bill_to_json, {});
       const termsList = safeParse(q.terms_json, []);
+      const linkedClient = q.client_id ? (cache.clients || []).find((c) => Number(c.id) === Number(q.client_id)) : null;
+      const clientAddress = (billTo.address || q.client_address || (linkedClient && linkedClient.address) || "").trim();
       const renderItemsTable = (list, accentColor) => `
         <div class="table-wrap" style="margin-bottom:0.75rem;">
           <table class="data-table">
@@ -3549,6 +3581,7 @@
           <div class="emp-profile-field"><span>Contact Name</span><strong>${TKM.esc(q.client_name || billTo.clientName || "—")}</strong></div>
           <div class="emp-profile-field"><span>Phone</span><strong>${TKM.esc(billTo.phone || "—")}</strong></div>
           <div class="emp-profile-field"><span>Email</span><strong>${TKM.esc(billTo.email || "—")}</strong></div>
+          <div class="emp-profile-field" style="grid-column:1/-1;"><span>Address</span><strong>${TKM.esc(clientAddress || "—")}</strong></div>
         </div>
         ${hasPlanB ? `<h4 style="margin-bottom:0.4rem;" class="doc-type-quotation">Plan A</h4>` : ""}
         ${renderItemsTable(items, "#dc2626")}

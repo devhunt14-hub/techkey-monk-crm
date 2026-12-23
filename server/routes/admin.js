@@ -105,14 +105,53 @@ router.get("/dashboard", (req, res) => {
 
   let collectedRevenue = 0;
   let outstandingRevenue = 0;
+  let invoiceTotalAmount = 0;
+  let invoiceTotalPayments = 0;
+  let invoicePendingPayments = 0;
+  const linkedInvoicesByQuotation = new Map();
+
   for (const inv of invoices) {
     if (inv.status === "Cancelled") continue;
     const grand = Number(inv.grand_total || 0);
     const paid = Number(inv.paid_amount || 0);
-    collectedRevenue += inv.status === "Paid" ? grand : paid;
+    const effectivePaid = inv.status === "Paid" ? grand : paid;
+    collectedRevenue += effectivePaid;
     if (["Pending Payment", "Partially Paid", "Overdue"].includes(inv.status)) {
       outstandingRevenue += grand - paid;
     }
+
+    if (inv.invoice_type !== "PROFORMA") {
+      invoiceTotalAmount += grand;
+      invoiceTotalPayments += effectivePaid;
+      invoicePendingPayments += Math.max(0, +(grand - effectivePaid).toFixed(2));
+    }
+
+    if (inv.quotation_id !== null && inv.quotation_id !== undefined && inv.quotation_id !== "") {
+      const qid = Number(inv.quotation_id);
+      if (!linkedInvoicesByQuotation.has(qid)) linkedInvoicesByQuotation.set(qid, []);
+      linkedInvoicesByQuotation.get(qid).push(inv);
+    }
+  }
+
+  let quotationTotalAmount = 0;
+  let quotationTotalPayments = 0;
+  let quotationPendingPayments = 0;
+  for (const q of quotations) {
+    if (["Rejected", "Expired", "Cancelled"].includes(q.status)) continue;
+    const qGrand = Number(q.grand_total || 0);
+    const linked = linkedInvoicesByQuotation.get(Number(q.id)) || [];
+    const linkedFinal = linked.filter((inv) => inv.invoice_type !== "PROFORMA");
+    const linkedProforma = linked.filter((inv) => inv.invoice_type === "PROFORMA");
+    // Prefer FINAL invoices over PROFORMA so payments mirrored during conversion are not double-counted.
+    const paySource = linkedFinal.length > 0 ? linkedFinal : linkedProforma;
+    const qPaid = paySource.reduce((sum, inv) => {
+      const g = Number(inv.grand_total || 0);
+      const p = Number(inv.paid_amount || 0);
+      return sum + (inv.status === "Paid" ? g : p);
+    }, 0);
+    quotationTotalAmount += qGrand;
+    quotationTotalPayments += qPaid;
+    quotationPendingPayments += Math.max(0, +(qGrand - qPaid).toFixed(2));
   }
 
   const pendingQuotations = quotations.filter(
@@ -128,8 +167,14 @@ router.get("/dashboard", (req, res) => {
       pendingTasks: tasks.filter((t) => ["Pending", "Accepted", "In Progress"].includes(t.status)).length,
       todayAttendanceCount: todayEmployeeIds.size,
       totalWorkingHours: +(totalMinutes / 60).toFixed(1),
-      collectedRevenue,
-      outstandingRevenue,
+      collectedRevenue: +collectedRevenue.toFixed(2),
+      outstandingRevenue: +outstandingRevenue.toFixed(2),
+      quotationTotalAmount: +quotationTotalAmount.toFixed(2),
+      quotationTotalPayments: +quotationTotalPayments.toFixed(2),
+      quotationPendingPayments: +quotationPendingPayments.toFixed(2),
+      invoiceTotalAmount: +invoiceTotalAmount.toFixed(2),
+      invoiceTotalPayments: +invoiceTotalPayments.toFixed(2),
+      invoicePendingPayments: +invoicePendingPayments.toFixed(2),
       pendingQuotations,
       totalQuotations: quotations.length,
       generatedInvoices: invoices.filter((i) => i.invoice_type !== "PROFORMA").length

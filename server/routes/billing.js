@@ -1,6 +1,7 @@
 const express = require("express");
+const crypto = require("crypto");
 const { db, createNotification, recordAudit, nextCode } = require("../db");
-const { requireAuth, requireRole } = require("../security");
+const { requireAuth, requireRole, hashPassword } = require("../security");
 const { buildPdfBuffer, buildDocxBuffer } = require("../documents");
 const { broadcastEvent } = require("../events");
 
@@ -103,9 +104,10 @@ router.get("/quotations", requireRole("ADMIN", "CLIENT"), (req, res) => {
       const billTo = safeJsonParse(q.bill_to_json, {});
       return {
         ...q,
-        client_name: c ? c.client_name : billTo.clientName || "General / No Client",
-        company_name: c ? c.company_name : billTo.companyName || billTo.clientName || "Standalone Quotation",
-        client_code: c ? c.client_code : "STANDALONE"
+        client_name: c ? c.client_name || billTo.clientName || c.company_name || "General / No Client" : billTo.clientName || "General / No Client",
+        company_name: c ? c.company_name || billTo.companyName || c.client_name || "Standalone Quotation" : billTo.companyName || billTo.clientName || "Standalone Quotation",
+        client_code: c ? c.client_code : "STANDALONE",
+        client_address: (billTo.address || (c && c.address) || "").trim()
       };
     });
   res.json({
@@ -156,8 +158,101 @@ router.post("/quotations", requireRole("ADMIN"), (req, res) => {
   const numErr = validateBillingNumbers(safeItems, taxRate, discount, cgstRate, sgstRate, gstRate);
   if (numErr) return res.status(400).json({ error: numErr });
   const hasClient = clientId !== undefined && clientId !== null && clientId !== "";
-  const client = hasClient ? db.getById("clients", Number(clientId)) : null;
+  let client = hasClient ? db.getById("clients", Number(clientId)) : null;
   if (hasClient && !client) return res.status(404).json({ error: "Client not found." });
+
+  let autoCreatedClient = null;
+  if (!client) {
+    const cleanBillClientName = String((billTo && billTo.clientName) || "").trim();
+    const cleanBillCompanyName = String((billTo && billTo.companyName) || "").trim();
+    const cleanBillPhone = String((billTo && billTo.phone) || "").trim();
+    const cleanBillEmail = String((billTo && billTo.email) || "").trim().toLowerCase();
+    const cleanBillAddress = String((billTo && billTo.address) || "").trim();
+    const hasBillToInfo = Boolean(
+      cleanBillClientName || cleanBillCompanyName || cleanBillPhone || cleanBillEmail || cleanBillAddress
+    );
+
+    if (hasBillToInfo) {
+      const normalizePhone = (val) => String(val || "").replace(/\D+/g, "");
+      const normPhone = normalizePhone(cleanBillPhone);
+      const existingClients = db.all("clients");
+      client =
+        (cleanBillEmail &&
+          existingClients.find((c) => String(c.email || "").trim().toLowerCase() === cleanBillEmail)) ||
+        (cleanBillCompanyName &&
+          normPhone &&
+          existingClients.find(
+            (c) =>
+              String(c.company_name || "").trim().toLowerCase() === cleanBillCompanyName.toLowerCase() &&
+              normalizePhone(c.phone) === normPhone
+          )) ||
+        (cleanBillCompanyName &&
+          !cleanBillPhone &&
+          !cleanBillEmail &&
+          existingClients.find(
+            (c) => String(c.company_name || "").trim().toLowerCase() === cleanBillCompanyName.toLowerCase()
+          )) ||
+        null;
+
+      if (!client) {
+        const clientCode = nextCode("TKM-CL", "clients");
+        const fallbackSlug = `${clientCode.toLowerCase().replace(/[^a-z0-9]/g, "")}_${crypto.randomBytes(2).toString("hex")}`;
+        const finalUsername = `client_${fallbackSlug}`;
+        const emailTaken =
+          cleanBillEmail &&
+          db.find("users", (u) => String(u.email || "").trim().toLowerCase() === cleanBillEmail);
+        const userEmail = cleanBillEmail && !emailTaken ? cleanBillEmail : `${finalUsername}@no-email.local`;
+        const finalPassword = crypto.randomBytes(16).toString("hex");
+        const servicesStr = Array.from(
+          new Set(safeItems.map((it) => String((it && it.name) || "").trim()).filter(Boolean))
+        ).join(", ");
+
+        let createdUserId = null;
+        try {
+          const userRes = db.insert("users", {
+            username: finalUsername,
+            email: userEmail,
+            password_hash: hashPassword(finalPassword),
+            role: "CLIENT",
+            full_name: cleanBillClientName || cleanBillCompanyName || clientCode,
+            is_active: 1
+          });
+          createdUserId = userRes.lastInsertRowid;
+
+          const cRes = db.insert("clients", {
+            user_id: createdUserId,
+            client_code: clientCode,
+            client_name: cleanBillClientName,
+            company_name: cleanBillCompanyName || cleanBillClientName,
+            phone: cleanBillPhone,
+            phone_2: "",
+            email: cleanBillEmail,
+            address: cleanBillAddress,
+            services: servicesStr,
+            photo_url: "",
+            assigned_employee_id: null
+          });
+
+          client = db.getById("clients", cRes.lastInsertRowid);
+          autoCreatedClient = { id: client.id, clientCode: client.client_code };
+          recordAudit(
+            req.user,
+            "CLIENT_ONBOARDED",
+            "client",
+            client.id,
+            `${client.company_name || client.client_name || clientCode} (${clientCode}) [from quotation]`
+          );
+          broadcastEvent("client_updated", {
+            clientId: client.id,
+            summary: `New client added from quotation: ${client.company_name || client.client_name || clientCode}`
+          });
+        } catch (err) {
+          if (createdUserId) db.removeById("users", createdUserId);
+          return res.status(400).json({ error: `Failed to create client from quotation: ${err.message}` });
+        }
+      }
+    }
+  }
 
   const totals = computeTotals(safeItems, taxRate, discount, cgstRate, sgstRate, gstRate);
   const qNum = nextCode("TKM-QT-2026", "quotations");
@@ -208,7 +303,7 @@ router.post("/quotations", requireRole("ADMIN"), (req, res) => {
     updated_at: now
   });
 
-  if (client && initialStatus === "Sent") {
+  if (client && !autoCreatedClient && initialStatus === "Sent") {
     createNotification(
       client.user_id,
       "New Quotation Received",
@@ -219,7 +314,12 @@ router.post("/quotations", requireRole("ADMIN"), (req, res) => {
   recordAudit(req.user, "QUOTATION_CREATED", "quotation", result.lastInsertRowid, qNum);
   broadcastEvent("billing_updated", { quotationId: result.lastInsertRowid });
 
-  res.status(201).json({ ok: true, id: result.lastInsertRowid, quotationNumber: qNum });
+  res.status(201).json({
+    ok: true,
+    id: result.lastInsertRowid,
+    quotationNumber: qNum,
+    ...(autoCreatedClient ? { autoCreatedClient } : {})
+  });
 });
 
 router.put("/quotations/:id", requireRole("ADMIN"), (req, res) => {
@@ -355,14 +455,6 @@ router.post("/quotations/:id/convert-proforma", requireRole("ADMIN"), (req, res)
   const { hsnCode } = req.body || {};
   const trimmedHsn = String(hsnCode || "").trim();
 
-  const existing = db.find(
-    "invoices",
-    (i) => i.quotation_id === quotation.id && i.invoice_type === "PROFORMA"
-  );
-  if (existing) {
-    return res.status(400).json({ error: `Pro Forma Invoice ${existing.invoice_number} already exists.` });
-  }
-
   db.updateById("quotations", quotation.id, {
     admin_verified: 1,
     updated_at: db.nowSql()
@@ -474,7 +566,7 @@ router.post("/invoices/:id/convert-final", requireRole("ADMIN"), (req, res) => {
     updated_at: now
   });
 
-  const client = db.getById("clients", proforma.client_id);
+  const client = proforma.client_id ? db.getById("clients", proforma.client_id) : null;
   if (client) {
     createNotification(
       client.user_id,
