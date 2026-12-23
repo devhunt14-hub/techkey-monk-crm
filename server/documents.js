@@ -75,11 +75,11 @@ function resolveFromAddress(record) {
   };
 }
 
-function resolveBillTo(record, client) {
+function resolveBillTo(record, client, { includeClientCode = true } = {}) {
   const raw = safeJson(record.bill_to_json, null);
   if (raw && Object.keys(raw).length > 0) {
     const syncedClientName = client && client.client_name
-      ? `${client.client_name}${client.client_code ? ` (${client.client_code})` : ""}`
+      ? `${client.client_name}${includeClientCode && client.client_code ? ` (${client.client_code})` : ""}`
       : (raw.clientName || "").trim();
     const syncedCompanyName = client && client.company_name
       ? client.company_name
@@ -95,7 +95,9 @@ function resolveBillTo(record, client) {
   }
   if (client) {
     return {
-      clientName: client.client_name ? `${client.client_name}${client.client_code ? ` (${client.client_code})` : ""}` : "",
+      clientName: client.client_name
+        ? `${client.client_name}${includeClientCode && client.client_code ? ` (${client.client_code})` : ""}`
+        : "",
       companyName: client.company_name || "",
       phone: client.phone || "",
       email: client.email || "",
@@ -171,7 +173,8 @@ function buildPdfBuffer(docType, record, client) {
       record.invoice_type === "FINAL";
 
     const fromInfo = resolveFromAddress(record);
-    const billTo = resolveBillTo(record, client);
+    const billTo = resolveBillTo(record, client, { includeClientCode: !isQuotation });
+    const showCurrencyPrefix = !isQuotation;
     const useQuotationBg = (isQuotation || isProforma || isFinalInvoice) && fs.existsSync(QUOTATION_BG_PATH);
 
     const hasPoppins = fs.existsSync(POPPINS_REGULAR_PATH) && fs.existsSync(POPPINS_BOLD_PATH);
@@ -333,11 +336,16 @@ function buildPdfBuffer(docType, record, client) {
 
     const drawAlignedPrice = (amount, rowY, { bold = false, color = "#121620", negative = false } = {}) => {
       doc.fillColor(color).font(bold ? fontBold : fontRegular).fontSize(9);
-      if (negative) {
-        doc.text("-", PRICE_MINUS_X, rowY, { width: 7, align: "right", lineBreak: false });
+      if (showCurrencyPrefix) {
+        if (negative) {
+          doc.text("-", PRICE_MINUS_X, rowY, { width: 7, align: "right", lineBreak: false });
+        }
+        doc.text("INR", PRICE_INR_X, rowY, { width: 18, align: "left", lineBreak: false });
+        doc.text(formatAmount(amount), PRICE_NUM_X, rowY, { width: PRICE_NUM_W, align: "right", lineBreak: false });
+      } else {
+        const value = negative ? `-${formatAmount(amount)}` : formatAmount(amount);
+        doc.text(value, PRICE_INR_X, rowY, { width: PRICE_RIGHT_X - PRICE_INR_X, align: "right", lineBreak: false });
       }
-      doc.text("INR", PRICE_INR_X, rowY, { width: 18, align: "left", lineBreak: false });
-      doc.text(formatAmount(amount), PRICE_NUM_X, rowY, { width: PRICE_NUM_W, align: "right", lineBreak: false });
     };
 
     const drawTableHeader = () => {
@@ -633,7 +641,8 @@ async function buildDocxBuffer(docType, record, client) {
   const secondaryLabel = record.validity_date ? "Valid Date" : "Due Date";
   const secondaryDate = record.validity_date || record.due_date || "-";
   const fromInfo = resolveFromAddress(record);
-  const billTo = resolveBillTo(record, client);
+  const billTo = resolveBillTo(record, client, { includeClientCode: !isQuotation });
+  const showCurrencyPrefix = !isQuotation;
   const termsList = resolveTermsList(record);
   const bank = resolveBankDetails(record);
   const taxRows = buildTaxRows(record);
@@ -682,6 +691,7 @@ async function buildDocxBuffer(docType, record, client) {
     });
 
   const makeItemTable = (list) => {
+    const priceColW = COL_W.inr + COL_W.amount;
     const headerRow = new TableRow({
       tableHeader: true,
       cantSplit: true,
@@ -690,7 +700,7 @@ async function buildDocxBuffer(docType, record, client) {
         makeHeaderCell("SERVICES", COL_W.service, AlignmentType.LEFT, 1, 60, 60),
         makeHeaderCell("DELIVERABLES", COL_W.deliverables, AlignmentType.LEFT, 1, 60, 60),
         makeHeaderCell("QTY", COL_W.qty, AlignmentType.RIGHT, 1, 40, 120),
-        makeHeaderCell("PRICE", COL_W.inr + COL_W.amount, AlignmentType.RIGHT, 2, 40, 140)
+        makeHeaderCell("PRICE", priceColW, AlignmentType.RIGHT, showCurrencyPrefix ? 2 : 1, 40, 140)
       ]
     });
 
@@ -715,6 +725,13 @@ async function buildDocxBuffer(docType, record, client) {
           ]
         });
 
+      const priceCells = showCurrencyPrefix
+        ? [
+            cell("INR", COL_W.inr, { align: AlignmentType.LEFT, padLeft: 40, padRight: 0 }),
+            cell(formatAmount(price), COL_W.amount, { align: AlignmentType.RIGHT, padLeft: 20, padRight: 140 })
+          ]
+        : [cell(formatAmount(price), priceColW, { align: AlignmentType.RIGHT, padLeft: 40, padRight: 140 })];
+
       return new TableRow({
         cantSplit: true,
         children: [
@@ -722,8 +739,7 @@ async function buildDocxBuffer(docType, record, client) {
           cell(item.name || "Service", COL_W.service, { bold: true }),
           cell(item.deliverables || item.description || "—", COL_W.deliverables, { color: "555B68", size: 17 }),
           cell(qty, COL_W.qty, { align: AlignmentType.RIGHT, padLeft: 40, padRight: 120 }),
-          cell("INR", COL_W.inr, { align: AlignmentType.LEFT, padLeft: 40, padRight: 0 }),
-          cell(formatAmount(price), COL_W.amount, { align: AlignmentType.RIGHT, padLeft: 20, padRight: 140 })
+          ...priceCells
         ]
       });
     });
@@ -731,17 +747,22 @@ async function buildDocxBuffer(docType, record, client) {
     return new Table({
       width: { size: CONTENT_W, type: WidthType.DXA },
       layout: TableLayoutType.FIXED,
-      columnWidths: [COL_W.sno, COL_W.service, COL_W.deliverables, COL_W.qty, COL_W.inr, COL_W.amount],
+      columnWidths: showCurrencyPrefix
+        ? [COL_W.sno, COL_W.service, COL_W.deliverables, COL_W.qty, COL_W.inr, COL_W.amount]
+        : [COL_W.sno, COL_W.service, COL_W.deliverables, COL_W.qty, priceColW],
       borders: noTableBorders,
       rows: [headerRow, ...dataRows]
     });
   };
 
-  const makeSummaryTable = (summaryRows) =>
-    new Table({
+  const makeSummaryTable = (summaryRows) => {
+    const priceColW = SUMMARY_W.inr + SUMMARY_W.amount;
+    return new Table({
       width: { size: CONTENT_W, type: WidthType.DXA },
       layout: TableLayoutType.FIXED,
-      columnWidths: [SUMMARY_W.spacer, SUMMARY_W.label, SUMMARY_W.inr, SUMMARY_W.amount],
+      columnWidths: showCurrencyPrefix
+        ? [SUMMARY_W.spacer, SUMMARY_W.label, SUMMARY_W.inr, SUMMARY_W.amount]
+        : [SUMMARY_W.spacer, SUMMARY_W.label, priceColW],
       borders: noTableBorders,
       rows: summaryRows.map((row, idx) => {
         const borders = idx === 0 ? summaryTopRule : cellNoBorders;
@@ -749,6 +770,49 @@ async function buildDocxBuffer(docType, record, client) {
         const color = (row.color || "#121620").replace("#", "");
         const bold = Boolean(row.bold);
         const prefix = row.negative ? "- INR" : "INR";
+        const amountText = !showCurrencyPrefix && row.negative ? `-${formatAmount(row.amount)}` : formatAmount(row.amount);
+        const valueCells = showCurrencyPrefix
+          ? [
+              new TableCell({
+                width: { size: SUMMARY_W.inr, type: WidthType.DXA },
+                borders,
+                margins: { top: padTop, bottom: 35, left: row.negative ? 0 : 40, right: 0 },
+                children: [
+                  new Paragraph({
+                    alignment: row.negative ? AlignmentType.RIGHT : AlignmentType.LEFT,
+                    spacing: { before: 0, after: 0 },
+                    children: [new TextRun({ text: prefix, bold, font: "Poppins", size: 18, color })]
+                  })
+                ]
+              }),
+              new TableCell({
+                width: { size: SUMMARY_W.amount, type: WidthType.DXA },
+                borders,
+                margins: { top: padTop, bottom: 35, left: 20, right: 140 },
+                children: [
+                  new Paragraph({
+                    alignment: AlignmentType.RIGHT,
+                    spacing: { before: 0, after: 0 },
+                    children: [new TextRun({ text: formatAmount(row.amount), bold, font: "Poppins", size: 18, color })]
+                  })
+                ]
+              })
+            ]
+          : [
+              new TableCell({
+                width: { size: priceColW, type: WidthType.DXA },
+                borders,
+                margins: { top: padTop, bottom: 35, left: 40, right: 140 },
+                children: [
+                  new Paragraph({
+                    alignment: AlignmentType.RIGHT,
+                    spacing: { before: 0, after: 0 },
+                    children: [new TextRun({ text: amountText, bold, font: "Poppins", size: 18, color })]
+                  })
+                ]
+              })
+            ];
+
         return new TableRow({
           cantSplit: true,
           children: [
@@ -770,34 +834,12 @@ async function buildDocxBuffer(docType, record, client) {
                 })
               ]
             }),
-            new TableCell({
-              width: { size: SUMMARY_W.inr, type: WidthType.DXA },
-              borders,
-              margins: { top: padTop, bottom: 35, left: row.negative ? 0 : 40, right: 0 },
-              children: [
-                new Paragraph({
-                  alignment: row.negative ? AlignmentType.RIGHT : AlignmentType.LEFT,
-                  spacing: { before: 0, after: 0 },
-                  children: [new TextRun({ text: prefix, bold, font: "Poppins", size: 18, color })]
-                })
-              ]
-            }),
-            new TableCell({
-              width: { size: SUMMARY_W.amount, type: WidthType.DXA },
-              borders,
-              margins: { top: padTop, bottom: 35, left: 20, right: 140 },
-              children: [
-                new Paragraph({
-                  alignment: AlignmentType.RIGHT,
-                  spacing: { before: 0, after: 0 },
-                  children: [new TextRun({ text: formatAmount(row.amount), bold, font: "Poppins", size: 18, color })]
-                })
-              ]
-            })
+            ...valueCells
           ]
         });
       })
     });
+  };
 
   const fromLines = [
     fromInfo.name,
