@@ -161,8 +161,8 @@
         <button type="button" class="kpi-card is-clickable" data-nav-tab="billing"><span>Invoices</span><strong>${k.generatedInvoices}</strong></button>
         <button type="button" class="kpi-card is-money is-clickable" data-nav-tab="billing">
           <span>Quotation Total Payments</span>
-          <strong style="color:#067647;">${TKM.formatINR(qPaid)}</strong>
-          <small class="kpi-sub">Total Quoted: ${TKM.formatINR(qTotal)}</small>
+          <strong>${TKM.formatINR(qTotal)}</strong>
+          <small class="kpi-sub">Collected: ${TKM.formatINR(qPaid)}</small>
         </button>
         <button type="button" class="kpi-card is-money is-clickable" data-nav-tab="billing">
           <span>Quotation Pending Payments</span>
@@ -170,8 +170,11 @@
         </button>
         <button type="button" class="kpi-card is-money is-clickable" data-nav-tab="billing">
           <span>Invoice Total Payments</span>
+          <strong>${TKM.formatINR(iTotal)}</strong>
+        </button>
+        <button type="button" class="kpi-card is-money is-clickable" data-nav-tab="billing">
+          <span>Invoice Collected</span>
           <strong style="color:#067647;">${TKM.formatINR(iPaid)}</strong>
-          <small class="kpi-sub">Total Billed: ${TKM.formatINR(iTotal)}</small>
         </button>
         <button type="button" class="kpi-card is-money is-clickable" data-nav-tab="billing">
           <span>Invoice Pending Payments</span>
