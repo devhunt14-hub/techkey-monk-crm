@@ -298,7 +298,7 @@ function buildPdfBuffer(docType, record, client) {
     // Align with the actual top of "Regards," in document-last-page.jpg (~635pt) with zero Y-shift
     // so the watermark stays seamlessly aligned with quotation-bg.png.
     const FOOTER_START_Y = 630;
-    const LAST_PAGE_BOTTOM = hasEndingFooter ? FOOTER_START_Y - 10 : useQuotationBg ? 745 : 775;
+    const LAST_PAGE_BOTTOM = hasEndingFooter ? FOOTER_START_Y - 4 : useQuotationBg ? 745 : 775;
     // Intermediate pages (without the ending footer) can use the full printable height so Plan B
     // flows right beneath Plan A without leaving a large empty gap at the bottom of page 1.
     const BODY_PAGE_BOTTOM = useQuotationBg ? 775 : 775;
@@ -412,18 +412,71 @@ function buildPdfBuffer(docType, record, client) {
     // Totals
     const taxRows = buildTaxRows(record);
     const hasPaid = record.paid_amount !== undefined && record.paid_amount !== null;
+    const allSummaryAmounts = [
+      record.subtotal,
+      ...taxRows.map((tr) => tr.amount),
+      Number(record.discount) > 0 ? record.discount : 0,
+      record.grand_total,
+      ...(hasPlanB
+        ? [
+            planB.subtotal || 0,
+            planB.cgstAmount || 0,
+            planB.sgstAmount || 0,
+            planB.gstAmount || 0,
+            planB.discount || 0,
+            planB.grandTotal || 0
+          ]
+        : []),
+      ...(hasPaid
+        ? [
+            Number(record.paid_amount || 0),
+            Math.max(0, +(Number(record.grand_total || 0) - Number(record.paid_amount || 0)).toFixed(2))
+          ]
+        : [])
+    ];
+    const allSummaryLabels = [
+      "Subtotal",
+      ...taxRows.map((tr) => tr.label),
+      ...(Number(record.discount) > 0 ? ["Discount"] : []),
+      hasPlanB ? "Plan A Total Price" : "Total Price",
+      ...(hasPlanB
+        ? [
+            "Plan B Subtotal",
+            ...(Number(planB.cgstAmount || 0) > 0 ? [`CGST (${record.cgst_rate || 0}%)`] : []),
+            ...(Number(planB.sgstAmount || 0) > 0 ? [`SGST (${record.sgst_rate || 0}%)`] : []),
+            ...(Number(planB.gstAmount || 0) > 0 ? [`GST (${record.gst_rate || 0}%)`] : []),
+            ...(Number(planB.discount || 0) > 0 ? ["Discount"] : []),
+            "Plan B Total Price"
+          ]
+        : []),
+      ...(hasPaid ? ["Paid Amount", "Remaining Amount"] : [])
+    ];
+    doc.font(fontBold).fontSize(9);
+    const maxAmountW = Math.max(...allSummaryAmounts.map((a) => doc.widthOfString(formatAmount(a))), 36);
+    const maxLabelW = Math.max(...allSummaryLabels.map((l) => doc.widthOfString(l)), 40);
+    const hasDiscountRow =
+      Number(record.discount) > 0 || (hasPlanB && Number(planB.discount || 0) > 0);
+    const SUMMARY_LABEL_RIGHT_X = showCurrencyPrefix
+      ? hasDiscountRow
+        ? PRICE_MINUS_X - 10
+        : PRICE_INR_X - 12
+      : PRICE_RIGHT_X - maxAmountW - (hasDiscountRow ? 18 : 14);
+    const SUMMARY_LABEL_W = Math.ceil(maxLabelW) + 6;
+    const SUMMARY_LABEL_X = SUMMARY_LABEL_RIGHT_X - SUMMARY_LABEL_W;
+    const SUMMARY_RULE_X = Math.max(315, SUMMARY_LABEL_X - 2);
+
     const totalRowsCount = 2 + taxRows.length + (Number(record.discount) > 0 ? 1 : 0) + (hasPaid ? 2 : 0);
     ensureSpace(totalRowsCount * 16 + 22);
 
     const summaryStartY = y + 12;
     y = summaryStartY;
-    doc.moveTo(315, y).lineTo(PRICE_RIGHT_X, y).strokeColor("#D0D5DD").stroke();
+    doc.moveTo(SUMMARY_RULE_X, y).lineTo(PRICE_RIGHT_X, y).strokeColor("#D0D5DD").stroke();
     y += 8;
 
     const addTotalRow = (label, amount, bold = false, color = "#121620", limit = PAGE_BOTTOM, negative = false) => {
       ensureSpace(18, limit);
       doc.fillColor(color).font(bold ? fontBold : fontRegular).fontSize(9);
-      doc.text(label, 315, y, { width: 135, align: "left", lineBreak: false });
+      doc.text(label, SUMMARY_LABEL_X, y, { width: SUMMARY_LABEL_W, align: "right", lineBreak: false });
       drawAlignedPrice(amount, y, { bold, color, negative });
       y += 16;
     };
@@ -498,7 +551,7 @@ function buildPdfBuffer(docType, record, client) {
       });
 
       y += 10;
-      doc.moveTo(315, y).lineTo(PRICE_RIGHT_X, y).strokeColor("#D0D5DD").stroke();
+      doc.moveTo(SUMMARY_RULE_X, y).lineTo(PRICE_RIGHT_X, y).strokeColor("#D0D5DD").stroke();
       y += 8;
       addTotalRow("Plan B Subtotal", planB.subtotal || 0, false, "#121620", planBLimit);
       if (Number(planB.cgstAmount || 0) > 0) addTotalRow(`CGST (${record.cgst_rate || 0}%)`, planB.cgstAmount, false, "#121620", planBLimit);
@@ -521,7 +574,19 @@ function buildPdfBuffer(docType, record, client) {
     // Measure Terms & Conditions + Bank Details so we give them generous space BELOW totals whenever
     // they fit cleanly on the current page, only falling back beside Totals when needed to stay on 1 page.
 
-    const estimateNotesHeight = (width) => {
+    const estimateBankHeight = (width) => {
+      if (bankLines.length === 0) return 0;
+      let h = 0;
+      doc.font(fontBold).fontSize(9);
+      h += doc.heightOfString("Bank Details", { width }) + 3;
+      doc.font(fontRegular).fontSize(8);
+      bankLines.forEach((bLine) => {
+        h += doc.heightOfString(bLine, { width }) + 1.2;
+      });
+      return h;
+    };
+
+    const estimateNotesHeight = (width, bankGap = 10) => {
       let h = 0;
       if (termsList.length > 0) {
         doc.font(fontBold).fontSize(9);
@@ -532,26 +597,38 @@ function buildPdfBuffer(docType, record, client) {
         });
       }
       if (bankLines.length > 0) {
-        if (h > 0) h += 10;
-        doc.font(fontBold).fontSize(9);
-        h += doc.heightOfString("Bank Details", { width }) + 3;
-        doc.font(fontRegular).fontSize(8);
-        bankLines.forEach((bLine) => {
-          h += doc.heightOfString(bLine, { width }) + 1.2;
-        });
+        if (h > 0) h += bankGap;
+        h += estimateBankHeight(width);
       }
       return h;
     };
 
-    const TERMS_GAP_BELOW_TOTALS = 20;
-    const fullNotesH = estimateNotesHeight(499);
-    const canPlaceFullWidthBelow =
+    let termsGap = 20;
+    let bankGap = 10;
+    const fullNotesDefaultH = estimateNotesHeight(499, bankGap);
+    const fullNotesTightH = estimateNotesHeight(499, 8);
+    const canPlaceFullDefault =
       !hasPlanB &&
       totalsPageNum === pageNum &&
-      totalsEndY + TERMS_GAP_BELOW_TOTALS + fullNotesH <= PAGE_BOTTOM;
+      totalsEndY + termsGap + fullNotesDefaultH <= PAGE_BOTTOM;
+    const canPlaceFullTight =
+      !hasPlanB &&
+      totalsPageNum === pageNum &&
+      totalsEndY + 12 + fullNotesTightH <= PAGE_BOTTOM;
+    if (!canPlaceFullDefault && canPlaceFullTight) {
+      termsGap = 12;
+      bankGap = 8;
+    } else if (!canPlaceFullDefault && termsList.length > 0 && bankLines.length > 0) {
+      // Tighten gaps slightly whenever T&C + Bank Details can still fit beneath totals on the current page.
+      termsGap = 12;
+      bankGap = 8;
+    }
+    const canPlaceFullWidthBelow = canPlaceFullDefault || canPlaceFullTight;
 
-    const sideNotesH = estimateNotesHeight(252);
-    const sideStartY = summaryStartY + 12;
+    const noteX = 48;
+    const sideNoteWidth = Math.max(240, Math.min(358, SUMMARY_RULE_X - noteX - 18));
+    const sideNotesH = estimateNotesHeight(sideNoteWidth, 8);
+    const sideStartY = summaryStartY;
     const sideBySideFooter =
       !hasPlanB &&
       totalsPageNum === pageNum &&
@@ -559,15 +636,14 @@ function buildPdfBuffer(docType, record, client) {
       (termsList.length > 0 || bankLines.length > 0) &&
       sideStartY + sideNotesH <= PAGE_BOTTOM;
 
-    const noteX = 48;
-    let noteWidth = sideBySideFooter ? 252 : 499;
+    let noteWidth = sideBySideFooter ? sideNoteWidth : 499;
     if (sideBySideFooter) {
       y = sideStartY;
     }
 
     // Terms & Conditions (Numbered S.No one by one)
     if (termsList.length > 0) {
-      if (!sideBySideFooter) y += TERMS_GAP_BELOW_TOTALS;
+      if (!sideBySideFooter) y += termsGap;
       if (ensureSpace(26)) {
         noteWidth = 499;
       }
@@ -585,10 +661,11 @@ function buildPdfBuffer(docType, record, client) {
       });
     }
 
-    // Bank Details (below Terms & Conditions)
+    // Bank Details (below Terms & Conditions when space is available, otherwise next page)
     if (bankLines.length > 0) {
-      y += termsList.length > 0 ? 10 : TERMS_GAP_BELOW_TOTALS;
-      if (ensureSpace(62)) {
+      y += termsList.length > 0 ? bankGap : termsGap;
+      const bankBlockH = Math.ceil(estimateBankHeight(noteWidth));
+      if (ensureSpace(bankBlockH)) {
         noteWidth = 499;
       }
       doc.fillColor("#121620").font(fontBold).fontSize(9).text("Bank Details", noteX, y);
@@ -610,7 +687,7 @@ function buildPdfBuffer(docType, record, client) {
 
     if (hasEndingFooter) {
       // Safety net only; PAGE_BOTTOM already reserves space so content never strands a blank footer-only page.
-      if (y > FOOTER_START_Y - 10) {
+      if (y > FOOTER_START_Y - 4) {
         doc.addPage();
       }
       doc.save();
@@ -756,13 +833,15 @@ async function buildDocxBuffer(docType, record, client) {
   };
 
   const makeSummaryTable = (summaryRows) => {
-    const priceColW = SUMMARY_W.inr + SUMMARY_W.amount;
+    const labelW = 2200;
+    const priceColW = showCurrencyPrefix ? SUMMARY_W.inr + SUMMARY_W.amount : 1360;
+    const spacerW = CONTENT_W - labelW - priceColW;
     return new Table({
       width: { size: CONTENT_W, type: WidthType.DXA },
       layout: TableLayoutType.FIXED,
       columnWidths: showCurrencyPrefix
-        ? [SUMMARY_W.spacer, SUMMARY_W.label, SUMMARY_W.inr, SUMMARY_W.amount]
-        : [SUMMARY_W.spacer, SUMMARY_W.label, priceColW],
+        ? [spacerW, labelW, SUMMARY_W.inr, SUMMARY_W.amount]
+        : [spacerW, labelW, priceColW],
       borders: noTableBorders,
       rows: summaryRows.map((row, idx) => {
         const borders = idx === 0 ? summaryTopRule : cellNoBorders;
@@ -802,7 +881,7 @@ async function buildDocxBuffer(docType, record, client) {
               new TableCell({
                 width: { size: priceColW, type: WidthType.DXA },
                 borders,
-                margins: { top: padTop, bottom: 35, left: 40, right: 140 },
+                margins: { top: padTop, bottom: 35, left: 20, right: 140 },
                 children: [
                   new Paragraph({
                     alignment: AlignmentType.RIGHT,
@@ -817,18 +896,18 @@ async function buildDocxBuffer(docType, record, client) {
           cantSplit: true,
           children: [
             new TableCell({
-              width: { size: SUMMARY_W.spacer, type: WidthType.DXA },
+              width: { size: spacerW, type: WidthType.DXA },
               borders: cellNoBorders,
               margins: { top: 0, bottom: 0, left: 0, right: 0 },
               children: [new Paragraph({ spacing: { before: 0, after: 0 }, text: "" })]
             }),
             new TableCell({
-              width: { size: SUMMARY_W.label, type: WidthType.DXA },
+              width: { size: labelW, type: WidthType.DXA },
               borders,
-              margins: { top: padTop, bottom: 35, left: 0, right: 40 },
+              margins: { top: padTop, bottom: 35, left: 0, right: 160 },
               children: [
                 new Paragraph({
-                  alignment: AlignmentType.LEFT,
+                  alignment: AlignmentType.RIGHT,
                   spacing: { before: 0, after: 0 },
                   children: [new TextRun({ text: row.label, bold, font: "Poppins", size: 18, color })]
                 })

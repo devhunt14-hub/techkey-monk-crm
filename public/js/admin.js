@@ -3588,19 +3588,19 @@
         </div>
         ${hasPlanB ? `<h4 style="margin-bottom:0.4rem;" class="doc-type-quotation">Plan A</h4>` : ""}
         ${renderItemsTable(items, "#dc2626")}
-        <div style="margin-left:auto;max-width:300px;display:flex;flex-direction:column;gap:0.2rem;font-size:0.9rem;margin-bottom:0.85rem;">
-          <div style="display:flex;justify-content:space-between;gap:1rem;"><span>Subtotal</span><strong>${TKM.formatINR(q.subtotal)}</strong></div>
-          ${Number(q.discount || 0) > 0 ? `<div style="display:flex;justify-content:space-between;gap:1rem;"><span>Discount</span><strong>- ${TKM.formatINR(q.discount)}</strong></div>` : ""}
-          <div style="display:flex;justify-content:space-between;gap:1rem;"><span>Total</span><strong class="doc-type-quotation">${TKM.formatINR(q.grand_total)}</strong></div>
+        <div style="margin-left:auto;width:fit-content;display:grid;grid-template-columns:auto auto;column-gap:1.25rem;row-gap:0.2rem;font-size:0.9rem;margin-bottom:0.85rem;text-align:right;">
+          <span>Subtotal</span><strong>${TKM.formatINR(q.subtotal)}</strong>
+          ${Number(q.discount || 0) > 0 ? `<span>Discount</span><strong>- ${TKM.formatINR(q.discount)}</strong>` : ""}
+          <span>Total</span><strong class="doc-type-quotation">${TKM.formatINR(q.grand_total)}</strong>
         </div>
         ${
           hasPlanB
             ? `<h4 style="margin:0.85rem 0 0.4rem;color:#2563eb;">Plan B</h4>
                ${renderItemsTable(planB.items, "#2563eb")}
-               <div style="margin-left:auto;max-width:300px;display:flex;flex-direction:column;gap:0.2rem;font-size:0.9rem;margin-bottom:0.85rem;">
-                 <div style="display:flex;justify-content:space-between;gap:1rem;"><span>Plan B Subtotal</span><strong>${TKM.formatINR(planB.subtotal || 0)}</strong></div>
-                 ${Number(planB.discount || 0) > 0 ? `<div style="display:flex;justify-content:space-between;gap:1rem;"><span>Discount</span><strong>- ${TKM.formatINR(planB.discount)}</strong></div>` : ""}
-                 <div style="display:flex;justify-content:space-between;gap:1rem;"><span>Plan B Total</span><strong style="color:#2563eb;">${TKM.formatINR(planB.grandTotal || 0)}</strong></div>
+               <div style="margin-left:auto;width:fit-content;display:grid;grid-template-columns:auto auto;column-gap:1.25rem;row-gap:0.2rem;font-size:0.9rem;margin-bottom:0.85rem;text-align:right;">
+                 <span>Plan B Subtotal</span><strong>${TKM.formatINR(planB.subtotal || 0)}</strong>
+                 ${Number(planB.discount || 0) > 0 ? `<span>Discount</span><strong>- ${TKM.formatINR(planB.discount)}</strong>` : ""}
+                 <span>Plan B Total</span><strong style="color:#2563eb;">${TKM.formatINR(planB.grandTotal || 0)}</strong>
                </div>`
             : ""
         }
