@@ -136,6 +136,7 @@ router.get("/invoices", requireRole("ADMIN", "CLIENT"), (req, res) => {
 
 router.post("/quotations", requireRole("ADMIN"), (req, res) => {
   const {
+    quotationNumber,
     clientId,
     quotationDate,
     validityDate,
@@ -255,7 +256,21 @@ router.post("/quotations", requireRole("ADMIN"), (req, res) => {
   }
 
   const totals = computeTotals(safeItems, taxRate, discount, cgstRate, sgstRate, gstRate);
-  const qNum = nextCode("TKM-QT-2026", "quotations");
+  const customQNum =
+    quotationNumber !== undefined && quotationNumber !== null ? String(quotationNumber).trim() : "";
+  if (customQNum) {
+    if (customQNum.length > 80 || /[\r\n]/.test(customQNum)) {
+      return res.status(400).json({ error: "Invalid quotation number." });
+    }
+    const dup = db.find(
+      "quotations",
+      (x) => String(x.quotation_number || "").trim().toLowerCase() === customQNum.toLowerCase()
+    );
+    if (dup) {
+      return res.status(400).json({ error: `Quotation number "${customQNum}" already exists.` });
+    }
+  }
+  const qNum = customQNum || nextCode("TKM-QT-2026", "quotations");
   const qDate = quotationDate || new Date().toISOString().slice(0, 10);
   const vDate = validityDate || new Date(Date.now() + 1000 * 60 * 60 * 24 * 30).toISOString().slice(0, 10);
   const initialStatus = client && status === "Sent" ? "Sent" : status === "Draft" ? "Draft" : client ? "Sent" : "Draft";
@@ -330,6 +345,7 @@ router.put("/quotations/:id", requireRole("ADMIN"), (req, res) => {
   }
 
   const {
+    quotationNumber,
     clientId,
     quotationDate,
     validityDate,
@@ -358,6 +374,27 @@ router.put("/quotations/:id", requireRole("ADMIN"), (req, res) => {
     hasSplitTax ? gstRate : quotation.gst_rate
   );
   const nextStatus = status || quotation.status;
+  let nextQNum = quotation.quotation_number;
+  if (quotationNumber !== undefined && quotationNumber !== null) {
+    const trimmedQNum = String(quotationNumber).trim();
+    if (trimmedQNum) {
+      if (trimmedQNum.length > 80 || /[\r\n]/.test(trimmedQNum)) {
+        return res.status(400).json({ error: "Invalid quotation number." });
+      }
+      if (trimmedQNum.toLowerCase() !== String(quotation.quotation_number || "").trim().toLowerCase()) {
+        const conflict = db.find(
+          "quotations",
+          (x) =>
+            x.id !== quotation.id &&
+            String(x.quotation_number || "").trim().toLowerCase() === trimmedQNum.toLowerCase()
+        );
+        if (conflict) {
+          return res.status(400).json({ error: `Quotation number "${trimmedQNum}" already exists.` });
+        }
+      }
+      nextQNum = trimmedQNum;
+    }
+  }
   const nextClientId =
     clientId === undefined ? quotation.client_id : clientId === "" || clientId === null ? null : Number(clientId);
   const normalizedTerms =
@@ -396,6 +433,7 @@ router.put("/quotations/:id", requireRole("ADMIN"), (req, res) => {
   }
 
   db.updateById("quotations", quotation.id, {
+    quotation_number: nextQNum,
     client_id: nextClientId,
     quotation_date: quotationDate ?? quotation.quotation_date,
     validity_date: validityDate ?? quotation.validity_date,
@@ -433,7 +471,7 @@ router.put("/quotations/:id", requireRole("ADMIN"), (req, res) => {
     }
   }
 
-  recordAudit(req.user, "QUOTATION_UPDATED", "quotation", quotation.id, `${quotation.quotation_number} -> ${nextStatus}`);
+  recordAudit(req.user, "QUOTATION_UPDATED", "quotation", quotation.id, `${nextQNum} -> ${nextStatus}`);
   broadcastEvent("billing_updated", { quotationId: quotation.id });
   res.json({ ok: true });
 });
@@ -712,10 +750,16 @@ router.get("/quotations/:id/download/:format", requireRole("ADMIN", "CLIENT"), a
       email: "—"
     };
 
+  const safeDownloadName =
+    String(quotation.quotation_number || "quotation")
+      .replace(/[/\\?%*:|"<>]/g, "-")
+      .replace(/[\r\n]/g, "")
+      .trim() || "quotation";
+
   if (format === "pdf") {
     const buf = await buildPdfBuffer("Quotation", quotation, client);
     res.setHeader("Content-Type", "application/pdf");
-    res.setHeader("Content-Disposition", `attachment; filename="${quotation.quotation_number}.pdf"`);
+    res.setHeader("Content-Disposition", `attachment; filename="${safeDownloadName}.pdf"`);
     return res.send(buf);
   }
 
@@ -724,7 +768,7 @@ router.get("/quotations/:id/download/:format", requireRole("ADMIN", "CLIENT"), a
     "Content-Type",
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
   );
-  res.setHeader("Content-Disposition", `attachment; filename="${quotation.quotation_number}.docx"`);
+  res.setHeader("Content-Disposition", `attachment; filename="${safeDownloadName}.docx"`);
   res.send(buf);
 });
 

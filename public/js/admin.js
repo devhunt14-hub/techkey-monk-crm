@@ -3066,9 +3066,15 @@
         <form id="quotation-form" class="form-grid" novalidate>
           <div class="form-group full" style="background:var(--color-bg-subtle, #f6f8fa);padding:0.75rem 1rem;border-radius:8px;border:1px solid var(--color-border);">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:0.5rem;flex-wrap:wrap;margin-bottom:0.5rem;">
-              <div style="display:flex;align-items:center;gap:0.55rem;flex-wrap:wrap;">
+              <div id="qf-num-wrap" style="display:flex;align-items:center;gap:0.55rem;flex-wrap:wrap;">
                 <span style="font-weight:700;font-size:1.05rem;letter-spacing:0.04em;">QUOTATION</span>
-                <span class="badge badge-dark" style="font-size:0.78rem;">${TKM.esc(displayQuoteNum)}</span>
+                <button type="button" class="badge badge-dark" id="qf-num-badge" title="Double-tap or double-click to edit quotation number" style="font-size:0.78rem;border:none;cursor:pointer;">${TKM.esc(displayQuoteNum)}</button>
+                <small id="qf-num-hint" style="font-size:0.72rem;color:var(--color-text-muted);">(Double-tap to edit)</small>
+                <div id="qf-num-edit-box" style="display:none;gap:0.35rem;align-items:center;flex-wrap:nowrap;">
+                  <input type="text" id="qf-num-input" value="${TKM.esc(isEdit ? q.quotation_number : (cache.nextQuotationNumber || ""))}" placeholder="Enter quotation number" maxlength="80" style="width:195px;max-width:58vw;padding:0.28rem 0.5rem;">
+                  <button type="button" class="btn btn-sm" id="qf-num-done-btn">Done</button>
+                  <button type="button" class="btn btn-sm" id="qf-num-reset-btn" title="Revert quotation number">Reset</button>
+                </div>
               </div>
             </div>
             <div class="form-grid" style="gap:0.65rem;">
@@ -3390,6 +3396,77 @@
         }
       });
 
+      const defaultQuoteNum = isEdit ? (q.quotation_number || "") : (cache.nextQuotationNumber || "");
+      let quoteNumManuallyEdited = false;
+      const qfNumWrap = document.getElementById("qf-num-wrap");
+      const qfNumBadge = document.getElementById("qf-num-badge");
+      const qfNumHint = document.getElementById("qf-num-hint");
+      const qfNumEditBox = document.getElementById("qf-num-edit-box");
+      const qfNumInput = document.getElementById("qf-num-input");
+      const qfNumDoneBtn = document.getElementById("qf-num-done-btn");
+      const qfNumResetBtn = document.getElementById("qf-num-reset-btn");
+
+      const openQuoteNumEdit = () => {
+        qfNumBadge.style.display = "none";
+        qfNumHint.style.display = "none";
+        qfNumEditBox.style.display = "flex";
+        qfNumInput.focus();
+        qfNumInput.select();
+      };
+      const commitQuoteNumEdit = () => {
+        const val = qfNumInput.value.trim();
+        if (val) {
+          qfNumBadge.textContent = val;
+          quoteNumManuallyEdited = val !== defaultQuoteNum;
+        } else {
+          qfNumInput.value = defaultQuoteNum;
+          qfNumBadge.textContent = displayQuoteNum;
+          quoteNumManuallyEdited = false;
+        }
+        qfNumEditBox.style.display = "none";
+        qfNumBadge.style.display = "";
+        qfNumHint.style.display = "";
+      };
+
+      let lastQuoteNumTap = 0;
+      const handleQuoteNumDoubleTap = (e) => {
+        if (qfNumEditBox.style.display !== "none") return;
+        if (e.target && e.target.closest("#qf-num-edit-box")) return;
+        const now = Date.now();
+        if (now - lastQuoteNumTap < 400) {
+          if (e.cancelable) e.preventDefault();
+          lastQuoteNumTap = 0;
+          openQuoteNumEdit();
+          return;
+        }
+        lastQuoteNumTap = now;
+      };
+      qfNumBadge.addEventListener("dblclick", openQuoteNumEdit);
+      qfNumHint.addEventListener("dblclick", openQuoteNumEdit);
+      qfNumWrap.addEventListener("touchend", handleQuoteNumDoubleTap, { passive: false });
+      qfNumDoneBtn.addEventListener("click", commitQuoteNumEdit);
+      qfNumResetBtn.addEventListener("click", () => {
+        qfNumInput.value = defaultQuoteNum;
+        qfNumBadge.textContent = displayQuoteNum;
+        quoteNumManuallyEdited = false;
+        qfNumEditBox.style.display = "none";
+        qfNumBadge.style.display = "";
+        qfNumHint.style.display = "";
+      });
+      qfNumInput.addEventListener("input", () => {
+        const val = qfNumInput.value.trim();
+        quoteNumManuallyEdited = Boolean(val && val !== defaultQuoteNum);
+      });
+      qfNumInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          commitQuoteNumEdit();
+        } else if (e.key === "Escape") {
+          e.preventDefault();
+          qfNumResetBtn.click();
+        }
+      });
+
       const qfClientWrap = document.getElementById("qf-client-wrap");
       const qfClientLabel = document.getElementById("qf-client-label");
       const qfClientSelectBox = document.getElementById("qf-client-select-box");
@@ -3467,7 +3544,9 @@
       document.getElementById("quotation-form").addEventListener("submit", async (e) => {
         e.preventDefault();
         try {
+          const customQuoteNum = qfNumInput.value.trim();
           const payload = {
+            ...(quoteNumManuallyEdited && customQuoteNum ? { quotationNumber: customQuoteNum } : {}),
             clientId: document.getElementById("qf-client").value ? Number(document.getElementById("qf-client").value) : null,
             quotationDate: document.getElementById("qf-issued-date").value,
             validityDate: document.getElementById("qf-valid-date").value,
