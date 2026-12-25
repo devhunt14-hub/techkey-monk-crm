@@ -90,6 +90,68 @@ function safeJsonParse(str, fallback) {
   }
 }
 
+// Billing numbers: quotations continue from the last number issued or edited, and
+// pro forma / tax invoices reuse the quotation number with only the label changed.
+const LAST_NUMBER_KEY = "quotation_last_number";
+const DOC_LABEL_RE = /(^|[^A-Za-z])(?:QT|PFI|INV)(?![A-Za-z])/i;
+const sameNumber = (a, b) => String(a || "").trim().toLowerCase() === String(b || "").trim().toLowerCase();
+
+function withDocLabel(number, label) {
+  const text = String(number || "").trim();
+  return DOC_LABEL_RE.test(text) ? text.replace(DOC_LABEL_RE, `$1${label}`) : `${label}-${text}`;
+}
+
+function incrementNumber(number) {
+  const m = String(number).match(/^(.*?)(\d+)(\D*)$/);
+  if (!m) return null;
+  return `${m[1]}${String(BigInt(m[2]) + 1n).padStart(m[2].length, "0")}${m[3]}`;
+}
+
+function invoiceNumberTaken(number, exceptId = null) {
+  return Boolean(db.find("invoices", (i) => i.id !== exceptId && sameNumber(i.invoice_number, number)));
+}
+
+function nextQuotationNumber(isTaken = () => false) {
+  const latest = db.all("quotations").reduce((a, b) => (!a || b.id > a.id ? b : a), null);
+  let next = incrementNumber(db.getSetting(LAST_NUMBER_KEY) || (latest && latest.quotation_number) || "");
+  if (!next) next = nextCode("TKM-QT-2026", "quotations");
+  while (db.find("quotations", (q) => sameNumber(q.quotation_number, next)) || isTaken(next)) {
+    next = incrementNumber(next);
+  }
+  return next;
+}
+
+// Older documents may already hold the matching number; then "-2", "-3"... is added.
+function invoiceNumberFrom(sourceNumber, label, exceptId = null) {
+  const base = withDocLabel(sourceNumber, label);
+  let number = base;
+  for (let i = 2; invoiceNumberTaken(number, exceptId); i += 1) number = `${base}-${i}`;
+  return number;
+}
+
+// An invoice without a quotation uses up a number, so no later quotation can clash with it.
+function standaloneInvoiceNumber(label) {
+  const number = nextQuotationNumber((n) =>
+    ["PFI", "INV"].some((l) => invoiceNumberTaken(withDocLabel(n, l)))
+  );
+  db.setSetting(LAST_NUMBER_KEY, number);
+  return withDocLabel(number, label);
+}
+
+function renumberLinkedInvoices(quotationId, quotationNumber) {
+  for (const inv of db.all("invoices", (i) => i.quotation_id === quotationId)) {
+    const label = inv.invoice_type === "PROFORMA" ? "PFI" : "INV";
+    const number = invoiceNumberFrom(quotationNumber, label, inv.id);
+    if (number === inv.invoice_number) continue;
+    db.updateById("invoices", inv.id, { invoice_number: number, updated_at: db.nowSql() });
+    for (const pf of db.all("invoices", (i) => i.quotation_id === quotationId && i.invoice_type === "PROFORMA")) {
+      if (db.getSetting(proformaFinalKey(pf.id)) === inv.invoice_number) {
+        db.setSetting(proformaFinalKey(pf.id), number);
+      }
+    }
+  }
+}
+
 // Quotation form details the admin saved without issuing a quotation yet.
 const QUOTATION_FORM_KEY = "quotation_form_saved";
 const QUOTATION_FORM_FIELDS = [
@@ -192,7 +254,7 @@ router.get("/quotations", requireRole("ADMIN", "CLIENT"), (req, res) => {
     });
   res.json({
     quotations: rows,
-    nextQuotationNumber: req.user.role === "ADMIN" ? nextCode("TKM-QT-2026", "quotations") : undefined,
+    nextQuotationNumber: req.user.role === "ADMIN" ? nextQuotationNumber() : undefined,
     savedQuotationForm: req.user.role === "ADMIN" ? getSavedQuotationForm() : undefined
   });
 });
@@ -350,7 +412,7 @@ router.post("/quotations", requireRole("ADMIN"), (req, res) => {
       return res.status(400).json({ error: `Quotation number "${customQNum}" already exists.` });
     }
   }
-  const qNum = customQNum || nextCode("TKM-QT-2026", "quotations");
+  const qNum = customQNum || nextQuotationNumber();
   const qDate = quotationDate || new Date().toISOString().slice(0, 10);
   const vDate = validityDate || new Date(Date.now() + 1000 * 60 * 60 * 24 * 30).toISOString().slice(0, 10);
   const now = db.nowSql();
@@ -405,6 +467,7 @@ router.post("/quotations", requireRole("ADMIN"), (req, res) => {
       "billing"
     );
   }
+  db.setSetting(LAST_NUMBER_KEY, qNum);
   const savedForm = getSavedQuotationForm();
   if (Object.keys(savedForm).length > 0) {
     db.setSetting(QUOTATION_FORM_KEY, JSON.stringify(pickFields(savedForm, REUSABLE_FORM_FIELDS)));
@@ -543,6 +606,10 @@ router.put("/quotations/:id", requireRole("ADMIN"), (req, res) => {
     updated_at: db.nowSql()
   });
 
+  if (nextQNum !== quotation.quotation_number) {
+    db.setSetting(LAST_NUMBER_KEY, nextQNum);
+    renumberLinkedInvoices(quotation.id, nextQNum);
+  }
   if (termsList !== undefined || terms !== undefined) syncTermsToInvoices(quotation.id, normalizedTerms);
 
   if (nextStatus === "Sent" && previousStatus !== "Sent" && nextClientId) {
@@ -594,7 +661,7 @@ router.post("/quotations/:id/convert-proforma", requireRole("ADMIN"), (req, res)
     updated_at: db.nowSql()
   });
 
-  const invNum = nextCode("TKM-PFI-2026", "invoices");
+  const invNum = invoiceNumberFrom(quotation.quotation_number, "PFI");
   const today = new Date().toISOString().slice(0, 10);
   const due = new Date(Date.now() + 1000 * 60 * 60 * 24 * 14).toISOString().slice(0, 10);
   const now = db.nowSql();
@@ -665,7 +732,11 @@ router.post("/invoices/:id/convert-final", requireRole("ADMIN"), (req, res) => {
   if (Number.isNaN(parsedPaid) || parsedPaid < 0) {
     return res.status(400).json({ error: "Paid Amount must be 0 or greater." });
   }
-  const finalNum = nextCode("TKM-INV-2026", "invoices");
+  const sourceQuotation = proforma.quotation_id ? db.getById("quotations", proforma.quotation_id) : null;
+  const finalNum = invoiceNumberFrom(
+    sourceQuotation ? sourceQuotation.quotation_number : proforma.invoice_number,
+    "INV"
+  );
   const today = new Date().toISOString().slice(0, 10);
   const paid = parsedPaid;
   const finalStatus = paid >= proforma.grand_total ? "Paid" : paid > 0 ? "Partially Paid" : "Pending Payment";
@@ -732,8 +803,7 @@ router.post("/invoices", requireRole("ADMIN"), (req, res) => {
   if (hasClient && !client) return res.status(404).json({ error: "Client not found." });
 
   const type = invoiceType === "PROFORMA" ? "PROFORMA" : "FINAL";
-  const prefix = type === "PROFORMA" ? "TKM-PFI-2026" : "TKM-INV-2026";
-  const invNum = nextCode(prefix, "invoices");
+  const invNum = standaloneInvoiceNumber(type === "PROFORMA" ? "PFI" : "INV");
   const totals = computeTotals(safeItems, taxRate, discount);
   const today = invoiceDate || new Date().toISOString().slice(0, 10);
   const due = dueDate || new Date(Date.now() + 1000 * 60 * 60 * 24 * 14).toISOString().slice(0, 10);
@@ -831,6 +901,15 @@ router.patch("/invoices/:id/status", requireRole("ADMIN"), (req, res) => {
   res.json({ ok: true });
 });
 
+function safeFileName(number, fallback) {
+  return (
+    String(number || "")
+      .replace(/[/\\?%*:|"<>]/g, "-")
+      .replace(/[^\x20-\x7e]/g, "")
+      .trim() || fallback
+  );
+}
+
 router.get("/quotations/:id/download/:format", requireRole("ADMIN", "CLIENT"), async (req, res) => {
   const format = String(req.params.format).toLowerCase();
   if (!["pdf", "docx"].includes(format)) {
@@ -856,11 +935,7 @@ router.get("/quotations/:id/download/:format", requireRole("ADMIN", "CLIENT"), a
       email: "—"
     };
 
-  const safeDownloadName =
-    String(quotation.quotation_number || "quotation")
-      .replace(/[/\\?%*:|"<>]/g, "-")
-      .replace(/[\r\n]/g, "")
-      .trim() || "quotation";
+  const safeDownloadName = safeFileName(quotation.quotation_number, "quotation");
 
   if (format === "pdf") {
     const buf = await buildPdfBuffer("Quotation", quotation, client);
@@ -904,7 +979,7 @@ router.get("/invoices/:id/download/:format", requireRole("ADMIN", "CLIENT"), asy
   if (format === "pdf") {
     const buf = await buildPdfBuffer(label, invoice, client);
     res.setHeader("Content-Type", "application/pdf");
-    res.setHeader("Content-Disposition", `attachment; filename="${invoice.invoice_number}.pdf"`);
+    res.setHeader("Content-Disposition", `attachment; filename="${safeFileName(invoice.invoice_number, "invoice")}.pdf"`);
     return res.send(buf);
   }
 
@@ -913,7 +988,7 @@ router.get("/invoices/:id/download/:format", requireRole("ADMIN", "CLIENT"), asy
     "Content-Type",
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
   );
-  res.setHeader("Content-Disposition", `attachment; filename="${invoice.invoice_number}.docx"`);
+  res.setHeader("Content-Disposition", `attachment; filename="${safeFileName(invoice.invoice_number, "invoice")}.docx"`);
   res.send(buf);
 });
 

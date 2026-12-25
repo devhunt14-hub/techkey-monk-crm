@@ -476,3 +476,76 @@ test("6. Billing: saved form, terms sync, single conversion and dashboard cards"
     server.close();
   }
 });
+
+test("7. Billing numbers: continue from the edited number and match across documents", async () => {
+  const { server, baseUrl } = await startServer();
+  try {
+    seedFixtures();
+    db.setSetting("quotation_last_number", "");
+    const login = await apiReq(baseUrl, "/api/auth/login", {
+      method: "POST",
+      body: { identifier: "admin1", password: "Admin@123" }
+    });
+    const cookie = login.setCookie.split(";")[0];
+    const call = (method, path, body) => apiReq(baseUrl, path, { method, cookie, body });
+    const items = [{ name: "Web", qty: 1, unitPrice: 1000 }];
+    const quote = async (quotationNumber) =>
+      (await call("POST", "/api/billing/quotations", { items, quotationNumber })).data;
+    const next = async () => (await call("GET", "/api/billing/quotations")).data.nextQuotationNumber;
+    const convert = async (qid) => {
+      const pf = (await call("POST", `/api/billing/quotations/${qid}/convert-proforma`, {})).data;
+      const inv = (await call("POST", `/api/billing/invoices/${pf.invoiceId}/convert-final`, {})).data;
+      return { pf, inv };
+    };
+
+    const q1 = await quote();
+    assert.equal(q1.quotationNumber, "TKM-QT-2026-0001");
+    // Editing up or down moves the sequence
+    await call("PUT", `/api/billing/quotations/${q1.id}`, { quotationNumber: "TKM-QT-2026-0050" });
+    assert.equal(await next(), "TKM-QT-2026-0051");
+    const q2 = await quote();
+    assert.equal(q2.quotationNumber, "TKM-QT-2026-0051");
+    await call("PUT", `/api/billing/quotations/${q2.id}`, { quotationNumber: "TKM-QT-2026-0009" });
+    assert.equal(await next(), "TKM-QT-2026-0010");
+    // Saving without a number change leaves the sequence alone
+    await call("PUT", `/api/billing/quotations/${q1.id}`, { quotationNumber: "TKM-QT-2026-0050", discount: 1 });
+    assert.equal(await next(), "TKM-QT-2026-0010");
+
+    const a = await convert(q1.id);
+    assert.equal(a.pf.invoiceNumber, "TKM-PFI-2026-0050");
+    assert.equal(a.inv.invoiceNumber, "TKM-INV-2026-0050");
+
+    // Editing the quotation number afterwards renumbers its documents
+    await call("PUT", `/api/billing/quotations/${q1.id}`, { quotationNumber: "TKM-QT-2026-0060" });
+    assert.equal(db.getById("invoices", a.pf.invoiceId).invoice_number, "TKM-PFI-2026-0060");
+    assert.equal(db.getById("invoices", a.inv.invoiceId).invoice_number, "TKM-INV-2026-0060");
+
+    // An invoice without a quotation takes the next number, and the next quotation follows it
+    const solo = await call("POST", "/api/billing/invoices", { invoiceType: "PROFORMA", items });
+    assert.equal(solo.data.invoiceNumber, "TKM-PFI-2026-0061");
+    const soloFinal = await call("POST", `/api/billing/invoices/${solo.data.id}/convert-final`, {});
+    assert.equal(soloFinal.data.invoiceNumber, "TKM-INV-2026-0061");
+    assert.equal(await next(), "TKM-QT-2026-0062");
+
+    // Custom formats
+    const q3 = await quote("TKM/QT/099");
+    assert.equal(await next(), "TKM/QT/100");
+    const b = await convert(q3.id);
+    assert.equal(b.pf.invoiceNumber, "TKM/PFI/099");
+    assert.equal(b.inv.invoiceNumber, "TKM/INV/099");
+    const q4 = await quote("Special 7");
+    assert.equal(await next(), "Special 8");
+    const d = await convert(q4.id);
+    assert.equal(d.pf.invoiceNumber, "PFI-Special 7");
+    assert.equal(d.inv.invoiceNumber, "INV-Special 7");
+
+    // A matching number already held by an older document does not block conversion
+    db.insert("invoices", { invoice_number: "TKM-PFI-2026-0070", invoice_type: "PROFORMA", items_json: "[]" });
+    const q5 = await quote("TKM-QT-2026-0070");
+    const e = await convert(q5.id);
+    assert.equal(e.pf.invoiceNumber, "TKM-PFI-2026-0070-2");
+    assert.equal(e.inv.invoiceNumber, "TKM-INV-2026-0070");
+  } finally {
+    server.close();
+  }
+});
