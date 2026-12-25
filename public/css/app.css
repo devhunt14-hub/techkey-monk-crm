@@ -2703,8 +2703,8 @@ input[type="number"]::-webkit-outer-spin-button {
 }
 
 /* Billing document item tables and totals share the same right edge */
-.doc-items-table th:nth-last-child(-n+2),
-.doc-items-table td:nth-last-child(-n+2) {
+.doc-items-table th:nth-last-child(-n+3),
+.doc-items-table td:nth-last-child(-n+3) {
   text-align: right;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -3550,4 +3550,27 @@ body:has(.app-shell) {
   letter-spacing: 0.45em;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
+}
+
+/* Linked leads and documents inside a lead or client */
+.history-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  width: 100%;
+  margin-top: 0.35rem;
+  padding: 0.5rem 0.7rem;
+  border: 1px solid var(--color-border-light);
+  border-radius: var(--radius-sm);
+  background: #fff;
+  font: inherit;
+  font-size: 0.84rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.history-row:hover {
+  border-color: var(--color-primary-dark);
 }

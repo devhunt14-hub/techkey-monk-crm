@@ -502,17 +502,10 @@
         try { items = JSON.parse(q.items_json || "[]"); } catch { items = []; }
         try { planB = q.plan_b_json ? JSON.parse(q.plan_b_json) : null; } catch { planB = null; }
         try { billTo = q.bill_to_json ? JSON.parse(q.bill_to_json) : {}; } catch { billTo = {}; }
-        const clientAddress = (billTo.address || (cache.client && cache.client.address) || "").trim();
+        const clientAddress = TKM.billToAddress(billTo, cache.client && cache.client.address);
         const clientPhone = (billTo.phone || (cache.client && cache.client.phone) || "").trim();
         const clientEmail = (billTo.email || (cache.client && cache.client.email) || "").trim();
         const hasPlanB = Boolean(planB && planB.enabled && Array.isArray(planB.items) && planB.items.length > 0);
-        const renderTbl = (list, color) => `
-          <div class="table-wrap" style="margin-bottom:0.7rem;">
-            <table class="data-table doc-items-table">
-              <thead><tr><th>#</th><th>Service</th><th>Deliverables</th><th>Qty</th><th>Price</th></tr></thead>
-              <tbody>${list.map((it, i) => `<tr><td>${i + 1}</td><td><strong>${TKM.esc(it.name || "Service")}</strong></td><td>${TKM.esc(it.deliverables || it.description || "—")}</td><td>${Number(it.qty || 1)}</td><td><strong style="color:${color};">${TKM.formatINR(it.unitPrice || 0)}</strong></td></tr>`).join("")}</tbody>
-            </table>
-          </div>`;
         TKM.openModal(
           `Quotation — ${q.quotation_number}`,
           `
@@ -534,9 +527,9 @@
             <div class="emp-profile-field" style="grid-column:1/-1;"><span>Address</span><strong>${TKM.esc(clientAddress || "—")}</strong></div>
           </div>
           ${hasPlanB ? `<h4 class="doc-type-quotation" style="margin-bottom:0.35rem;">Plan A</h4>` : ""}
-          ${renderTbl(items, "#dc2626")}
+          ${TKM.renderDocItems(items, "#dc2626")}
           ${TKM.renderTotals(TKM.documentTotalRows(q, { prefix: hasPlanB ? "Plan A " : "", totalColor: "#dc2626" }))}
-          ${hasPlanB ? `<h4 style="color:#2563eb;margin-bottom:0.35rem;">Plan B</h4>${renderTbl(planB.items, "#2563eb")}${TKM.renderTotals(TKM.planBTotalRows(planB))}` : ""}
+          ${hasPlanB ? `<h4 style="color:#2563eb;margin-bottom:0.35rem;">Plan B</h4>${TKM.renderDocItems(planB.items, "#2563eb")}${TKM.renderTotals(TKM.planBTotalRows(planB, q))}` : ""}
           <div class="table-actions-inline" style="margin-top:0.85rem;flex-wrap:nowrap;">
             <button type="button" class="table-icon-btn" data-dl-menu data-pdf-url="/api/billing/quotations/${q.id}/download/pdf" data-docx-url="/api/billing/quotations/${q.id}/download/docx" data-tooltip="Download" title="Download" aria-label="Download" aria-haspopup="menu" aria-expanded="false">${TKM.icons.download}</button>
             <button type="button" class="table-icon-btn is-whatsapp" id="cqp-whatsapp-btn" data-tooltip="Share PDF on WhatsApp" title="Share PDF on WhatsApp" aria-label="Share PDF on WhatsApp">${TKM.icons.whatsapp}</button>
@@ -737,21 +730,7 @@
             ${inv.hsn_code ? `<span>HSN: ${TKM.esc(inv.hsn_code)}</span>` : ""}
           </div>
         </div>
-        <div class="table-wrap" style="margin-bottom:0.75rem;">
-          <table class="data-table doc-items-table">
-            <thead><tr><th>#</th><th>Service</th><th>Deliverables</th><th>Qty</th><th>Price</th></tr></thead>
-            <tbody>
-              ${items.map((it, i) => `
-                <tr>
-                  <td>${i + 1}</td>
-                  <td><strong>${TKM.esc(it.name || "Service")}</strong></td>
-                  <td>${TKM.esc(it.deliverables || it.description || "—")}</td>
-                  <td>${Number(it.qty || 1)}</td>
-                  <td><strong style="color:${accentColor};">${TKM.formatINR(it.unitPrice || 0)}</strong></td>
-                </tr>`).join("")}
-            </tbody>
-          </table>
-        </div>
+        ${TKM.renderDocItems(items, accentColor)}
         ${TKM.renderTotals(TKM.documentTotalRows(inv, { totalColor: accentColor, withPaid: true }))}
         ${Array.isArray(termsList) && termsList.length > 0 ? `<div style="margin-top:0.6rem;"><strong>Terms &amp; Conditions</strong><ol style="padding-left:1.2rem;font-size:0.84rem;color:var(--color-text-muted);margin-top:0.25rem;">${termsList.map((t) => `<li>${TKM.esc(t)}</li>`).join("")}</ol></div>` : ""}
         ${bank && (bank.accountName || bank.accountNo || bank.bankName || bank.ifsc) ? `<div style="margin-top:0.65rem;font-size:0.84rem;color:var(--color-text-muted);"><strong>Bank Details</strong><div>${[bank.accountName && `Account: ${TKM.esc(bank.accountName)}`, bank.accountNo && `A/C No: ${TKM.esc(bank.accountNo)}`, bank.bankName && `Bank: ${TKM.esc(bank.bankName)}`, bank.ifsc && `IFSC: ${TKM.esc(bank.ifsc)}`].filter(Boolean).join(" • ")}</div></div>` : ""}

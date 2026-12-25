@@ -4,6 +4,8 @@ const { db, TABLE_NAMES, createNotification, recordAudit, getOfficeSettings, get
 const { evaluateEmployeeDeductions, getIstParts } = require("../attendancePolicy");
 const { requireAuth, requireRole, hashPassword, signToken, bumpUserTokenVersion, encryptField, decryptField, getClientIp } = require("../security");
 const config = require("../config");
+const { freezeClientDocuments } = require("../customers");
+const leadRoutes = require("./leads");
 const { broadcastEvent } = require("../events");
 const { syncDirtyToTurso } = require("../turso");
 const { getVapidKeys, saveAdminSubscription, removeAdminSubscription, sendAdminPushNotification } = require("../push");
@@ -19,6 +21,7 @@ const {
 
 const router = express.Router();
 router.use(requireAuth, requireRole("ADMIN"));
+router.use(leadRoutes);
 
 router.patch("/account", (req, res) => {
   const adminUser = db.getById("users", Number(req.user.id));
@@ -115,8 +118,10 @@ router.get("/dashboard", (req, res) => {
     const grand = Number(inv.grand_total || 0);
     const paid = Number(inv.paid_amount || 0);
     const effectivePaid = inv.status === "Paid" ? grand : paid;
-    collectedRevenue += effectivePaid;
-    if (["Pending Payment", "Partially Paid", "Overdue"].includes(inv.status)) {
+    // A proforma invoice is neither revenue nor an amount due
+    const isProforma = inv.invoice_type === "PROFORMA";
+    if (!isProforma) collectedRevenue += effectivePaid;
+    if (!isProforma && ["Pending Payment", "Partially Paid", "Overdue"].includes(inv.status)) {
       outstandingRevenue += grand - paid;
     }
 
@@ -179,6 +184,7 @@ router.get("/dashboard", (req, res) => {
     kpis: {
       totalEmployees: employees.length,
       totalClients: clients.length,
+      newLeads: db.all("leads", (l) => l.status === "New Lead").length,
       activeProjects: projects.filter((p) => !["Completed", "On Hold"].includes(p.status)).length,
       completedProjects: projects.filter((p) => p.status === "Completed").length,
       pendingTasks: tasks.filter((t) => ["Pending", "Accepted", "In Progress"].includes(t.status)).length,
@@ -287,7 +293,7 @@ function resolveClientServices(services, otherService) {
 }
 
 router.post("/clients", (req, res) => {
-  const { clientName, companyName, phone, phone2, email, address, services, otherService, assignedEmployeeId, assignedEmployeeIds, username, password, photoUrl } = req.body || {};
+  const { clientName, companyName, phone, phone2, email, address, state, gstin, services, otherService, assignedEmployeeId, assignedEmployeeIds, username, password, photoUrl } = req.body || {};
   const servicesStr = resolveClientServices(services, otherService);
   const clientCode = nextCode("TKM-CL", "clients");
   const cleanClientName = String(clientName || "").trim();
@@ -329,6 +335,8 @@ router.post("/clients", (req, res) => {
       phone_2: (phone2 || "").trim(),
       email: cleanEmailRaw,
       address: (address || "").trim(),
+      state: String(state || "").trim(),
+      gstin: String(gstin || "").trim().toUpperCase(),
       services: servicesStr,
       photo_url: typeof photoUrl === "string" ? photoUrl.trim() : "",
       assigned_employee_id: empIdNum
@@ -403,7 +411,7 @@ router.put("/clients/:id", (req, res) => {
   const client = db.getById("clients", Number(req.params.id));
   if (!client) return res.status(404).json({ error: "Client not found." });
 
-  const { clientName, companyName, phone, phone2, email, address, services, otherService, assignedEmployeeId, assignedEmployeeIds, username, password, photoUrl } = req.body || {};
+  const { clientName, companyName, phone, phone2, email, address, state, gstin, services, otherService, assignedEmployeeId, assignedEmployeeIds, username, password, photoUrl } = req.body || {};
   const nextClientName = clientName !== undefined ? String(clientName || "").trim() : (client.client_name || "");
   const nextCompanyName = companyName !== undefined ? String(companyName || "").trim() : (client.company_name || "");
   const nextPhone = phone !== undefined ? String(phone || "").trim() : (client.phone || "");
@@ -433,6 +441,8 @@ router.put("/clients/:id", (req, res) => {
     }
     db.updateById("users", client.user_id, userPatch);
 
+    // Documents already issued keep the customer details they were issued with
+    freezeClientDocuments(client);
     db.updateById("clients", client.id, {
       client_name: nextClientName,
       company_name: nextCompanyName,
@@ -440,35 +450,13 @@ router.put("/clients/:id", (req, res) => {
       phone_2: (phone2 ?? client.phone_2 ?? "").trim(),
       email: nextEmail,
       address: nextAddress,
+      state: String(state ?? client.state ?? "").trim(),
+      gstin: String(gstin ?? client.gstin ?? "").trim().toUpperCase(),
       services: servicesStr,
       photo_url: photoUrl !== undefined ? String(photoUrl || "").trim() : client.photo_url || "",
       assigned_employee_id: empIdNum
     });
     setClientAssignedEmployeeIds(client.id, empIdsList);
-
-    // Sync updated client/company name & contact into linked quotations and invoices (including Pro Forma)
-    const syncBillTo = (table) => {
-      db.updateWhere(
-        table,
-        (row) => Number(row.client_id) === client.id,
-        (row) => {
-          let billTo = {};
-          try {
-            billTo = row.bill_to_json ? JSON.parse(row.bill_to_json) : {};
-          } catch {
-            billTo = {};
-          }
-          billTo.clientName = `${nextClientName}${client.client_code ? ` (${client.client_code})` : ""}`;
-          billTo.companyName = nextCompanyName;
-          billTo.phone = nextPhone;
-          billTo.email = nextEmail;
-          billTo.address = nextAddress;
-          return { bill_to_json: JSON.stringify(billTo) };
-        }
-      );
-    };
-    syncBillTo("quotations");
-    syncBillTo("invoices");
 
     recordAudit(req.user, "CLIENT_UPDATED", "client", client.id, `${nextCompanyName} (${client.client_code})`);
     broadcastEvent("client_updated", { clientId: client.id });

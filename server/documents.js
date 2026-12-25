@@ -70,34 +70,38 @@ function resolveFromAddress(record) {
 }
 
 function resolveBillTo(record, client) {
-  const raw = safeJson(record.bill_to_json, null);
-  if (raw && Object.keys(raw).length > 0) {
-    const syncedClientName = client && client.client_name
-      ? client.client_name
-      : (raw.clientName || "").trim();
-    const syncedCompanyName = client && client.company_name
-      ? client.company_name
-      : (raw.companyName || "").trim();
-    return {
-      clientName: syncedClientName,
-      companyName: syncedCompanyName,
-      phone: (raw.phone || (client && client.phone) || "").trim(),
-      email: (raw.email || (client && client.email) || "").trim(),
-      gst: (raw.gst || "").trim(),
-      address: (raw.address || (client && client.address) || "").trim()
-    };
+  const raw = safeJson(record.bill_to_json, null) || {};
+  // A fixed copy is complete; older documents fall back to the client for missing details.
+  const c = (!raw.fixed && client) || {};
+  const get = (value) => String(value || "").trim();
+  return {
+    clientName: raw.fixed ? get(raw.clientName) : get(c.client_name || raw.clientName),
+    companyName: raw.fixed ? get(raw.companyName) : get(c.company_name || raw.companyName),
+    phone: get(raw.phone || c.phone),
+    email: get(raw.email || c.email),
+    gst: get(raw.gst),
+    address: [get(raw.address || c.address), get(raw.state)].filter(Boolean).join(", ")
+  };
+}
+
+// Between two states the combined GST is IGST.
+function combinedGstLabel(record) {
+  const from = String((safeJson(record.from_address_json, null) || {}).state || "").trim().toLowerCase();
+  const to = String((safeJson(record.bill_to_json, null) || {}).state || "").trim().toLowerCase();
+  return from && to && from !== to ? "IGST" : "GST";
+}
+
+function decodeLogo(logo) {
+  const match = /^data:image\/(png|jpeg);base64,(.+)$/.exec(String(logo || ""));
+  if (!match) return null;
+  try {
+    const data = Buffer.from(match[2], "base64");
+    const { width, height } = new PDFDocument({ autoFirstPage: false }).openImage(data);
+    const scale = Math.min(240 / width, 84 / height);
+    return { data, type: match[1] === "png" ? "png" : "jpg", width: width * scale, height: height * scale };
+  } catch {
+    return null;
   }
-  if (client) {
-    return {
-      clientName: client.client_name || "",
-      companyName: client.company_name || "",
-      phone: client.phone || "",
-      email: client.email || "",
-      gst: "",
-      address: client.address || ""
-    };
-  }
-  return { clientName: "", companyName: "", phone: "", email: "", gst: "", address: "" };
 }
 
 function resolveTermsList(record) {
@@ -135,10 +139,10 @@ function buildTaxRows(record) {
 
   if (cgstRate > 0 || cgstAmt > 0) rows.push({ label: `CGST (${cgstRate}%)`, amount: cgstAmt });
   if (sgstRate > 0 || sgstAmt > 0) rows.push({ label: `SGST (${sgstRate}%)`, amount: sgstAmt });
-  if (gstRate > 0 || gstAmt > 0) rows.push({ label: `GST (${gstRate}%)`, amount: gstAmt });
+  if (gstRate > 0 || gstAmt > 0) rows.push({ label: `${combinedGstLabel(record)} (${gstRate}%)`, amount: gstAmt });
 
   if (rows.length === 0 && (Number(record.tax_rate || 0) > 0 || Number(record.tax_amount || 0) > 0)) {
-    rows.push({ label: `GST (${record.tax_rate}%)`, amount: Number(record.tax_amount || 0) });
+    rows.push({ label: `${combinedGstLabel(record)} (${record.tax_rate}%)`, amount: Number(record.tax_amount || 0) });
   }
   return rows;
 }
@@ -169,12 +173,12 @@ function buildPlanBSummaryRows(record, planB) {
   if (Number(planB.discount || 0) > 0) rows.push({ label: "Discount", amount: planB.discount, negative: true });
   if (Number(planB.cgstAmount || 0) > 0) rows.push({ label: `CGST (${record.cgst_rate || 0}%)`, amount: planB.cgstAmount });
   if (Number(planB.sgstAmount || 0) > 0) rows.push({ label: `SGST (${record.sgst_rate || 0}%)`, amount: planB.sgstAmount });
-  if (Number(planB.gstAmount || 0) > 0) rows.push({ label: `GST (${record.gst_rate || 0}%)`, amount: planB.gstAmount });
+  if (Number(planB.gstAmount || 0) > 0) rows.push({ label: `${combinedGstLabel(record)} (${record.gst_rate || 0}%)`, amount: planB.gstAmount });
   rows.push({ label: "Plan B Total Price", amount: planB.grandTotal || 0, bold: true, color: "#2563EB" });
   return rows;
 }
 
-function buildPdfBuffer(docType, record, client) {
+function buildPdfBuffer(docType, record, client, logo = "") {
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ margins: { top: 48, left: 48, right: 48, bottom: 24 }, size: "A4" });
     const chunks = [];
@@ -190,7 +194,7 @@ function buildPdfBuffer(docType, record, client) {
     const secondaryDate = record.validity_date || record.due_date || "-";
     const isQuotation = docType.toLowerCase() === "quotation";
     const hasPlanB = Boolean(isQuotation && planB && planB.enabled && Array.isArray(planB.items) && planB.items.length > 0);
-    const isProforma = docType.toLowerCase() === "pro forma invoice" || record.invoice_type === "PROFORMA";
+    const isProforma = docType.toLowerCase() === "proforma invoice" || record.invoice_type === "PROFORMA";
     const isFinalInvoice =
       docType.toLowerCase() === "invoice" ||
       docType.toLowerCase() === "tax invoice" ||
@@ -208,8 +212,12 @@ function buildPdfBuffer(docType, record, client) {
     const fontRegular = hasPoppins ? "Poppins" : "Helvetica";
     const fontBold = hasPoppins ? "Poppins-Bold" : "Helvetica-Bold";
 
+    const customLogo = decodeLogo(logo);
     const drawQuotationBg = () => {
-      if (useQuotationBg) {
+      if (customLogo) {
+        doc.image(customLogo.data, (doc.page.width - customLogo.width) / 2, 34, { width: customLogo.width });
+        doc.moveTo(48, 132).lineTo(547, 132).lineWidth(1.5).strokeColor("#F33A3A").stroke().lineWidth(1);
+      } else if (useQuotationBg) {
         doc.image(QUOTATION_BG_PATH, 0, 0, { width: doc.page.width, height: doc.page.height });
       }
     };
@@ -337,6 +345,13 @@ function buildPdfBuffer(docType, record, client) {
     // One right edge for the price column and every summary amount.
     const PRICE_X = 450;
     const PRICE_RIGHT_X = 540;
+    const hasHsn = [...items, ...(hasPlanB ? planB.items : [])].some((it) => it.hsn);
+    const NAME_COL = { x: 84, width: hasHsn ? 112 : 128 };
+    const DESC_COL = { x: hasHsn ? 202 : 218, width: hasHsn ? 112 : 142 };
+    const HSN_COL = { x: 320, width: 46 };
+    const QTY_COL = { x: 366, width: 26 };
+    const RATE_COL = { x: 396, width: 68 };
+    const itemAmount = (item) => Number(item.qty || 1) * Number(item.unitPrice || 0);
 
     const drawAmount = (amount, rowY, { bold = false, color = "#121620", negative = false } = {}) => {
       doc
@@ -354,19 +369,23 @@ function buildPdfBuffer(docType, record, client) {
       doc.rect(48, y, 499, 24).fill("#121620");
       doc.fillColor("#FFFFFF").fontSize(8.5).font(fontBold);
       doc.text("S.NO", 56, y + 7, { width: 32, lineBreak: false });
-      doc.text("SERVICES", 92, y + 7, { width: 140, lineBreak: false });
-      doc.text("DELIVERABLES", 238, y + 7, { width: 160, lineBreak: false });
-      doc.text("QTY", 400, y + 7, { width: 38, align: "right", lineBreak: false });
-      doc.text("PRICE", PRICE_X, y + 7, { width: PRICE_RIGHT_X - PRICE_X, align: "right", lineBreak: false });
+      doc.text("SERVICES", NAME_COL.x, y + 7, { width: NAME_COL.width, lineBreak: false });
+      doc.text("DELIVERABLES", DESC_COL.x, y + 7, { width: DESC_COL.width, lineBreak: false });
+      if (hasHsn) doc.text("HSN/SAC", HSN_COL.x, y + 7, { width: HSN_COL.width, lineBreak: false });
+      doc.text("QTY", QTY_COL.x, y + 7, { width: QTY_COL.width, align: "right", lineBreak: false });
+      doc.text("RATE", RATE_COL.x, y + 7, { width: RATE_COL.width, align: "right", lineBreak: false });
+      doc.text("AMOUNT", PRICE_X, y + 7, { width: PRICE_RIGHT_X - PRICE_X, align: "right", lineBreak: false });
       y += 28;
     };
 
     const measureItemRow = (item) => {
       doc.font(fontBold).fontSize(9);
-      const nameH = doc.heightOfString(item.name || "Service", { width: 140 });
+      const nameH = doc.heightOfString(item.name || "Service", { width: NAME_COL.width });
       doc.font(fontRegular).fontSize(8.5);
-      const delivH = doc.heightOfString(item.deliverables || item.description || "—", { width: 160 });
-      return Math.max(24, Math.ceil(Math.max(nameH, delivH)) + 12);
+      const delivH = doc.heightOfString(item.deliverables || item.description || "—", { width: DESC_COL.width });
+      doc.fontSize(8);
+      const hsnH = hasHsn ? doc.heightOfString(String(item.hsn || "—"), { width: HSN_COL.width }) : 0;
+      return Math.max(24, Math.ceil(Math.max(nameH, delivH, hsnH)) + 12);
     };
 
     const drawItemsTable = (list, heading) => {
@@ -385,17 +404,19 @@ function buildPdfBuffer(docType, record, client) {
           doc.rect(48, y - 2, 499, rowH).fill("#F8F9FB");
         }
         doc.fillColor("#121620").font(fontRegular).fontSize(9).text(String(idx + 1), 56, y + 4, { width: 32 });
-        doc.font(fontBold).text(item.name || "Service", 92, y + 4, { width: 140 });
+        doc.font(fontBold).text(item.name || "Service", NAME_COL.x, y + 4, { width: NAME_COL.width });
         doc
           .fillColor("#555B68")
           .font(fontRegular)
           .fontSize(8.5)
-          .text(item.deliverables || item.description || "—", 238, y + 4, { width: 160 });
+          .text(item.deliverables || item.description || "—", DESC_COL.x, y + 4, { width: DESC_COL.width });
         doc
           .fillColor("#121620")
           .fontSize(9)
-          .text(String(Number(item.qty || 1)), 400, y + 4, { width: 38, align: "right", lineBreak: false });
-        drawAmount(Number(item.unitPrice || 0), y + 4);
+          .text(String(Number(item.qty || 1)), QTY_COL.x, y + 4, { width: QTY_COL.width, align: "right", lineBreak: false })
+          .text(formatAmount(item.unitPrice), RATE_COL.x, y + 4, { width: RATE_COL.width, align: "right", lineBreak: false });
+        if (hasHsn) doc.fontSize(8).text(String(item.hsn || "—"), HSN_COL.x, y + 4, { width: HSN_COL.width });
+        drawAmount(itemAmount(item), y + 4);
         y += rowH + 2;
       });
     };
@@ -469,12 +490,13 @@ function buildPdfBuffer(docType, record, client) {
   });
 }
 
-async function buildDocxBuffer(docType, record, client) {
+async function buildDocxBuffer(docType, record, client, logo = "") {
+  const customLogo = decodeLogo(logo);
   const items = safeJson(record.items_json, []);
   const planB = safeJson(record.plan_b_json, null);
   const isQuotation = docType.toLowerCase() === "quotation";
   const hasPlanB = Boolean(isQuotation && planB && planB.enabled && Array.isArray(planB.items) && planB.items.length > 0);
-  const isProforma = docType.toLowerCase() === "pro forma invoice" || record.invoice_type === "PROFORMA";
+  const isProforma = docType.toLowerCase() === "proforma invoice" || record.invoice_type === "PROFORMA";
   const isFinalInvoice =
     docType.toLowerCase() === "invoice" ||
     docType.toLowerCase() === "tax invoice" ||
@@ -492,7 +514,10 @@ async function buildDocxBuffer(docType, record, client) {
 
   // Exact A4 geometry matching buildPdfBuffer (1pt = 20 twips, content width = 499pt = 9980 twips)
   const CONTENT_W = 9980;
-  const COL_W = { sno: 880, service: 2920, deliverables: 3320, qty: 900, price: 1960 };
+  const hasHsn = [...items, ...(hasPlanB ? planB.items : [])].some((it) => it.hsn);
+  const COL_W = hasHsn
+    ? { sno: 720, service: 2260, deliverables: 2200, hsn: 1060, qty: 700, rate: 1440, price: 1600 }
+    : { sno: 720, service: 2560, deliverables: 2900, hsn: 0, qty: 700, rate: 1440, price: 1660 };
 
   const noneBorder = { style: BorderStyle.NONE, size: 0, color: "FFFFFF" };
   const noTableBorders = {
@@ -536,8 +561,10 @@ async function buildDocxBuffer(docType, record, client) {
         makeHeaderCell("S.NO", COL_W.sno, AlignmentType.LEFT, 1, 140, 60),
         makeHeaderCell("SERVICES", COL_W.service, AlignmentType.LEFT, 1, 60, 60),
         makeHeaderCell("DELIVERABLES", COL_W.deliverables, AlignmentType.LEFT, 1, 60, 60),
-        makeHeaderCell("QTY", COL_W.qty, AlignmentType.RIGHT, 1, 40, 120),
-        makeHeaderCell("PRICE", COL_W.price, AlignmentType.RIGHT, 1, 40, 140)
+        ...(hasHsn ? [makeHeaderCell("HSN/SAC", COL_W.hsn, AlignmentType.LEFT, 1, 60, 20)] : []),
+        makeHeaderCell("QTY", COL_W.qty, AlignmentType.RIGHT, 1, 40, 60),
+        makeHeaderCell("RATE", COL_W.rate, AlignmentType.RIGHT, 1, 40, 60),
+        makeHeaderCell("AMOUNT", COL_W.price, AlignmentType.RIGHT, 1, 40, 140)
       ]
     });
 
@@ -568,8 +595,10 @@ async function buildDocxBuffer(docType, record, client) {
           cell(idx + 1, COL_W.sno, { padLeft: 140 }),
           cell(item.name || "Service", COL_W.service, { bold: true }),
           cell(item.deliverables || item.description || "—", COL_W.deliverables, { color: "555B68", size: 17 }),
-          cell(qty, COL_W.qty, { align: AlignmentType.RIGHT, padLeft: 40, padRight: 120 }),
-          cell(formatAmount(price), COL_W.price, { align: AlignmentType.RIGHT, padLeft: 40, padRight: 140 })
+          ...(hasHsn ? [cell(item.hsn || "—", COL_W.hsn, { size: 16, padRight: 20 })] : []),
+          cell(qty, COL_W.qty, { align: AlignmentType.RIGHT, padLeft: 40, padRight: 60 }),
+          cell(formatAmount(price), COL_W.rate, { align: AlignmentType.RIGHT, padLeft: 20, padRight: 60 }),
+          cell(formatAmount(qty * price), COL_W.price, { align: AlignmentType.RIGHT, padLeft: 40, padRight: 140 })
         ]
       });
     });
@@ -577,7 +606,7 @@ async function buildDocxBuffer(docType, record, client) {
     return new Table({
       width: { size: CONTENT_W, type: WidthType.DXA },
       layout: TableLayoutType.FIXED,
-      columnWidths: [COL_W.sno, COL_W.service, COL_W.deliverables, COL_W.qty, COL_W.price],
+      columnWidths: Object.values(COL_W).filter(Boolean),
       borders: noTableBorders,
       rows: [headerRow, ...dataRows]
     });
@@ -829,17 +858,19 @@ async function buildDocxBuffer(docType, record, client) {
               new Paragraph({
                 children: [
                   new ImageRun({
-                    type: "png",
-                    data: fs.readFileSync(QUOTATION_BG_PATH),
-                    transformation: { width: 794, height: 1123 },
+                    type: customLogo ? customLogo.type : "png",
+                    data: customLogo ? customLogo.data : fs.readFileSync(QUOTATION_BG_PATH),
+                    transformation: customLogo
+                      ? { width: Math.round((customLogo.width * 96) / 72), height: Math.round((customLogo.height * 96) / 72) }
+                      : { width: 794, height: 1123 },
                     floating: {
                       horizontalPosition: {
                         relative: HorizontalPositionRelativeFrom.PAGE,
-                        offset: 0
+                        offset: customLogo ? Math.round(((595.28 - customLogo.width) / 2) * 12700) : 0
                       },
                       verticalPosition: {
                         relative: VerticalPositionRelativeFrom.PAGE,
-                        offset: 0
+                        offset: customLogo ? 34 * 12700 : 0
                       },
                       behindDocument: true
                     }

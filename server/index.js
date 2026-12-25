@@ -13,6 +13,7 @@ const employeeRoutes = require("./routes/employee");
 const clientRoutes = require("./routes/client");
 const billingRoutes = require("./routes/billing");
 const notificationRoutes = require("./routes/notifications");
+const website = require("./routes/website");
 
 const app = express();
 
@@ -24,8 +25,30 @@ app.use((req, res, next) => {
   next();
 });
 
+// Checked before the body is read or the database is touched
+app.use("/api/c", website.requireWebsiteKey);
+
 app.use(express.json({ limit: "2mb" }));
 app.use(cookieParser());
+
+// Changes run one at a time and reads never reload the data halfway through one.
+// The wait is capped so a slow request cannot hold up a website lead.
+let dbQueue = Promise.resolve();
+function acquireDb() {
+  let release;
+  const previous = dbQueue;
+  dbQueue = new Promise((resolve) => {
+    release = resolve;
+  });
+  let timer;
+  const cap = new Promise((resolve) => {
+    timer = setTimeout(resolve, 2500);
+  });
+  return Promise.race([previous, cap]).then(() => {
+    clearTimeout(timer);
+    return release;
+  });
+}
 
 // Turso (libSQL) is the primary database across all environments (local and Vercel).
 // Hydrate before API requests and atomically persist dirty tables after mutations.
@@ -37,9 +60,13 @@ app.use(async (req, res, next) => {
   ) {
     res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
     const isMutation = ["POST", "PUT", "PATCH", "DELETE"].includes(req.method);
+    const release = await acquireDb();
+    if (isMutation) res.once("close", release);
     try {
       await ensureFreshFromTurso(db, isMutation);
+      if (!isMutation) release();
     } catch (err) {
+      release();
       return res.status(503).json({ error: `Turso database connection failed: ${err.message}` });
     }
 
@@ -53,7 +80,11 @@ app.use(async (req, res, next) => {
               db.clearDirtyTables();
               invalidateLocalRevision();
               res.status(err.statusCode || 503);
-              return origJson({ error: err.statusCode === 409 ? err.message : `Turso database save failed: ${err.message}` });
+              return origJson(
+                err.statusCode === 409
+                  ? { error: err.message, retry: true }
+                  : { error: `Turso database save failed: ${err.message}` }
+              );
             });
         } else {
           db.clearDirtyTables();
@@ -92,6 +123,7 @@ app.get("/api/events", (req, res) => {
 });
 
 // API Routes
+app.use("/api/c", website.router);
 app.use("/api/auth", authRoutes);
 app.use("/api/admin", adminRoutes);
 app.use("/api/employee", employeeRoutes);

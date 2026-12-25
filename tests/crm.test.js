@@ -1,9 +1,15 @@
+// These tests wipe tables, so they must only ever use in-memory data. Set before anything
+// reads .env; an existing value, even an empty one, is not replaced from that file.
+for (const key of ["TURSO_DATABASE_URL", "TURSO_AUTH_TOKEN", "SMTP_USER", "SMTP_PASS"]) process.env[key] = "";
+
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const http = require("node:http");
 const express = require("express");
 const cookieParser = require("cookie-parser");
 
+const config = require("../server/config");
+assert.equal(config.TURSO_DATABASE_URL, "", "Tests must not use a real database.");
 const { db } = require("../server/db");
 const sec = require("../server/security");
 const att = require("../server/attendancePolicy");
@@ -14,11 +20,16 @@ const adminRoutes = require("../server/routes/admin");
 const employeeRoutes = require("../server/routes/employee");
 const clientRoutes = require("../server/routes/client");
 const billingRoutes = require("../server/routes/billing");
+const notificationRoutes = require("../server/routes/notifications");
+const website = require("../server/routes/website");
 
 function buildTestApp() {
   const app = express();
+  app.use("/api/c", website.requireWebsiteKey);
   app.use(express.json({ limit: "2mb" }));
   app.use(cookieParser());
+  app.use("/api/c", website.router);
+  app.use("/api/notifications", notificationRoutes);
   app.use("/api/auth", authRoutes);
   app.use("/api/admin", adminRoutes);
   app.use("/api/employee", employeeRoutes);
@@ -38,6 +49,7 @@ function resetDb() {
     "users",
     "employees",
     "clients",
+    "leads",
     "projects",
     "completion_logs",
     "tasks",
@@ -54,6 +66,9 @@ function resetDb() {
   db.setSetting("performance_config", JSON.stringify(perf.DEFAULT_CONFIG));
   db.setSetting("performance_transactions", "[]");
   db.setSetting("task_submissions", "{}");
+  for (const key of ["company_settings", "quotation_form_saved", "quotation_last_number", "quotation_next_number"]) {
+    db.deleteSetting(key);
+  }
 }
 
 function seedFixtures() {
@@ -545,6 +560,216 @@ test("7. Billing numbers: continue from the edited number and match across docum
     const e = await convert(q5.id);
     assert.equal(e.pf.invoiceNumber, "TKM-PFI-2026-0070-2");
     assert.equal(e.inv.invoiceNumber, "TKM-INV-2026-0070");
+  } finally {
+    server.close();
+  }
+});
+
+const WEBSITE_LEAD = {
+  contactName: "Priya Sharma",
+  organisation: "-",
+  phone: "+91 98765 43210",
+  email: "priya@example.com",
+  source: "Website",
+  status: "New Lead",
+  pipeline: "Sales Pipeline",
+  service: "Website Development",
+  requirements: "Line one <b>x</b>\nLine two",
+  leadDate: "2026-12-25",
+  nextAction: "Follow-up",
+  assignee: "Founder / CEO",
+  somethingNew: "ignored"
+};
+
+function websitePost(baseUrl, path, body, key = "test-website-key") {
+  return fetch(`${baseUrl}/api/c/${path}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...(key ? { Authorization: `Bearer ${key}` } : {}) },
+    body: JSON.stringify(body)
+  }).then(async (res) => ({ status: res.status, data: await res.json() }));
+}
+
+async function adminCaller(baseUrl) {
+  const login = await apiReq(baseUrl, "/api/auth/login", {
+    method: "POST",
+    body: { identifier: "admin1", password: "Admin@123" }
+  });
+  const cookie = login.setCookie.split(";")[0];
+  return (method, path, body) => apiReq(baseUrl, path, { method, cookie, body });
+}
+
+test("8. Website API: key, validation, leads, notifications and linking", async () => {
+  const { server, baseUrl } = await startServer();
+  try {
+    const { empUser1 } = seedFixtures();
+    const call = await adminCaller(baseUrl);
+
+    // Not configured, wrong or missing key: refused, nothing saved
+    delete process.env.WEBSITE_LEADS_API_KEY;
+    assert.equal((await websitePost(baseUrl, "leads", WEBSITE_LEAD)).status, 401);
+    process.env.WEBSITE_LEADS_API_KEY = "test-website-key";
+    assert.equal((await websitePost(baseUrl, "leads", WEBSITE_LEAD, "wrong")).status, 401);
+    assert.equal((await websitePost(baseUrl, "leads", WEBSITE_LEAD, "")).status, 401);
+    assert.equal((await websitePost(baseUrl, "notifications", { title: "x" }, "wrong")).status, 401);
+    assert.equal(db.all("leads").length, 0);
+
+    // The key opens nothing else
+    const other = await fetch(`${baseUrl}/api/admin/leads`, { headers: { Authorization: "Bearer test-website-key" } });
+    assert.equal(other.status, 401);
+
+    for (const missing of ["email", "contactName"]) {
+      const res = await websitePost(baseUrl, "leads", { ...WEBSITE_LEAD, [missing]: "" });
+      assert.equal(res.status, 400);
+      assert.ok(res.data.error);
+    }
+    assert.equal(db.all("leads").length, 0);
+
+    const first = await websitePost(baseUrl, "leads", WEBSITE_LEAD);
+    assert.equal(first.status, 201);
+    assert.equal(first.data.success, true);
+    assert.equal(typeof first.data.id, "string");
+    const second = await websitePost(baseUrl, "leads", { ...WEBSITE_LEAD, phone: "", assignee: "alice dev" });
+    assert.equal(second.status, 201);
+    assert.equal(db.all("notifications").length, 0);
+
+    const { leads } = (await call("GET", "/api/admin/leads")).data;
+    assert.deepEqual(leads.map((l) => String(l.id)), [second.data.id, first.data.id]);
+    assert.equal(leads[1].organisation, "");
+    assert.equal(leads[1].requirements, WEBSITE_LEAD.requirements);
+    assert.equal(leads[1].lead_date, "2026-12-25");
+    assert.equal(leads[1].assignee_user_id, null);
+    assert.equal(leads[0].assignee_user_id, empUser1.id);
+    assert.equal(leads[0].client_id, null);
+
+    // First lead becomes a client; the second is offered that client
+    const added = await call("POST", `/api/admin/leads/${first.data.id}/client`, {});
+    assert.equal(added.status, 201);
+    const offer = await call("POST", `/api/admin/leads/${second.data.id}/client`, {});
+    assert.equal(offer.data.matches[0].id, added.data.clientId);
+    assert.equal(db.getById("leads", Number(second.data.id)).client_id, null);
+    await call("POST", `/api/admin/leads/${second.data.id}/client`, { clientId: added.data.clientId });
+    assert.equal(db.getById("leads", Number(second.data.id)).client_id, added.data.clientId);
+
+    // A later enquiry from the same phone or email is linked on arrival
+    const third = await websitePost(baseUrl, "leads", { ...WEBSITE_LEAD, email: "new@example.com", phone: "09876543210" });
+    assert.equal(db.getById("leads", Number(third.data.id)).client_id, added.data.clientId);
+
+    const note = await websitePost(baseUrl, "notifications", {
+      kind: "lead",
+      title: "New website lead",
+      body: "Priya",
+      link: "/integrations",
+      isRead: false,
+      createdAt: new Date().toISOString()
+    });
+    assert.equal(note.status, 201);
+    const bell = (await call("GET", "/api/notifications")).data;
+    assert.equal(bell.notifications.length, 1);
+    assert.equal(bell.unreadCount, 1);
+    assert.equal(bell.notifications[0].category, "lead");
+  } finally {
+    delete process.env.WEBSITE_LEADS_API_KEY;
+    server.close();
+  }
+});
+
+test("9. Lead to paid invoice: copied details, state tax, payments and settings", async () => {
+  const { server, baseUrl } = await startServer();
+  try {
+    seedFixtures();
+    const call = await adminCaller(baseUrl);
+    const { company } = (await call("GET", "/api/admin/company")).data;
+    const saved = await call("PUT", "/api/admin/company", {
+      ...company,
+      address: "Coimbatore",
+      gstin: "33abcde1234f1z5",
+      terms: ["Pay in 7 days"],
+      nextQuotationNumber: "TKM/QT/26-001"
+    });
+    assert.equal(saved.status, 200);
+
+    const lead = await call("POST", "/api/admin/leads", {
+      contactName: "Ravi",
+      email: "ravi@example.com",
+      phone: "9000000001",
+      service: "SEO",
+      address: "Old Street",
+      state: "Tamil Nadu"
+    });
+    const q = await call("POST", "/api/billing/quotations", {
+      leadId: lead.data.id,
+      items: [{ name: "SEO", hsn: "998361", qty: 2, unitPrice: 500 }],
+      discount: 100,
+      cgstRate: 9,
+      sgstRate: 9
+    });
+    assert.equal(q.status, 201);
+    assert.equal(q.data.quotationNumber, "TKM/QT/26-001");
+    const quote = db.getById("quotations", q.data.id);
+    assert.equal(quote.grand_total, 1062);
+    assert.equal(quote.cgst_amount, 81);
+    assert.deepEqual(JSON.parse(quote.terms_json), ["Pay in 7 days"]);
+    assert.equal(JSON.parse(quote.from_address_json).gst, "33ABCDE1234F1Z5");
+    const clientId = db.getById("leads", lead.data.id).client_id;
+    assert.equal(quote.client_id, clientId);
+
+    const pf = await call("POST", `/api/billing/quotations/${q.data.id}/convert-proforma`, {});
+    const inv = await call("POST", `/api/billing/invoices/${pf.data.invoiceId}/convert-final`, { dueDate: "2027-01-10" });
+    assert.equal(inv.data.invoiceNumber, "TKM/INV/26-001");
+    const again = await call("POST", `/api/billing/quotations/${q.data.id}/convert-final`, {});
+    assert.equal(again.status, 409);
+    assert.equal(again.data.existingId, inv.data.invoiceId);
+    const final = () => db.getById("invoices", inv.data.invoiceId);
+    assert.equal(final().source_invoice_id, pf.data.invoiceId);
+    assert.equal(final().lead_id, lead.data.id);
+    assert.equal(final().due_date, "2027-01-10");
+
+    // A proforma is neither revenue nor an amount due
+    const kpis = async () => (await call("GET", "/api/admin/dashboard")).data.kpis;
+    assert.equal((await kpis()).outstandingRevenue, 1062);
+
+    const pay = (id, amount) => call("POST", `/api/billing/invoices/${id}/payments`, { amount, method: "UPI" });
+    assert.equal((await pay(pf.data.invoiceId, 10)).status, 400);
+    assert.equal((await pay(inv.data.invoiceId, 0)).status, 400);
+    assert.equal((await pay(inv.data.invoiceId, 5000)).status, 400);
+    const part = await pay(inv.data.invoiceId, 62.5);
+    assert.deepEqual([part.data.status, part.data.balance], ["Partially Paid", 999.5]);
+    const full = await pay(inv.data.invoiceId, 999.5);
+    assert.deepEqual([full.data.status, full.data.balance], ["Paid", 0]);
+    assert.equal(JSON.parse(final().payments_json).length, 2);
+    assert.equal((await kpis()).collectedRevenue, 1062);
+
+    // Editing the client leaves issued documents alone
+    const before = [db.getById("quotations", q.data.id), db.getById("invoices", pf.data.invoiceId), final()].map((d) => d.bill_to_json);
+    const client = db.getById("clients", clientId);
+    const edit = await call("PUT", `/api/admin/clients/${clientId}`, {
+      clientName: "Changed",
+      companyName: "Changed",
+      phone: client.phone,
+      email: client.email,
+      address: "New Street",
+      state: "Kerala"
+    });
+    assert.equal(edit.status, 200);
+    const after = [db.getById("quotations", q.data.id), db.getById("invoices", pf.data.invoiceId), final()].map((d) => d.bill_to_json);
+    assert.deepEqual(after, before);
+    assert.match(after[0], /Old Street/);
+
+    // Another state: the same rate becomes IGST, also straight to an invoice
+    const igst = await call("POST", "/api/billing/invoices", {
+      clientId,
+      items: [{ name: "Web", qty: 1, unitPrice: 1000 }],
+      cgstRate: 9,
+      sgstRate: 9
+    });
+    const row = db.getById("invoices", igst.data.id);
+    assert.deepEqual([row.cgst_amount, row.sgst_amount, row.gst_amount, row.grand_total], [0, 0, 180, 1180]);
+
+    // Quotation straight to invoice
+    const q2 = await call("POST", "/api/billing/quotations", { clientId, items: [{ name: "Web", qty: 1, unitPrice: 10 }], taxRate: 0 });
+    const direct = await call("POST", `/api/billing/quotations/${q2.data.id}/convert-final`, { paidAmount: 10 });
+    assert.equal(direct.status, 201);
+    assert.equal(db.getById("invoices", direct.data.invoiceId).status, "Paid");
   } finally {
     server.close();
   }

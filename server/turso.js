@@ -10,6 +10,7 @@ const TABLES = [
   "users",
   "employees",
   "clients",
+  "leads",
   "services",
   "projects",
   "completion_logs",
@@ -101,6 +102,29 @@ const SCHEMA_STATEMENTS = [
     photo_url TEXT DEFAULT '',
     assigned_employee_id INTEGER REFERENCES employees(id) ON DELETE SET NULL,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`,
+  `CREATE TABLE IF NOT EXISTS leads (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    contact_name TEXT NOT NULL,
+    organisation TEXT DEFAULT '',
+    phone TEXT DEFAULT '',
+    email TEXT DEFAULT '',
+    source TEXT DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'New Lead',
+    pipeline TEXT DEFAULT '',
+    service TEXT DEFAULT '',
+    requirements TEXT DEFAULT '',
+    lead_date TEXT NOT NULL,
+    next_action TEXT DEFAULT '',
+    assignee TEXT DEFAULT '',
+    assignee_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    notes TEXT DEFAULT '',
+    address TEXT DEFAULT '',
+    state TEXT DEFAULT '',
+    gstin TEXT DEFAULT '',
+    client_id INTEGER REFERENCES clients(id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
   )`,
   `CREATE TABLE IF NOT EXISTS services (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -336,6 +360,12 @@ async function ensureSchema() {
       await c.execute("ALTER TABLE clients ADD COLUMN photo_url TEXT DEFAULT ''");
     }
 
+    for (const col of ["state", "gstin"]) {
+      if (!clientColNames.includes(col)) {
+        await c.execute(`ALTER TABLE clients ADD COLUMN ${col} TEXT DEFAULT ''`);
+      }
+    }
+
     // Migrate projects.client_id and tasks.project_id to nullable if previously NOT NULL
     const projCols = await c.execute("PRAGMA table_info(projects)");
     const clientCol = projCols.rows.find((r) => r.name === "client_id");
@@ -478,6 +508,7 @@ async function ensureSchema() {
       ["cgst_amount", "REAL NOT NULL DEFAULT 0"],
       ["sgst_amount", "REAL NOT NULL DEFAULT 0"],
       ["gst_amount", "REAL NOT NULL DEFAULT 0"],
+      ["lead_id", "INTEGER"],
       ["terms_json", "TEXT DEFAULT '[]'"],
       ["bank_details_json", "TEXT DEFAULT '{}'"]
     ];
@@ -491,6 +522,8 @@ async function ensureSchema() {
     const invColNames = invCols.rows.map((r) => r.name);
     const invAdditions = [
       ["hsn_code", "TEXT DEFAULT ''"],
+      ["source_invoice_id", "INTEGER"],
+      ["payments_json", "TEXT DEFAULT '[]'"],
       ...quoteAdditions
     ];
     for (const [col, def] of invAdditions) {
@@ -587,7 +620,24 @@ async function hydrateFromTurso(db) {
   return true;
 }
 
-async function syncTablesToTurso(db, tableNames) {
+const REV_KEY = "workspace_rev";
+
+function conflictError() {
+  localRevision = null;
+  const err = new Error("Concurrent database update detected. Please retry your action.");
+  err.statusCode = 409;
+  return err;
+}
+
+// One save at a time, so each starts from the revision the previous one wrote.
+let syncQueue = Promise.resolve();
+function syncTablesToTurso(db, tableNames) {
+  const run = syncQueue.then(() => writeTablesToTurso(db, tableNames));
+  syncQueue = run.catch(() => {});
+  return run;
+}
+
+async function writeTablesToTurso(db, tableNames) {
   await ensureSchema();
   const c = getClient();
   const dirty = new Set(tableNames && tableNames.length > 0 ? tableNames : TABLES);
@@ -601,10 +651,7 @@ async function syncTablesToTurso(db, tableNames) {
     });
     const remoteRev = revRes.rows[0] ? String(revRes.rows[0].value) : null;
     if (remoteRev && remoteRev !== localRevision) {
-      localRevision = null;
-      const conflictErr = new Error("Concurrent database update detected. Please retry your action.");
-      conflictErr.statusCode = 409;
-      throw conflictErr;
+      throw conflictError();
     }
   }
 
@@ -614,6 +661,16 @@ async function syncTablesToTurso(db, tableNames) {
   const exported = db.exportTables();
   const orderedDirty = TABLES.filter((t) => dirty.has(t));
   const stmts = [];
+
+  // The check above can be overtaken by another server. This guard runs inside the write
+  // itself: if the revision moved, value becomes NULL, which fails and undoes the batch.
+  if (localRevision) {
+    stmts.push({
+      sql: `INSERT INTO settings (key, value) SELECT ?, NULL
+            WHERE EXISTS (SELECT 1 FROM settings WHERE key = ? AND value <> ?)`,
+      args: [REV_KEY, REV_KEY, localRevision]
+    });
+  }
 
   // 1. Upsert in forward dependency order (parents before children) without triggering ON DELETE CASCADE
   for (const table of orderedDirty) {
@@ -668,7 +725,12 @@ async function syncTablesToTurso(db, tableNames) {
     }
   }
 
-  await c.batch(stmts, "write");
+  try {
+    await c.batch(stmts, "write");
+  } catch (err) {
+    if (/NOT NULL constraint failed: settings\.value/i.test(err.message)) throw conflictError();
+    throw err;
+  }
 
   if (dirty.has("audit_logs")) {
     const logs = exported.audit_logs || [];
@@ -732,6 +794,26 @@ async function ensureFreshFromTurso(db, forceCheck = false) {
   return refreshPromise;
 }
 
+// Applies `mutate` and saves it, starting again from fresh data if another server saved first.
+async function saveWithRetry(db, mutate, attempts = 4) {
+  for (let attempt = 1; ; attempt += 1) {
+    const result = mutate();
+    if (!config.TURSO_DATABASE_URL) return result;
+    try {
+      await syncDirtyToTurso(db);
+      return result;
+    } catch (err) {
+      db.clearDirtyTables();
+      invalidateLocalRevision();
+      // Neither case saved anything, so trying again cannot store a record twice
+      const busy = /SQLITE_BUSY/.test(err.message);
+      if ((err.statusCode !== 409 && !busy) || attempt >= attempts) throw err;
+      if (busy) await new Promise((resolve) => setTimeout(resolve, 150 * attempt));
+      await ensureFreshFromTurso(db, true);
+    }
+  }
+}
+
 function getTursoStatus() {
   return {
     provider: "Turso (libSQL)",
@@ -749,6 +831,7 @@ module.exports = {
   TABLES,
   ensureFreshFromTurso,
   syncDirtyToTurso,
+  saveWithRetry,
   hydrateFromTurso,
   invalidateLocalRevision,
   getTursoStatus

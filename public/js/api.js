@@ -112,7 +112,7 @@
 
   let mutatingCount = 0;
 
-  async function request(url, options = {}) {
+  async function request(url, options = {}, attempt = 1) {
     const method = String(options.method || "GET").toUpperCase();
     const isMutation = ["POST", "PUT", "PATCH", "DELETE"].includes(method);
     if (isMutation) mutatingCount += 1;
@@ -127,6 +127,10 @@
         ...options
       });
       const data = await res.json().catch(() => ({}));
+      // Someone else saved at the same moment and nothing was stored, so send it again.
+      if (res.status === 409 && data.retry && attempt < 4) {
+        return await request(url, options, attempt + 1);
+      }
       if (!res.ok) {
         if (
           res.status === 401 &&
@@ -137,7 +141,9 @@
           clearLegacyStoredToken();
           setTimeout(() => window.location.replace("/"), 400);
         }
-        throw new Error(data.error || `Request failed (${res.status})`);
+        const err = new Error(data.error || `Request failed (${res.status})`);
+        err.data = data;
+        throw err;
       }
       return data;
     } finally {
@@ -168,6 +174,43 @@
       .join("")}</div>`;
   }
 
+  // Item table shared by every quotation and invoice preview.
+  function renderDocItems(list, color) {
+    const hasHsn = list.some((it) => it.hsn);
+    return `
+      <div class="table-wrap" style="margin-bottom:0.75rem;">
+        <table class="data-table doc-items-table">
+          <thead><tr><th>#</th><th>Service</th><th>Deliverables</th>${hasHsn ? "<th>HSN/SAC</th>" : ""}<th>Qty</th><th>Rate</th><th>Amount</th></tr></thead>
+          <tbody>${list
+            .map((it, i) => {
+              const qty = Number(it.qty || 1);
+              const rate = Number(it.unitPrice || 0);
+              return `<tr><td>${i + 1}</td><td><strong>${esc(it.name || "Service")}</strong></td><td>${esc(it.deliverables || it.description || "—")}</td>${hasHsn ? `<td>${esc(it.hsn || "—")}</td>` : ""}<td>${qty}</td><td>${formatINR(rate)}</td><td><strong style="color:${color};">${formatINR(qty * rate)}</strong></td></tr>`;
+            })
+            .join("")}</tbody>
+        </table>
+      </div>`;
+  }
+
+  // Address and state printed on a document. A fixed copy never uses the client's current address.
+  function billToAddress(billTo, fallback) {
+    const address = String(billTo.address || (billTo.fixed ? "" : fallback) || "").trim();
+    return [address, String(billTo.state || "").trim()].filter(Boolean).join(", ");
+  }
+
+  function gstLabel(rec) {
+    const stateOf = (raw) => {
+      try {
+        return String((JSON.parse(raw || "{}") || {}).state || "").trim().toLowerCase();
+      } catch {
+        return "";
+      }
+    };
+    const from = stateOf(rec.from_address_json);
+    const to = stateOf(rec.bill_to_json);
+    return from && to && from !== to ? "IGST" : "GST";
+  }
+
   // Summary rows for a quotation or invoice record, in the same order as its PDF.
   function documentTotalRows(rec, { prefix = "", totalColor = "", withPaid = false } = {}) {
     const n = (v) => Number(v || 0);
@@ -175,9 +218,9 @@
     if (n(rec.discount) > 0) rows.push({ label: "Discount", amount: rec.discount, negative: true });
     if (n(rec.cgst_amount) > 0) rows.push({ label: `CGST (${n(rec.cgst_rate)}%)`, amount: rec.cgst_amount });
     if (n(rec.sgst_amount) > 0) rows.push({ label: `SGST (${n(rec.sgst_rate)}%)`, amount: rec.sgst_amount });
-    if (n(rec.gst_amount) > 0) rows.push({ label: `GST (${n(rec.gst_rate)}%)`, amount: rec.gst_amount });
+    if (n(rec.gst_amount) > 0) rows.push({ label: `${gstLabel(rec)} (${n(rec.gst_rate)}%)`, amount: rec.gst_amount });
     if (rows.every((r) => !/GST/.test(r.label)) && n(rec.tax_amount) > 0) {
-      rows.push({ label: `GST (${n(rec.tax_rate)}%)`, amount: rec.tax_amount });
+      rows.push({ label: `${gstLabel(rec)} (${n(rec.tax_rate)}%)`, amount: rec.tax_amount });
     }
     rows.push({ label: `${prefix}Total Price`, amount: rec.grand_total, bold: true, color: totalColor });
     if (withPaid) {
@@ -190,9 +233,11 @@
     return rows;
   }
 
-  function planBTotalRows(planB) {
+  function planBTotalRows(planB, rec = {}) {
     return documentTotalRows(
       {
+        from_address_json: rec.from_address_json,
+        bill_to_json: rec.bill_to_json,
         subtotal: planB.subtotal,
         discount: planB.discount,
         cgst_rate: planB.cgstRate,
@@ -239,10 +284,10 @@
 
   function statusBadge(status) {
     const s = String(status || "");
-    if (["Completed", "Paid", "Accepted"].includes(s)) return `<span class="badge badge-green">${esc(s)}</span>`;
-    if (["In Progress", "Active", "Sent", "Partially Paid"].includes(s)) return `<span class="badge badge-red">${esc(s)}</span>`;
-    if (["Under Review", "Client Review", "Viewed", "Pending Payment"].includes(s)) return `<span class="badge badge-amber">${esc(s)}</span>`;
-    if (["Cancelled", "Rejected", "Overdue", "Expired"].includes(s)) return `<span class="badge badge-dark">${esc(s)}</span>`;
+    if (["Completed", "Paid", "Accepted", "Won"].includes(s)) return `<span class="badge badge-green">${esc(s)}</span>`;
+    if (["In Progress", "Active", "Sent", "Partially Paid", "New Lead"].includes(s)) return `<span class="badge badge-red">${esc(s)}</span>`;
+    if (["Under Review", "Client Review", "Viewed", "Pending Payment", "Contacted", "Qualified", "Quotation Sent"].includes(s)) return `<span class="badge badge-amber">${esc(s)}</span>`;
+    if (["Cancelled", "Rejected", "Overdue", "Expired", "Lost"].includes(s)) return `<span class="badge badge-dark">${esc(s)}</span>`;
     return `<span class="badge badge-gray">${esc(s)}</span>`;
   }
 
@@ -481,7 +526,7 @@
           : notifications
               .map(
                 (n) => `
-              <div class="notif-item ${Number(n.is_read) ? "" : "is-unread"}" data-notif-id="${n.id}" data-notif-read="${Number(n.is_read) ? "1" : "0"}">
+              <div class="notif-item ${Number(n.is_read) ? "" : "is-unread"}" data-notif-id="${n.id}" data-notif-read="${Number(n.is_read) ? "1" : "0"}" data-notif-category="${esc(n.category || "")}">
                 <div class="notif-item-body">
                   <strong>${esc(n.title)}</strong>
                   <span>${esc(n.message)}</span>
@@ -510,11 +555,16 @@
           e.stopPropagation();
           const id = item.dataset.notifId;
           const isRead = item.dataset.notifRead === "1";
+          const isLead = item.dataset.notifCategory === "lead" && state.openLeads;
+          if (isLead) {
+            document.getElementById("notif-dropdown").hidden = true;
+            state.openLeads();
+          }
           if (isRead) return;
           safeRun(async () => {
             await request(`/api/notifications/${id}/read`, { method: "POST" });
             await loadNotifications();
-            toast("Marked as read.");
+            if (!isLead) toast("Marked as read.");
           });
         });
       });
@@ -612,8 +662,11 @@
       performance_updated: "RankPro performance updated",
       client_updated: "Client directory updated",
       employee_updated: "Employee directory updated",
-      service_updated: "Services catalog updated"
+      service_updated: "Services catalog updated",
+      lead_updated: "Leads updated"
     };
+
+    sse.addEventListener("notification_added", loadNotifications);
 
     Object.keys(eventLabels).forEach((ev) => {
       sse.addEventListener(ev, () => {
@@ -680,6 +733,8 @@
   }
 
   const NAV_ICONS = {
+    leads: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="8.5" cy="7" r="4"></circle><line x1="20" y1="8" x2="20" y2="14"></line><line x1="23" y1="11" x2="17" y2="11"></line></svg>`,
+    settings: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="6" x2="20" y2="6"></line><line x1="4" y1="12" x2="20" y2="12"></line><line x1="4" y1="18" x2="20" y2="18"></line><circle cx="9" cy="6" r="2"></circle><circle cx="15" cy="12" r="2"></circle><circle cx="8" cy="18" r="2"></circle></svg>`,
     overview: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="14" y="14" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect></svg>`,
     services: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 2 7 12 12 22 7 12 2"></polygon><polyline points="2 17 12 22 22 17"></polyline><polyline points="2 12 12 17 22 12"></polyline></svg>`,
     employees: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>`,
@@ -1473,6 +1528,34 @@
     }
   }
 
+  // Opens the print dialog for a document's PDF. Phones print from the PDF viewer instead.
+  async function printPdf(url) {
+    const viewer = navigator.pdfViewerEnabled ? null : window.open("", "_blank");
+    toast("Preparing document...");
+    const res = await fetch(url, { credentials: "same-origin", cache: "no-store" });
+    if (!res.ok) {
+      if (viewer) viewer.close();
+      throw new Error(`Could not load the document (${res.status}).`);
+    }
+    const blobUrl = URL.createObjectURL(new Blob([await res.blob()], { type: "application/pdf" }));
+    if (!navigator.pdfViewerEnabled) {
+      if (viewer) viewer.location.href = blobUrl;
+      else throw new Error("Please allow pop-ups to print, or download the PDF.");
+      return;
+    }
+    const old = document.getElementById("print-frame");
+    if (old) old.remove();
+    const frame = document.createElement("iframe");
+    frame.id = "print-frame";
+    frame.style.cssText = "position:fixed;right:0;bottom:0;width:1px;height:1px;border:0;opacity:0;";
+    frame.src = blobUrl;
+    frame.addEventListener("load", () => {
+      frame.contentWindow.focus();
+      frame.contentWindow.print();
+    });
+    document.body.appendChild(frame);
+  }
+
   let activeDownloadMenu = null;
   let activeDownloadTrigger = null;
 
@@ -1687,6 +1770,9 @@
     esc,
     formatINR,
     renderTotals,
+    renderDocItems,
+    billToAddress,
+    printPdf,
     documentTotalRows,
     planBTotalRows,
     formatLocalTime,
@@ -1718,6 +1804,7 @@
       send: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>`,
       check: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>`,
       close: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>`,
+      rupee: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12"></path><path d="M6 8h12"></path><path d="M6 13l8.5 8"></path><path d="M6 13h3a5 5 0 0 0 0-10"></path></svg>`,
       arrowRight: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"></line><polyline points="12 5 19 12 12 19"></polyline></svg>`,
       whatsapp: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"></circle><circle cx="6" cy="12" r="3"></circle><circle cx="18" cy="19" r="3"></circle><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line></svg>`
     },
