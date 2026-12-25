@@ -638,6 +638,27 @@
     swipeBound: false
   };
 
+  // The tab trail lives in history.state, which survives a refresh but not a
+  // fresh navigation, so signing in again still starts on the default tab.
+  function navHistoryState() {
+    return {
+      tkmTab: navHistory.stack[navHistory.index],
+      tkmIdx: navHistory.index,
+      tkmStack: navHistory.stack.slice()
+    };
+  }
+
+  function restoreTab(tabs, defaultId) {
+    const st = window.history.state;
+    const known = (id) => tabs.some((t) => t.id === id);
+    if (!st || !known(st.tkmTab)) return defaultId;
+    if (Array.isArray(st.tkmStack) && st.tkmStack.every(known) && st.tkmStack[st.tkmIdx] === st.tkmTab) {
+      navHistory.stack = st.tkmStack.slice();
+      navHistory.index = st.tkmIdx;
+    }
+    return st.tkmTab;
+  }
+
   function updateMobileHistoryButtons() {
     const backBtn = document.getElementById("mobile-nav-back");
     const fwdBtn = document.getElementById("mobile-nav-forward");
@@ -663,7 +684,7 @@
     navHistory.suppressPush = true;
     updateMobileHistoryButtons();
     try {
-      window.history.replaceState({ tkmTab: navHistory.stack[nextIdx], tkmIdx: nextIdx }, "");
+      window.history.replaceState(navHistoryState(), "");
     } catch {
       // Ignore history errors
     }
@@ -686,6 +707,10 @@
       if (!navHistory.onSelect) return;
       const st = e.state;
       if (!st || typeof st.tkmIdx !== "number") return;
+      // After a refresh, forward entries can hold a longer trail than the restored one.
+      if (navHistory.stack[st.tkmIdx] !== st.tkmTab && Array.isArray(st.tkmStack)) {
+        navHistory.stack = st.tkmStack.slice();
+      }
       if (st.tkmIdx < 0 || st.tkmIdx >= navHistory.stack.length) return;
       const delta = st.tkmIdx - navHistory.index;
       navHistory.index = st.tkmIdx;
@@ -872,7 +897,7 @@
       navHistory.stack = [activeId];
       navHistory.index = 0;
       try {
-        window.history.replaceState({ tkmTab: activeId, tkmIdx: 0 }, "");
+        window.history.replaceState(navHistoryState(), "");
       } catch {
         // Ignore history errors
       }
@@ -881,7 +906,7 @@
       navHistory.stack.push(activeId);
       navHistory.index = navHistory.stack.length - 1;
       try {
-        window.history.pushState({ tkmTab: activeId, tkmIdx: navHistory.index }, "");
+        window.history.pushState(navHistoryState(), "");
       } catch {
         // Ignore history errors
       }
@@ -1596,6 +1621,7 @@
     closeModal,
     preserveScroll,
     renderNav,
+    restoreTab,
     loadNotifications,
     applyFont,
     sharePdfViaWhatsApp,

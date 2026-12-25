@@ -4773,7 +4773,7 @@
 
   window.TKM_ADMIN = {
     mount() {
-      activeTab = "overview";
+      activeTab = TKM.restoreTab(TABS, "overview");
       TKM.state.onLiveRefresh = (source) => {
         if (activeTab === "performance" && !["performance_updated", "task_updated", "project_updated"].includes(source)) {
           return;

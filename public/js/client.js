@@ -825,7 +825,7 @@
 
   window.TKM_CLIENT = {
     mount() {
-      activeTab = "projects";
+      activeTab = TKM.restoreTab(TABS, "projects");
       TKM.state.onLiveRefresh = loadData;
       try {
         const uid = TKM.state.user ? TKM.state.user.id : "0";
