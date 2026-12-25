@@ -158,6 +158,67 @@
     return `₹${Number(num || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   }
 
+  // Right-aligned totals block; amounts share one edge with the price column above.
+  function renderTotals(rows) {
+    return `<div class="doc-totals">${rows
+      .map(
+        (r) =>
+          `<div class="doc-totals-row ${r.bold ? "is-total" : ""}"${r.color ? ` style="color:${r.color};"` : ""}><span>${esc(r.label)}</span><strong>${r.negative ? "- " : ""}${formatINR(r.amount)}</strong></div>`
+      )
+      .join("")}</div>`;
+  }
+
+  // Summary rows for a quotation or invoice record, in the same order as its PDF.
+  function documentTotalRows(rec, { prefix = "", totalColor = "", withPaid = false } = {}) {
+    const n = (v) => Number(v || 0);
+    const rows = [{ label: `${prefix}Subtotal`, amount: rec.subtotal }];
+    if (n(rec.discount) > 0) rows.push({ label: "Discount", amount: rec.discount, negative: true });
+    if (n(rec.cgst_amount) > 0) rows.push({ label: `CGST (${n(rec.cgst_rate)}%)`, amount: rec.cgst_amount });
+    if (n(rec.sgst_amount) > 0) rows.push({ label: `SGST (${n(rec.sgst_rate)}%)`, amount: rec.sgst_amount });
+    if (n(rec.gst_amount) > 0) rows.push({ label: `GST (${n(rec.gst_rate)}%)`, amount: rec.gst_amount });
+    if (rows.every((r) => !/GST/.test(r.label)) && n(rec.tax_amount) > 0) {
+      rows.push({ label: `GST (${n(rec.tax_rate)}%)`, amount: rec.tax_amount });
+    }
+    rows.push({ label: `${prefix}Total Price`, amount: rec.grand_total, bold: true, color: totalColor });
+    if (withPaid) {
+      const remaining = Math.max(0, +(n(rec.grand_total) - n(rec.paid_amount)).toFixed(2));
+      rows.push(
+        { label: "Paid Amount", amount: rec.paid_amount, color: "#067647" },
+        { label: "Remaining Amount", amount: remaining, bold: true, color: remaining > 0 ? "#d92d20" : "#067647" }
+      );
+    }
+    return rows;
+  }
+
+  function planBTotalRows(planB) {
+    return documentTotalRows(
+      {
+        subtotal: planB.subtotal,
+        discount: planB.discount,
+        cgst_rate: planB.cgstRate,
+        cgst_amount: planB.cgstAmount,
+        sgst_rate: planB.sgstRate,
+        sgst_amount: planB.sgstAmount,
+        gst_rate: planB.gstRate,
+        gst_amount: planB.gstAmount,
+        tax_rate: planB.taxRate,
+        tax_amount: planB.taxAmount,
+        grand_total: planB.grandTotal
+      },
+      { prefix: "Plan B ", totalColor: "#2563eb" }
+    );
+  }
+
+  // Scrolling over a focused number field must scroll the page, not change the value.
+  document.addEventListener(
+    "wheel",
+    () => {
+      const el = document.activeElement;
+      if (el && el.type === "number") el.blur();
+    },
+    { passive: true }
+  );
+
   function formatLocalTime(ts) {
     if (!ts) return "";
     const raw = String(ts).trim();
@@ -333,7 +394,15 @@
     document.documentElement.style.overflow = "hidden";
     document.body.style.overflow = "hidden";
     const form = modalBody.querySelector("form");
-    if (form) {
+    if (form && opts && opts.noDraft) {
+      clearModalDraft(form, title);
+      form.dataset.noDraft = "1";
+      const markDirty = () => {
+        form.dataset.dirty = "1";
+      };
+      form.addEventListener("input", markDirty);
+      form.addEventListener("change", markDirty);
+    } else if (form) {
       restoreModalDraft(form, title);
       const markDirty = () => {
         form.dataset.dirty = "1";
@@ -358,7 +427,7 @@
     const modalBody = document.getElementById("modal-body");
     const form = modalBody ? modalBody.querySelector("form") : null;
     const title = document.getElementById("modal-title")?.textContent || "";
-    if (form && form.dataset.dirty === "1") {
+    if (form && form.dataset.dirty === "1" && !form.dataset.noDraft) {
       if (saveModalDraft(form, title)) {
         toast("Saved as draft.");
       }
@@ -1123,7 +1192,12 @@
       }
     });
 
-    document.getElementById("modal-close-btn").addEventListener("click", closeModal);
+    document.getElementById("modal-close-btn").addEventListener("click", () => {
+      const form = document.querySelector("#modal-body form");
+      const unsaved = form && form.dataset.noDraft && form.dataset.dirty === "1";
+      if (unsaved && !window.confirm("Close without saving your changes?")) return;
+      closeModal();
+    });
     document.getElementById("app-modal").addEventListener("click", (e) => {
       if (e.target.id === "app-modal" && !document.querySelector("#modal-body form")) {
         closeModal();
@@ -1612,6 +1686,9 @@
     request,
     esc,
     formatINR,
+    renderTotals,
+    documentTotalRows,
+    planBTotalRows,
     formatLocalTime,
     statusBadge,
     renderSocialIcons,

@@ -2690,6 +2690,97 @@ body.employee-portal .table-actions-inline {
   }
 }
 
+/* Number fields: no spinner arrows */
+input[type="number"] {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+/* Billing document item tables and totals share the same right edge */
+.doc-items-table th:nth-last-child(-n+2),
+.doc-items-table td:nth-last-child(-n+2) {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.doc-totals {
+  width: 100%;
+  max-width: 340px;
+  margin: 0 0 0.85rem auto;
+  padding: 0 0.9rem;
+  font-size: 0.9rem;
+}
+
+.doc-totals-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  column-gap: 1.25rem;
+  padding: 0.14rem 0;
+}
+
+.doc-totals-row span {
+  text-align: right;
+}
+
+.doc-totals-row strong {
+  min-width: 7.5rem;
+  text-align: right;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.doc-totals-row.is-total span,
+.doc-totals-row.is-total strong {
+  font-weight: 700;
+}
+
+/* Plan A (red) and Plan B (blue) sections in the quotation form */
+.qf-plan {
+  padding: 0.75rem;
+  border: 1px solid;
+  border-left-width: 4px;
+  border-radius: 8px;
+}
+
+.qf-plan .doc-totals {
+  margin: 0.6rem 0 0 auto;
+}
+
+.qf-plan-a {
+  background: rgba(220, 38, 38, 0.05);
+  border-color: rgba(220, 38, 38, 0.35);
+}
+
+.qf-plan-b {
+  background: rgba(37, 99, 235, 0.05);
+  border-color: rgba(37, 99, 235, 0.35);
+}
+
+.qf-plan-badge {
+  display: inline-block;
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+  color: #fff;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.qf-plan-a .qf-plan-badge {
+  background: #dc2626;
+}
+
+.qf-plan-b .qf-plan-badge {
+  background: #2563eb;
+}
+
 /* Document Type Colors: Quotation (Red), Proforma Invoice (Blue), Invoice (Yellow) */
 .doc-type-quotation {
   color: #dc2626 !important;

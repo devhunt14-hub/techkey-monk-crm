@@ -133,6 +133,23 @@ router.get("/dashboard", (req, res) => {
     }
   }
 
+  let proformaTotalAmount = 0;
+  let proformaTotalPayments = 0;
+  let proformaPendingPayments = 0;
+  const paidOn = (inv) => (inv.status === "Paid" ? Number(inv.grand_total || 0) : Number(inv.paid_amount || 0));
+  for (const inv of invoices) {
+    if (inv.invoice_type !== "PROFORMA" || inv.status === "Cancelled") continue;
+    const grand = Number(inv.grand_total || 0);
+    // Payments recorded later on the tax invoice also settle the pro forma it came from.
+    const finals = (linkedInvoicesByQuotation.get(Number(inv.quotation_id)) || []).filter(
+      (i) => i.invoice_type !== "PROFORMA"
+    );
+    const paid = Math.max(paidOn(inv), ...finals.map(paidOn));
+    proformaTotalAmount += grand;
+    proformaTotalPayments += paid;
+    proformaPendingPayments += Math.max(0, +(grand - paid).toFixed(2));
+  }
+
   let quotationTotalAmount = 0;
   let quotationTotalPayments = 0;
   let quotationPendingPayments = 0;
@@ -175,6 +192,10 @@ router.get("/dashboard", (req, res) => {
       invoiceTotalAmount: +invoiceTotalAmount.toFixed(2),
       invoiceTotalPayments: +invoiceTotalPayments.toFixed(2),
       invoicePendingPayments: +invoicePendingPayments.toFixed(2),
+      proformaTotalAmount: +proformaTotalAmount.toFixed(2),
+      proformaTotalPayments: +proformaTotalPayments.toFixed(2),
+      proformaPendingPayments: +proformaPendingPayments.toFixed(2),
+      generatedProformas: invoices.filter((i) => i.invoice_type === "PROFORMA").length,
       pendingQuotations,
       totalQuotations: quotations.length,
       generatedInvoices: invoices.filter((i) => i.invoice_type !== "PROFORMA").length

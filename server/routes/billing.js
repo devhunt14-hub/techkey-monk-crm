@@ -90,6 +90,86 @@ function safeJsonParse(str, fallback) {
   }
 }
 
+// Quotation form details the admin saved without issuing a quotation yet.
+const QUOTATION_FORM_KEY = "quotation_form_saved";
+const QUOTATION_FORM_FIELDS = [
+  "quotationNumber",
+  "clientId",
+  "quotationDate",
+  "validityDate",
+  "fromAddress",
+  "billTo",
+  "items",
+  "planB",
+  "cgstRate",
+  "sgstRate",
+  "gstRate",
+  "discount",
+  "termsList",
+  "bankDetails"
+];
+// Kept after a quotation is generated, so they need not be typed again.
+const REUSABLE_FORM_FIELDS = ["fromAddress", "termsList", "bankDetails", "cgstRate", "sgstRate", "gstRate"];
+
+function pickFields(source, fields) {
+  return Object.fromEntries(fields.filter((k) => source[k] !== undefined).map((k) => [k, source[k]]));
+}
+
+function getSavedQuotationForm() {
+  const saved = safeJsonParse(db.getSetting(QUOTATION_FORM_KEY), {});
+  return saved && typeof saved === "object" && !Array.isArray(saved) ? saved : {};
+}
+
+// Pro forma and tax invoices made from a quotation always show that quotation's terms.
+function syncTermsToInvoices(quotationId, terms) {
+  const termsJson = JSON.stringify(terms);
+  const outdated = db.all(
+    "invoices",
+    (i) => i.quotation_id === quotationId && (i.terms_json || "[]") !== termsJson
+  );
+  for (const inv of outdated) {
+    db.updateById("invoices", inv.id, { terms_json: termsJson, updated_at: db.nowSql() });
+  }
+  return outdated.length;
+}
+
+const proformaFinalKey = (proformaId) => `proforma_final:${proformaId}`;
+
+function findFinalForProforma(proforma) {
+  const linkedNumber = db.getSetting(proformaFinalKey(proforma.id));
+  return db.find(
+    "invoices",
+    (i) =>
+      i.invoice_type === "FINAL" &&
+      ((proforma.quotation_id && i.quotation_id === proforma.quotation_id) ||
+        (linkedNumber && i.invoice_number === linkedNumber) ||
+        i.notes === `Final Tax Invoice converted from ${proforma.invoice_number}`)
+  );
+}
+
+router.put("/quotation-form", requireRole("ADMIN"), (req, res) => {
+  const incoming = pickFields(req.body || {}, QUOTATION_FORM_FIELDS);
+  if (incoming.termsList !== undefined) incoming.termsList = normalizeTerms(incoming.termsList);
+  const saved = { ...getSavedQuotationForm(), ...incoming };
+  db.setSetting(QUOTATION_FORM_KEY, JSON.stringify(saved));
+  res.json({ ok: true, savedQuotationForm: saved });
+});
+
+router.put("/quotations/:id/terms", requireRole("ADMIN"), (req, res) => {
+  const quotation = db.getById("quotations", Number(req.params.id));
+  if (!quotation) return res.status(404).json({ error: "Quotation not found" });
+  const terms = normalizeTerms((req.body || {}).termsList);
+  db.updateById("quotations", quotation.id, {
+    terms: terms.join("\n"),
+    terms_json: JSON.stringify(terms),
+    updated_at: db.nowSql()
+  });
+  const updatedInvoices = syncTermsToInvoices(quotation.id, terms);
+  recordAudit(req.user, "QUOTATION_UPDATED", "quotation", quotation.id, `${quotation.quotation_number} terms`);
+  broadcastEvent("billing_updated", { quotationId: quotation.id });
+  res.json({ ok: true, updatedInvoices });
+});
+
 router.get("/quotations", requireRole("ADMIN", "CLIENT"), (req, res) => {
   const clientMap = new Map(db.all("clients").map((c) => [c.id, c]));
   const rows = db
@@ -112,7 +192,8 @@ router.get("/quotations", requireRole("ADMIN", "CLIENT"), (req, res) => {
     });
   res.json({
     quotations: rows,
-    nextQuotationNumber: req.user.role === "ADMIN" ? nextCode("TKM-QT-2026", "quotations") : undefined
+    nextQuotationNumber: req.user.role === "ADMIN" ? nextCode("TKM-QT-2026", "quotations") : undefined,
+    savedQuotationForm: req.user.role === "ADMIN" ? getSavedQuotationForm() : undefined
   });
 });
 
@@ -151,7 +232,6 @@ router.post("/quotations", requireRole("ADMIN"), (req, res) => {
     terms,
     termsList,
     bankDetails,
-    status,
     planB
   } = req.body || {};
 
@@ -273,7 +353,6 @@ router.post("/quotations", requireRole("ADMIN"), (req, res) => {
   const qNum = customQNum || nextCode("TKM-QT-2026", "quotations");
   const qDate = quotationDate || new Date().toISOString().slice(0, 10);
   const vDate = validityDate || new Date(Date.now() + 1000 * 60 * 60 * 24 * 30).toISOString().slice(0, 10);
-  const initialStatus = client && status === "Sent" ? "Sent" : status === "Draft" ? "Draft" : client ? "Sent" : "Draft";
   const now = db.nowSql();
   const normalizedTerms = normalizeTerms(termsList, terms);
 
@@ -313,18 +392,22 @@ router.post("/quotations", requireRole("ADMIN"), (req, res) => {
     terms: normalizedTerms.join("\n"),
     terms_json: JSON.stringify(normalizedTerms),
     bank_details_json: JSON.stringify(bankDetails || {}),
-    status: initialStatus,
+    status: "Sent",
     admin_verified: 0,
     updated_at: now
   });
 
-  if (client && !autoCreatedClient && initialStatus === "Sent") {
+  if (client && !autoCreatedClient) {
     createNotification(
       client.user_id,
       "New Quotation Received",
-      `Quotation ${qNum} for INR ${totals.grandTotal.toLocaleString("en-IN")} is ready for review.`,
+      `Quotation ${qNum} for ₹${totals.grandTotal.toLocaleString("en-IN")} is ready for review.`,
       "billing"
     );
+  }
+  const savedForm = getSavedQuotationForm();
+  if (Object.keys(savedForm).length > 0) {
+    db.setSetting(QUOTATION_FORM_KEY, JSON.stringify(pickFields(savedForm, REUSABLE_FORM_FIELDS)));
   }
   recordAudit(req.user, "QUOTATION_CREATED", "quotation", result.lastInsertRowid, qNum);
   broadcastEvent("billing_updated", { quotationId: result.lastInsertRowid });
@@ -373,7 +456,7 @@ router.put("/quotations/:id", requireRole("ADMIN"), (req, res) => {
     hasSplitTax ? sgstRate : quotation.sgst_rate,
     hasSplitTax ? gstRate : quotation.gst_rate
   );
-  const nextStatus = status || quotation.status;
+  const nextStatus = status && status !== "Draft" ? status : quotation.status;
   let nextQNum = quotation.quotation_number;
   if (quotationNumber !== undefined && quotationNumber !== null) {
     const trimmedQNum = String(quotationNumber).trim();
@@ -432,6 +515,7 @@ router.put("/quotations/:id", requireRole("ADMIN"), (req, res) => {
     }
   }
 
+  const previousStatus = quotation.status;
   db.updateById("quotations", quotation.id, {
     quotation_number: nextQNum,
     client_id: nextClientId,
@@ -459,7 +543,9 @@ router.put("/quotations/:id", requireRole("ADMIN"), (req, res) => {
     updated_at: db.nowSql()
   });
 
-  if (nextStatus === "Sent" && quotation.status !== "Sent" && nextClientId) {
+  if (termsList !== undefined || terms !== undefined) syncTermsToInvoices(quotation.id, normalizedTerms);
+
+  if (nextStatus === "Sent" && previousStatus !== "Sent" && nextClientId) {
     const client = db.getById("clients", nextClientId);
     if (client) {
       createNotification(
@@ -489,6 +575,16 @@ router.delete("/quotations/:id", requireRole("ADMIN"), (req, res) => {
 router.post("/quotations/:id/convert-proforma", requireRole("ADMIN"), (req, res) => {
   const quotation = db.getById("quotations", Number(req.params.id));
   if (!quotation) return res.status(404).json({ error: "Quotation not found" });
+
+  const existing = db.find(
+    "invoices",
+    (i) => i.invoice_type === "PROFORMA" && i.quotation_id === quotation.id
+  );
+  if (existing) {
+    return res.status(409).json({
+      error: `Pro Forma Invoice ${existing.invoice_number} already exists for ${quotation.quotation_number}.`
+    });
+  }
 
   const { hsnCode } = req.body || {};
   const trimmedHsn = String(hsnCode || "").trim();
@@ -556,6 +652,13 @@ router.post("/invoices/:id/convert-final", requireRole("ADMIN"), (req, res) => {
     return res.status(400).json({ error: "Only Pro Forma Invoices can be converted to Final Tax Invoices." });
   }
 
+  const existing = findFinalForProforma(proforma);
+  if (existing) {
+    return res.status(409).json({
+      error: `Invoice ${existing.invoice_number} already exists for ${proforma.invoice_number}.`
+    });
+  }
+
   const { paidAmount, paymentNotes } = req.body || {};
   const parsedPaid =
     paidAmount === undefined || paidAmount === null || paidAmount === "" ? 0 : Number(paidAmount);
@@ -598,6 +701,7 @@ router.post("/invoices/:id/convert-final", requireRole("ADMIN"), (req, res) => {
     updated_at: now
   });
 
+  db.setSetting(proformaFinalKey(proforma.id), finalNum);
   db.updateById("invoices", proforma.id, {
     status: finalStatus,
     paid_amount: paid,
@@ -634,7 +738,7 @@ router.post("/invoices", requireRole("ADMIN"), (req, res) => {
   const today = invoiceDate || new Date().toISOString().slice(0, 10);
   const due = dueDate || new Date(Date.now() + 1000 * 60 * 60 * 24 * 14).toISOString().slice(0, 10);
   const paid = Number(paidAmount || 0);
-  const invStatus = status || (paid >= totals.grandTotal ? "Paid" : "Pending Payment");
+  const invStatus = status && status !== "Draft" ? status : (paid >= totals.grandTotal ? "Paid" : "Pending Payment");
   const now = db.nowSql();
 
   const result = db.insert("invoices", {
@@ -654,6 +758,7 @@ router.post("/invoices", requireRole("ADMIN"), (req, res) => {
     paid_amount: paid,
     status: invStatus,
     notes: notes || "",
+    terms_json: JSON.stringify(normalizeTerms(getSavedQuotationForm().termsList)),
     updated_at: now
   });
 
@@ -672,7 +777,7 @@ router.put("/invoices/:id", requireRole("ADMIN"), (req, res) => {
   const { items, taxRate, discount, paidAmount, status, dueDate, notes } = req.body || {};
   const nextItems = Array.isArray(items) && items.length > 0 ? items : JSON.parse(inv.items_json);
   const totals = computeTotals(nextItems, taxRate ?? inv.tax_rate, discount ?? inv.discount);
-  const nextStatus = status || inv.status;
+  const nextStatus = status && status !== "Draft" ? status : inv.status;
   const nextPaid = paidAmount !== undefined ? Number(paidAmount) : nextStatus === "Paid" ? totals.grandTotal : inv.paid_amount;
 
   db.updateById("invoices", inv.id, {
@@ -699,6 +804,7 @@ router.delete("/invoices/:id", requireRole("ADMIN"), (req, res) => {
   if (!inv) return res.status(404).json({ error: "Invoice not found." });
 
   db.removeById("invoices", inv.id);
+  if (db.getSetting(proformaFinalKey(inv.id))) db.setSetting(proformaFinalKey(inv.id), "");
   recordAudit(req.user, "INVOICE_DELETED", "invoice", inv.id, inv.invoice_number);
   broadcastEvent("billing_updated", { invoiceId: inv.id });
   res.json({ ok: true });
@@ -706,7 +812,7 @@ router.delete("/invoices/:id", requireRole("ADMIN"), (req, res) => {
 
 router.patch("/invoices/:id/status", requireRole("ADMIN"), (req, res) => {
   const { status, paidAmount } = req.body || {};
-  const valid = ["Draft", "Pending Payment", "Partially Paid", "Paid", "Overdue", "Cancelled"];
+  const valid = ["Pending Payment", "Partially Paid", "Paid", "Overdue", "Cancelled"];
   if (!valid.includes(status)) return res.status(400).json({ error: "Invalid invoice status" });
 
   const inv = db.getById("invoices", Number(req.params.id));

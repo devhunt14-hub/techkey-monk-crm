@@ -22,8 +22,6 @@ const {
 } = require("docx");
 
 const QUOTATION_BG_PATH = path.join(__dirname, "assets", "quotation-bg.png");
-const DOCUMENT_LAST_PAGE_PATH = path.join(__dirname, "assets", "document-last-page.jpg");
-const DOCUMENT_FOOTER_PATH = path.join(__dirname, "assets", "document-footer.jpg");
 const POPPINS_REGULAR_PATH = path.join(__dirname, "assets", "fonts", "Poppins-Regular.ttf");
 const POPPINS_BOLD_PATH = path.join(__dirname, "assets", "fonts", "Poppins-Bold.ttf");
 
@@ -41,10 +39,6 @@ function formatAmount(amount) {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2
   });
-}
-
-function formatCurrency(amount) {
-  return `INR ${formatAmount(amount)}`;
 }
 
 function safeJson(str, fallback) {
@@ -75,11 +69,11 @@ function resolveFromAddress(record) {
   };
 }
 
-function resolveBillTo(record, client, { includeClientCode = true } = {}) {
+function resolveBillTo(record, client) {
   const raw = safeJson(record.bill_to_json, null);
   if (raw && Object.keys(raw).length > 0) {
     const syncedClientName = client && client.client_name
-      ? `${client.client_name}${includeClientCode && client.client_code ? ` (${client.client_code})` : ""}`
+      ? client.client_name
       : (raw.clientName || "").trim();
     const syncedCompanyName = client && client.company_name
       ? client.company_name
@@ -95,9 +89,7 @@ function resolveBillTo(record, client, { includeClientCode = true } = {}) {
   }
   if (client) {
     return {
-      clientName: client.client_name
-        ? `${client.client_name}${includeClientCode && client.client_code ? ` (${client.client_code})` : ""}`
-        : "",
+      clientName: client.client_name || "",
       companyName: client.company_name || "",
       phone: client.phone || "",
       email: client.email || "",
@@ -113,7 +105,8 @@ function resolveTermsList(record) {
   if (Array.isArray(arr) && arr.length > 0) {
     return arr.map((t) => String(t || "").trim()).filter(Boolean);
   }
-  const text = record.terms || record.notes || "";
+  // Documents converted from a quotation carry auto-generated notes, which are not terms.
+  const text = record.terms || (record.quotation_id ? "" : record.notes) || "";
   return text
     .split(/\r?\n/)
     .map((t) => t.trim())
@@ -150,9 +143,40 @@ function buildTaxRows(record) {
   return rows;
 }
 
+function buildSummaryRows(record, hasPlanB) {
+  const rows = [{ label: "Subtotal", amount: record.subtotal }];
+  if (Number(record.discount) > 0) rows.push({ label: "Discount", amount: record.discount, negative: true });
+  rows.push(...buildTaxRows(record));
+  rows.push({
+    label: hasPlanB ? "Plan A Total Price" : "Total Price",
+    amount: record.grand_total,
+    bold: true,
+    color: "#F33A3A"
+  });
+  if (record.paid_amount !== undefined && record.paid_amount !== null) {
+    const paid = Number(record.paid_amount || 0);
+    const remaining = Math.max(0, +(Number(record.grand_total || 0) - paid).toFixed(2));
+    rows.push(
+      { label: "Paid Amount", amount: paid, color: "#067647" },
+      { label: "Remaining Amount", amount: remaining, bold: true, color: remaining > 0 ? "#F33A3A" : "#067647" }
+    );
+  }
+  return rows;
+}
+
+function buildPlanBSummaryRows(record, planB) {
+  const rows = [{ label: "Plan B Subtotal", amount: planB.subtotal || 0 }];
+  if (Number(planB.discount || 0) > 0) rows.push({ label: "Discount", amount: planB.discount, negative: true });
+  if (Number(planB.cgstAmount || 0) > 0) rows.push({ label: `CGST (${record.cgst_rate || 0}%)`, amount: planB.cgstAmount });
+  if (Number(planB.sgstAmount || 0) > 0) rows.push({ label: `SGST (${record.sgst_rate || 0}%)`, amount: planB.sgstAmount });
+  if (Number(planB.gstAmount || 0) > 0) rows.push({ label: `GST (${record.gst_rate || 0}%)`, amount: planB.gstAmount });
+  rows.push({ label: "Plan B Total Price", amount: planB.grandTotal || 0, bold: true, color: "#2563EB" });
+  return rows;
+}
+
 function buildPdfBuffer(docType, record, client) {
   return new Promise((resolve, reject) => {
-    const doc = new PDFDocument({ margin: 48, size: "A4" });
+    const doc = new PDFDocument({ margins: { top: 48, left: 48, right: 48, bottom: 24 }, size: "A4" });
     const chunks = [];
     doc.on("data", (chunk) => chunks.push(chunk));
     doc.on("end", () => resolve(Buffer.concat(chunks)));
@@ -173,8 +197,7 @@ function buildPdfBuffer(docType, record, client) {
       record.invoice_type === "FINAL";
 
     const fromInfo = resolveFromAddress(record);
-    const billTo = resolveBillTo(record, client, { includeClientCode: !isQuotation });
-    const showCurrencyPrefix = !isQuotation;
+    const billTo = resolveBillTo(record, client);
     const useQuotationBg = (isQuotation || isProforma || isFinalInvoice) && fs.existsSync(QUOTATION_BG_PATH);
 
     const hasPoppins = fs.existsSync(POPPINS_REGULAR_PATH) && fs.existsSync(POPPINS_BOLD_PATH);
@@ -184,11 +207,6 @@ function buildPdfBuffer(docType, record, client) {
     }
     const fontRegular = hasPoppins ? "Poppins" : "Helvetica";
     const fontBold = hasPoppins ? "Poppins-Bold" : "Helvetica-Bold";
-
-    let pageNum = 1;
-    doc.on("pageAdded", () => {
-      pageNum += 1;
-    });
 
     const drawQuotationBg = () => {
       if (useQuotationBg) {
@@ -210,7 +228,7 @@ function buildPdfBuffer(docType, record, client) {
         .fillColor("#121620")
         .fontSize(9)
         .font(fontBold)
-        .text(`#${docNumber}`, 48, 170, { align: "center", width: 499 });
+        .text(`#${docNumber}`, 48, 173, { align: "center", width: 499 });
       const metaParts = [`Issued Date: ${docDate}`, `${secondaryDateLabel}: ${secondaryDate}`];
       if (!isProforma && !isFinalInvoice) {
         metaParts.push(`Status: ${record.status}`);
@@ -219,11 +237,11 @@ function buildPdfBuffer(docType, record, client) {
         .fillColor("#555B68")
         .fontSize(8.5)
         .font(fontRegular)
-        .text(metaParts.join("   |   "), 48, 183, {
+        .text(metaParts.join("   |   "), 48, 186, {
           align: "center",
           width: 499
         });
-      startY = 204;
+      startY = 207;
     } else {
       // Top Header Banner (Invoices / fallback)
       const headerH = isQuotation ? 112 : 96;
@@ -252,10 +270,10 @@ function buildPdfBuffer(docType, record, client) {
     // FROM ADDRESS
     const fromLines = [];
     if (fromInfo.name) fromLines.push(fromInfo.name);
-    if (fromInfo.address) fromLines.push(fromInfo.address);
     if (fromInfo.phone) fromLines.push(`Phone: ${fromInfo.phone}`);
     if (fromInfo.email) fromLines.push(`E-mail: ${fromInfo.email}`);
     if (fromInfo.gst) fromLines.push(`GSTIN: ${fromInfo.gst}`);
+    if (fromInfo.address) fromLines.push(`Address: ${fromInfo.address}`);
 
     doc.fillColor("#121620").fontSize(10).font(fontBold).text("FROM ADDRESS", 48, startY);
     doc.fillColor("#555B68").fontSize(9).font(fontRegular);
@@ -274,11 +292,11 @@ function buildPdfBuffer(docType, record, client) {
     const billLines = [];
     if (billTo.clientName) billLines.push(billTo.clientName);
     if (billTo.companyName) billLines.push(billTo.companyName);
-    if (billTo.address) billLines.push(billTo.address);
     if (billTo.phone) billLines.push(`Phone: ${billTo.phone}`);
     if (billTo.email) billLines.push(`Email: ${billTo.email}`);
     if (record.hsn_code) billLines.push(`HSN Code: ${record.hsn_code}`);
     if (billTo.gst) billLines.push(`GSTIN: ${billTo.gst}`);
+    if (billTo.address) billLines.push(`Address: ${billTo.address}`);
 
     doc.fillColor("#121620").fontSize(10).font(fontBold).text("BILL TO", 320, startY);
     doc.fillColor("#555B68").fontSize(9).font(fontRegular);
@@ -293,16 +311,8 @@ function buildPdfBuffer(docType, record, client) {
       }
     }
 
-    const hasEndingFooter =
-      (isQuotation || isProforma || isFinalInvoice) && fs.existsSync(DOCUMENT_LAST_PAGE_PATH);
-    // Align with the actual top of "Regards," in document-last-page.jpg (~635pt) with zero Y-shift
-    // so the watermark stays seamlessly aligned with quotation-bg.png.
-    const FOOTER_START_Y = 630;
-    const LAST_PAGE_BOTTOM = hasEndingFooter ? FOOTER_START_Y - 4 : useQuotationBg ? 745 : 775;
-    // Intermediate pages (without the ending footer) can use the full printable height so Plan B
-    // flows right beneath Plan A without leaving a large empty gap at the bottom of page 1.
-    const BODY_PAGE_BOTTOM = useQuotationBg ? 775 : 775;
-    const PAGE_BOTTOM = LAST_PAGE_BOTTOM;
+    // Content fills each page down to PAGE_BOTTOM before continuing on the next one.
+    const PAGE_BOTTOM = 814;
     const TOP_CONT_Y = useQuotationBg ? 156 : 52;
 
     const termsList = resolveTermsList(record);
@@ -315,37 +325,29 @@ function buildPdfBuffer(docType, record, client) {
           bank.ifsc && `IFSC: ${bank.ifsc}`
         ].filter(Boolean)
       : [];
-    const hasTrailingNotes = termsList.length > 0 || bankLines.length > 0;
 
     let y = Math.max(fromY, billY, startY + 56) + 8;
-    const ensureSpace = (needed, limit = PAGE_BOTTOM) => {
-      if (y + needed > limit) {
-        doc.addPage();
-        y = TOP_CONT_Y;
-        return true;
-      }
-      return false;
+    const ensureSpace = (needed) => {
+      if (y + needed <= PAGE_BOTTOM) return false;
+      doc.addPage();
+      y = TOP_CONT_Y;
+      return true;
     };
 
-    // Shared price-column coordinates so table item prices and all summary rows align razor-sharp.
-    const PRICE_MINUS_X = 454;
-    const PRICE_INR_X = 462;
-    const PRICE_NUM_X = 480;
-    const PRICE_NUM_W = 60;
-    const PRICE_RIGHT_X = PRICE_NUM_X + PRICE_NUM_W; // 540
+    // One right edge for the price column and every summary amount.
+    const PRICE_X = 450;
+    const PRICE_RIGHT_X = 540;
 
-    const drawAlignedPrice = (amount, rowY, { bold = false, color = "#121620", negative = false } = {}) => {
-      doc.fillColor(color).font(bold ? fontBold : fontRegular).fontSize(9);
-      if (showCurrencyPrefix) {
-        if (negative) {
-          doc.text("-", PRICE_MINUS_X, rowY, { width: 7, align: "right", lineBreak: false });
-        }
-        doc.text("INR", PRICE_INR_X, rowY, { width: 18, align: "left", lineBreak: false });
-        doc.text(formatAmount(amount), PRICE_NUM_X, rowY, { width: PRICE_NUM_W, align: "right", lineBreak: false });
-      } else {
-        const value = negative ? `-${formatAmount(amount)}` : formatAmount(amount);
-        doc.text(value, PRICE_INR_X, rowY, { width: PRICE_RIGHT_X - PRICE_INR_X, align: "right", lineBreak: false });
-      }
+    const drawAmount = (amount, rowY, { bold = false, color = "#121620", negative = false } = {}) => {
+      doc
+        .fillColor(color)
+        .font(bold ? fontBold : fontRegular)
+        .fontSize(9)
+        .text(`${negative ? "- " : ""}${formatAmount(amount)}`, PRICE_X, rowY, {
+          width: PRICE_RIGHT_X - PRICE_X,
+          align: "right",
+          lineBreak: false
+        });
     };
 
     const drawTableHeader = () => {
@@ -355,8 +357,74 @@ function buildPdfBuffer(docType, record, client) {
       doc.text("SERVICES", 92, y + 7, { width: 140, lineBreak: false });
       doc.text("DELIVERABLES", 238, y + 7, { width: 160, lineBreak: false });
       doc.text("QTY", 400, y + 7, { width: 38, align: "right", lineBreak: false });
-      doc.text("PRICE", PRICE_INR_X, y + 7, { width: PRICE_RIGHT_X - PRICE_INR_X, align: "right", lineBreak: false });
+      doc.text("PRICE", PRICE_X, y + 7, { width: PRICE_RIGHT_X - PRICE_X, align: "right", lineBreak: false });
       y += 28;
+    };
+
+    const measureItemRow = (item) => {
+      doc.font(fontBold).fontSize(9);
+      const nameH = doc.heightOfString(item.name || "Service", { width: 140 });
+      doc.font(fontRegular).fontSize(8.5);
+      const delivH = doc.heightOfString(item.deliverables || item.description || "—", { width: 160 });
+      return Math.max(24, Math.ceil(Math.max(nameH, delivH)) + 12);
+    };
+
+    const drawItemsTable = (list, heading) => {
+      // Never leave a heading or table header stranded without its first row.
+      const headingH = heading ? 18 : 0;
+      ensureSpace(headingH + 28 + (list.length > 0 ? measureItemRow(list[0]) : 0));
+      if (heading) {
+        doc.fillColor(heading.color).fontSize(11).font(fontBold).text(heading.text, 48, y);
+        y += headingH;
+      }
+      drawTableHeader();
+      list.forEach((item, idx) => {
+        const rowH = measureItemRow(item);
+        if (ensureSpace(rowH)) drawTableHeader();
+        if (idx % 2 === 1) {
+          doc.rect(48, y - 2, 499, rowH).fill("#F8F9FB");
+        }
+        doc.fillColor("#121620").font(fontRegular).fontSize(9).text(String(idx + 1), 56, y + 4, { width: 32 });
+        doc.font(fontBold).text(item.name || "Service", 92, y + 4, { width: 140 });
+        doc
+          .fillColor("#555B68")
+          .font(fontRegular)
+          .fontSize(8.5)
+          .text(item.deliverables || item.description || "—", 238, y + 4, { width: 160 });
+        doc
+          .fillColor("#121620")
+          .fontSize(9)
+          .text(String(Number(item.qty || 1)), 400, y + 4, { width: 38, align: "right", lineBreak: false });
+        drawAmount(Number(item.unitPrice || 0), y + 4);
+        y += rowH + 2;
+      });
+    };
+
+    const summaryRows = buildSummaryRows(record, hasPlanB);
+    const planBSummaryRows = hasPlanB ? buildPlanBSummaryRows(record, planB) : [];
+    const allSummaryRows = [...summaryRows, ...planBSummaryRows];
+    doc.font(fontBold).fontSize(9);
+    const amountW = Math.max(
+      ...allSummaryRows.map((r) => doc.widthOfString(`${r.negative ? "- " : ""}${formatAmount(r.amount)}`))
+    );
+    const labelW = Math.ceil(Math.max(...allSummaryRows.map((r) => doc.widthOfString(r.label)))) + 6;
+    const labelX = PRICE_RIGHT_X - amountW - 18 - labelW;
+
+    const drawSummary = (rows) => {
+      // Totals stay together so a total is never separated from its subtotal.
+      ensureSpace(14 + rows.length * 16);
+      y += 6;
+      doc.moveTo(labelX, y).lineTo(PRICE_RIGHT_X, y).strokeColor("#D0D5DD").stroke();
+      y += 8;
+      for (const { label, amount, bold = false, color = "#121620", negative = false } of rows) {
+        doc
+          .fillColor(color)
+          .font(bold ? fontBold : fontRegular)
+          .fontSize(9)
+          .text(label, labelX, y, { width: labelW, align: "right", lineBreak: false });
+        drawAmount(amount, y, { bold, color, negative });
+        y += 16;
+      }
     };
 
     if (!useQuotationBg) {
@@ -370,334 +438,32 @@ function buildPdfBuffer(docType, record, client) {
       y += 50;
     }
 
-    ensureSpace(56);
+    drawItemsTable(items, hasPlanB ? { text: "PLAN A", color: "#F33A3A" } : null);
+    drawSummary(summaryRows);
     if (hasPlanB) {
-      doc.fillColor("#F33A3A").fontSize(11).font(fontBold).text("PLAN A", 48, y);
-      y += 18;
-    }
-    drawTableHeader();
-
-    items.forEach((item, idx) => {
-      const qty = Number(item.qty || 1);
-      const price = Number(item.unitPrice || 0);
-      const itemName = item.name || "Service";
-      const deliverables = item.deliverables || item.description || "—";
-
-      doc.font(fontBold).fontSize(9);
-      const nameH = doc.heightOfString(itemName, { width: 140 });
-      doc.font(fontRegular).fontSize(8.5);
-      const delivH = doc.heightOfString(deliverables, { width: 160 });
-      const rowH = Math.max(24, Math.ceil(Math.max(nameH, delivH)) + 12);
-
-      if (ensureSpace(rowH + 4)) {
-        drawTableHeader();
-      }
-
-      if (idx % 2 === 1) {
-        doc.rect(48, y - 2, 499, rowH).fill("#F8F9FB");
-      }
-      doc.fillColor("#121620").font(fontRegular).fontSize(9).text(String(idx + 1), 56, y + 4, { width: 32 });
-      doc.fillColor("#121620").font(fontBold).fontSize(9).text(itemName, 92, y + 4, { width: 140 });
-      doc
-        .fillColor("#555B68")
-        .font(fontRegular)
-        .fontSize(8.5)
-        .text(deliverables, 238, y + 4, { width: 160 });
-      doc.fillColor("#121620").font(fontRegular).fontSize(9);
-      doc.text(String(qty), 400, y + 4, { width: 38, align: "right", lineBreak: false });
-      drawAlignedPrice(price, y + 4, { bold: false, color: "#121620" });
-      y += rowH + 2;
-    });
-
-    // Totals
-    const taxRows = buildTaxRows(record);
-    const hasPaid = record.paid_amount !== undefined && record.paid_amount !== null;
-    const allSummaryAmounts = [
-      record.subtotal,
-      ...taxRows.map((tr) => tr.amount),
-      Number(record.discount) > 0 ? record.discount : 0,
-      record.grand_total,
-      ...(hasPlanB
-        ? [
-            planB.subtotal || 0,
-            planB.cgstAmount || 0,
-            planB.sgstAmount || 0,
-            planB.gstAmount || 0,
-            planB.discount || 0,
-            planB.grandTotal || 0
-          ]
-        : []),
-      ...(hasPaid
-        ? [
-            Number(record.paid_amount || 0),
-            Math.max(0, +(Number(record.grand_total || 0) - Number(record.paid_amount || 0)).toFixed(2))
-          ]
-        : [])
-    ];
-    const allSummaryLabels = [
-      "Subtotal",
-      ...taxRows.map((tr) => tr.label),
-      ...(Number(record.discount) > 0 ? ["Discount"] : []),
-      hasPlanB ? "Plan A Total Price" : "Total Price",
-      ...(hasPlanB
-        ? [
-            "Plan B Subtotal",
-            ...(Number(planB.cgstAmount || 0) > 0 ? [`CGST (${record.cgst_rate || 0}%)`] : []),
-            ...(Number(planB.sgstAmount || 0) > 0 ? [`SGST (${record.sgst_rate || 0}%)`] : []),
-            ...(Number(planB.gstAmount || 0) > 0 ? [`GST (${record.gst_rate || 0}%)`] : []),
-            ...(Number(planB.discount || 0) > 0 ? ["Discount"] : []),
-            "Plan B Total Price"
-          ]
-        : []),
-      ...(hasPaid ? ["Paid Amount", "Remaining Amount"] : [])
-    ];
-    doc.font(fontBold).fontSize(9);
-    const maxAmountW = Math.max(...allSummaryAmounts.map((a) => doc.widthOfString(formatAmount(a))), 36);
-    const maxLabelW = Math.max(...allSummaryLabels.map((l) => doc.widthOfString(l)), 40);
-    const hasDiscountRow =
-      Number(record.discount) > 0 || (hasPlanB && Number(planB.discount || 0) > 0);
-    const SUMMARY_LABEL_RIGHT_X = showCurrencyPrefix
-      ? hasDiscountRow
-        ? PRICE_MINUS_X - 10
-        : PRICE_INR_X - 12
-      : PRICE_RIGHT_X - maxAmountW - (hasDiscountRow ? 18 : 14);
-    const SUMMARY_LABEL_W = Math.ceil(maxLabelW) + 6;
-    const SUMMARY_LABEL_X = SUMMARY_LABEL_RIGHT_X - SUMMARY_LABEL_W;
-    const SUMMARY_RULE_X = Math.max(315, SUMMARY_LABEL_X - 2);
-
-    const totalRowsCount = 2 + taxRows.length + (Number(record.discount) > 0 ? 1 : 0) + (hasPaid ? 2 : 0);
-    ensureSpace(totalRowsCount * 16 + 22);
-
-    const summaryStartY = y + 12;
-    y = summaryStartY;
-    doc.moveTo(SUMMARY_RULE_X, y).lineTo(PRICE_RIGHT_X, y).strokeColor("#D0D5DD").stroke();
-    y += 8;
-
-    const addTotalRow = (label, amount, bold = false, color = "#121620", limit = PAGE_BOTTOM, negative = false) => {
-      ensureSpace(18, limit);
-      doc.fillColor(color).font(bold ? fontBold : fontRegular).fontSize(9);
-      doc.text(label, SUMMARY_LABEL_X, y, { width: SUMMARY_LABEL_W, align: "right", lineBreak: false });
-      drawAlignedPrice(amount, y, { bold, color, negative });
-      y += 16;
-    };
-
-    addTotalRow("Subtotal", record.subtotal);
-    for (const tr of taxRows) {
-      addTotalRow(tr.label, tr.amount);
-    }
-    if (Number(record.discount) > 0) {
-      addTotalRow("Discount", record.discount, false, "#121620", PAGE_BOTTOM, true);
-    }
-    addTotalRow(hasPlanB ? "Plan A Total Price" : "Total Price", record.grand_total, true, "#F33A3A");
-
-    if (hasPlanB) {
-      const planBTaxCount =
-        (Number(planB.cgstAmount || 0) > 0 ? 1 : 0) +
-        (Number(planB.sgstAmount || 0) > 0 ? 1 : 0) +
-        (Number(planB.gstAmount || 0) > 0 ? 1 : 0);
-      const planBTotalRows = 2 + planBTaxCount + (Number(planB.discount || 0) > 0 ? 1 : 0);
-      const planBTotalsH = 10 + 8 + planBTotalRows * 16;
-
-      const measureItemRowH = (item) => {
-        const itemName = item.name || "Service";
-        const deliverables = item.deliverables || item.description || "—";
-        doc.font(fontBold).fontSize(9);
-        const nameH = doc.heightOfString(itemName, { width: 140 });
-        doc.font(fontRegular).fontSize(8.5);
-        const delivH = doc.heightOfString(deliverables, { width: 160 });
-        return Math.max(24, Math.ceil(Math.max(nameH, delivH)) + 12);
-      };
-
-      const planBRowHeights = planB.items.map(measureItemRowH);
-      const planBItemsH = planBRowHeights.reduce((sum, h) => sum + h + 2, 0);
-      const planBFullBlockH = 18 + 28 + planBItemsH + planBTotalsH;
-
-      // When trailing Terms/Bank Details exist, Plan B can flow right under Plan A using the full
-      // page height (no big empty gap on page 1); trailing notes then share the last page with the footer.
-      // Only when there are NO trailing notes do we bound Plan B to LAST_PAGE_BOTTOM to avoid a blank footer-only page.
-      const planBLimit = hasTrailingNotes ? BODY_PAGE_BOTTOM : LAST_PAGE_BOTTOM;
-      const brokeForPlanB = ensureSpace(14 + planBFullBlockH, planBLimit);
-      if (!brokeForPlanB) {
-        y += 14;
-      }
-
-      doc.fillColor("#2563EB").fontSize(11).font(fontBold).text("PLAN B", 48, y);
-      y += 18;
-      drawTableHeader();
-
-      planB.items.forEach((item, idx) => {
-        const qty = Number(item.qty || 1);
-        const price = Number(item.unitPrice || 0);
-        const itemName = item.name || "Service";
-        const deliverables = item.deliverables || item.description || "—";
-        const rowH = planBRowHeights[idx];
-        const isLastItem = idx === planB.items.length - 1;
-        // If Plan B spans more than one page, carry its last row with the totals so totals are never orphaned.
-        const neededH = isLastItem ? rowH + 2 + planBTotalsH : rowH + 4;
-
-        if (ensureSpace(neededH, planBLimit)) {
-          drawTableHeader();
-        }
-        if (idx % 2 === 1) {
-          doc.rect(48, y - 2, 499, rowH).fill("#F8F9FB");
-        }
-        doc.fillColor("#121620").font(fontRegular).fontSize(9).text(String(idx + 1), 56, y + 4, { width: 32 });
-        doc.fillColor("#121620").font(fontBold).fontSize(9).text(itemName, 92, y + 4, { width: 140 });
-        doc.fillColor("#555B68").font(fontRegular).fontSize(8.5).text(deliverables, 238, y + 4, { width: 160 });
-        doc.fillColor("#121620").font(fontRegular).fontSize(9);
-        doc.text(String(qty), 400, y + 4, { width: 38, align: "right", lineBreak: false });
-        drawAlignedPrice(price, y + 4, { bold: false, color: "#121620" });
-        y += rowH + 2;
-      });
-
       y += 10;
-      doc.moveTo(SUMMARY_RULE_X, y).lineTo(PRICE_RIGHT_X, y).strokeColor("#D0D5DD").stroke();
-      y += 8;
-      addTotalRow("Plan B Subtotal", planB.subtotal || 0, false, "#121620", planBLimit);
-      if (Number(planB.cgstAmount || 0) > 0) addTotalRow(`CGST (${record.cgst_rate || 0}%)`, planB.cgstAmount, false, "#121620", planBLimit);
-      if (Number(planB.sgstAmount || 0) > 0) addTotalRow(`SGST (${record.sgst_rate || 0}%)`, planB.sgstAmount, false, "#121620", planBLimit);
-      if (Number(planB.gstAmount || 0) > 0) addTotalRow(`GST (${record.gst_rate || 0}%)`, planB.gstAmount, false, "#121620", planBLimit);
-      if (Number(planB.discount || 0) > 0) addTotalRow("Discount", planB.discount, false, "#121620", planBLimit, true);
-      addTotalRow("Plan B Total Price", planB.grandTotal || 0, true, "#2563EB", planBLimit);
+      drawItemsTable(planB.items, { text: "PLAN B", color: "#2563EB" });
+      drawSummary(planBSummaryRows);
     }
 
-    if (hasPaid) {
-      const paidAmt = Number(record.paid_amount || 0);
-      const remainingAmt = Math.max(0, +(Number(record.grand_total || 0) - paidAmt).toFixed(2));
-      addTotalRow("Paid Amount", paidAmt, false, "#067647");
-      addTotalRow("Remaining Amount", remainingAmt, true, remainingAmt > 0 ? "#F33A3A" : "#067647");
-    }
-
-    const totalsEndY = y;
-    const totalsPageNum = pageNum;
-
-    // Measure Terms & Conditions + Bank Details so we give them generous space BELOW totals whenever
-    // they fit cleanly on the current page, only falling back beside Totals when needed to stay on 1 page.
-
-    const estimateBankHeight = (width) => {
-      if (bankLines.length === 0) return 0;
-      let h = 0;
-      doc.font(fontBold).fontSize(9);
-      h += doc.heightOfString("Bank Details", { width }) + 3;
+    const drawNoteLine = (text, gap) => {
       doc.font(fontRegular).fontSize(8);
-      bankLines.forEach((bLine) => {
-        h += doc.heightOfString(bLine, { width }) + 1.2;
-      });
-      return h;
+      ensureSpace(doc.heightOfString(text, { width: 499 }));
+      doc.fillColor("#555B68").text(text, 48, y, { width: 499 });
+      y = doc.y + gap;
     };
-
-    const estimateNotesHeight = (width, bankGap = 10) => {
-      let h = 0;
-      if (termsList.length > 0) {
-        doc.font(fontBold).fontSize(9);
-        h += doc.heightOfString("Terms & Conditions", { width }) + 3;
-        doc.font(fontRegular).fontSize(8);
-        termsList.forEach((point, idx) => {
-          h += doc.heightOfString(`${idx + 1}. ${point}`, { width }) + 1.5;
-        });
-      }
-      if (bankLines.length > 0) {
-        if (h > 0) h += bankGap;
-        h += estimateBankHeight(width);
-      }
-      return h;
+    const drawNoteBlock = (title, lines, gap, keepTogether = false) => {
+      if (lines.length === 0) return;
+      y += 12;
+      doc.font(fontRegular).fontSize(8);
+      const heights = lines.map((line) => doc.heightOfString(line, { width: 499 }) + gap);
+      ensureSpace(17 + (keepTogether ? heights.reduce((sum, h) => sum + h, 0) : heights[0]));
+      doc.fillColor("#121620").font(fontBold).fontSize(9).text(title, 48, y);
+      y = doc.y + 3;
+      lines.forEach((line) => drawNoteLine(line, gap));
     };
-
-    let termsGap = 20;
-    let bankGap = 10;
-    const fullNotesDefaultH = estimateNotesHeight(499, bankGap);
-    const fullNotesTightH = estimateNotesHeight(499, 8);
-    const canPlaceFullDefault =
-      !hasPlanB &&
-      totalsPageNum === pageNum &&
-      totalsEndY + termsGap + fullNotesDefaultH <= PAGE_BOTTOM;
-    const canPlaceFullTight =
-      !hasPlanB &&
-      totalsPageNum === pageNum &&
-      totalsEndY + 12 + fullNotesTightH <= PAGE_BOTTOM;
-    if (!canPlaceFullDefault && canPlaceFullTight) {
-      termsGap = 12;
-      bankGap = 8;
-    } else if (!canPlaceFullDefault && termsList.length > 0 && bankLines.length > 0) {
-      // Tighten gaps slightly whenever T&C + Bank Details can still fit beneath totals on the current page.
-      termsGap = 12;
-      bankGap = 8;
-    }
-    const canPlaceFullWidthBelow = canPlaceFullDefault || canPlaceFullTight;
-
-    const noteX = 48;
-    const sideNoteWidth = Math.max(240, Math.min(358, SUMMARY_RULE_X - noteX - 18));
-    const sideNotesH = estimateNotesHeight(sideNoteWidth, 8);
-    const sideStartY = summaryStartY;
-    const sideBySideFooter =
-      !hasPlanB &&
-      totalsPageNum === pageNum &&
-      !canPlaceFullWidthBelow &&
-      (termsList.length > 0 || bankLines.length > 0) &&
-      sideStartY + sideNotesH <= PAGE_BOTTOM;
-
-    let noteWidth = sideBySideFooter ? sideNoteWidth : 499;
-    if (sideBySideFooter) {
-      y = sideStartY;
-    }
-
-    // Terms & Conditions (Numbered S.No one by one)
-    if (termsList.length > 0) {
-      if (!sideBySideFooter) y += termsGap;
-      if (ensureSpace(26)) {
-        noteWidth = 499;
-      }
-      doc.fillColor("#121620").font(fontBold).fontSize(9).text("Terms & Conditions", noteX, y);
-      y = doc.y + 3;
-      doc.fillColor("#555B68").font(fontRegular).fontSize(8);
-      termsList.forEach((point, idx) => {
-        const lineText = `${idx + 1}. ${point}`;
-        const ptH = doc.heightOfString(lineText, { width: noteWidth }) + 1.5;
-        if (ensureSpace(ptH)) {
-          noteWidth = 499;
-        }
-        doc.fillColor("#555B68").font(fontRegular).fontSize(8).text(lineText, noteX, y, { width: noteWidth });
-        y = doc.y + 1.5;
-      });
-    }
-
-    // Bank Details (below Terms & Conditions when space is available, otherwise next page)
-    if (bankLines.length > 0) {
-      y += termsList.length > 0 ? bankGap : termsGap;
-      const bankBlockH = Math.ceil(estimateBankHeight(noteWidth));
-      if (ensureSpace(bankBlockH)) {
-        noteWidth = 499;
-      }
-      doc.fillColor("#121620").font(fontBold).fontSize(9).text("Bank Details", noteX, y);
-      y = doc.y + 3;
-      doc.fillColor("#555B68").font(fontRegular).fontSize(8);
-      for (const bLine of bankLines) {
-        const bH = doc.heightOfString(bLine, { width: noteWidth }) + 1.2;
-        if (ensureSpace(bH)) {
-          noteWidth = 499;
-        }
-        doc.fillColor("#555B68").font(fontRegular).fontSize(8).text(bLine, noteX, y, { width: noteWidth });
-        y = doc.y + 1.2;
-      }
-    }
-
-    if (sideBySideFooter && totalsPageNum === pageNum) {
-      y = Math.max(y, totalsEndY);
-    }
-
-    if (hasEndingFooter) {
-      // Safety net only; PAGE_BOTTOM already reserves space so content never strands a blank footer-only page.
-      if (y > FOOTER_START_Y - 4) {
-        doc.addPage();
-      }
-      doc.save();
-      doc.rect(0, FOOTER_START_Y, doc.page.width, doc.page.height - FOOTER_START_Y).clip();
-      doc.image(DOCUMENT_LAST_PAGE_PATH, 0, 0, {
-        width: doc.page.width,
-        height: doc.page.height
-      });
-      doc.restore();
-    }
+    drawNoteBlock("Terms & Conditions", termsList.map((point, idx) => `${idx + 1}. ${point}`), 1.5);
+    drawNoteBlock("Bank Details", bankLines, 1.2, true);
 
     doc.end();
   });
@@ -718,20 +484,15 @@ async function buildDocxBuffer(docType, record, client) {
   const secondaryLabel = record.validity_date ? "Valid Date" : "Due Date";
   const secondaryDate = record.validity_date || record.due_date || "-";
   const fromInfo = resolveFromAddress(record);
-  const billTo = resolveBillTo(record, client, { includeClientCode: !isQuotation });
-  const showCurrencyPrefix = !isQuotation;
+  const billTo = resolveBillTo(record, client);
   const termsList = resolveTermsList(record);
   const bank = resolveBankDetails(record);
-  const taxRows = buildTaxRows(record);
-  const hasPaid = record.paid_amount !== undefined && record.paid_amount !== null;
 
   const useQuotationBg = (isQuotation || isProforma || isFinalInvoice) && fs.existsSync(QUOTATION_BG_PATH);
-  const useFooterImage = (isQuotation || isProforma || isFinalInvoice) && fs.existsSync(DOCUMENT_FOOTER_PATH);
 
   // Exact A4 geometry matching buildPdfBuffer (1pt = 20 twips, content width = 499pt = 9980 twips)
   const CONTENT_W = 9980;
-  const COL_W = { sno: 880, service: 2920, deliverables: 3320, qty: 900, inr: 520, amount: 1440 };
-  const SUMMARY_W = { spacer: 5340, label: 2680, inr: 520, amount: 1440 };
+  const COL_W = { sno: 880, service: 2920, deliverables: 3320, qty: 900, price: 1960 };
 
   const noneBorder = { style: BorderStyle.NONE, size: 0, color: "FFFFFF" };
   const noTableBorders = {
@@ -768,7 +529,6 @@ async function buildDocxBuffer(docType, record, client) {
     });
 
   const makeItemTable = (list) => {
-    const priceColW = COL_W.inr + COL_W.amount;
     const headerRow = new TableRow({
       tableHeader: true,
       cantSplit: true,
@@ -777,7 +537,7 @@ async function buildDocxBuffer(docType, record, client) {
         makeHeaderCell("SERVICES", COL_W.service, AlignmentType.LEFT, 1, 60, 60),
         makeHeaderCell("DELIVERABLES", COL_W.deliverables, AlignmentType.LEFT, 1, 60, 60),
         makeHeaderCell("QTY", COL_W.qty, AlignmentType.RIGHT, 1, 40, 120),
-        makeHeaderCell("PRICE", priceColW, AlignmentType.RIGHT, showCurrencyPrefix ? 2 : 1, 40, 140)
+        makeHeaderCell("PRICE", COL_W.price, AlignmentType.RIGHT, 1, 40, 140)
       ]
     });
 
@@ -802,13 +562,6 @@ async function buildDocxBuffer(docType, record, client) {
           ]
         });
 
-      const priceCells = showCurrencyPrefix
-        ? [
-            cell("INR", COL_W.inr, { align: AlignmentType.LEFT, padLeft: 40, padRight: 0 }),
-            cell(formatAmount(price), COL_W.amount, { align: AlignmentType.RIGHT, padLeft: 20, padRight: 140 })
-          ]
-        : [cell(formatAmount(price), priceColW, { align: AlignmentType.RIGHT, padLeft: 40, padRight: 140 })];
-
       return new TableRow({
         cantSplit: true,
         children: [
@@ -816,7 +569,7 @@ async function buildDocxBuffer(docType, record, client) {
           cell(item.name || "Service", COL_W.service, { bold: true }),
           cell(item.deliverables || item.description || "—", COL_W.deliverables, { color: "555B68", size: 17 }),
           cell(qty, COL_W.qty, { align: AlignmentType.RIGHT, padLeft: 40, padRight: 120 }),
-          ...priceCells
+          cell(formatAmount(price), COL_W.price, { align: AlignmentType.RIGHT, padLeft: 40, padRight: 140 })
         ]
       });
     });
@@ -824,9 +577,7 @@ async function buildDocxBuffer(docType, record, client) {
     return new Table({
       width: { size: CONTENT_W, type: WidthType.DXA },
       layout: TableLayoutType.FIXED,
-      columnWidths: showCurrencyPrefix
-        ? [COL_W.sno, COL_W.service, COL_W.deliverables, COL_W.qty, COL_W.inr, COL_W.amount]
-        : [COL_W.sno, COL_W.service, COL_W.deliverables, COL_W.qty, priceColW],
+      columnWidths: [COL_W.sno, COL_W.service, COL_W.deliverables, COL_W.qty, COL_W.price],
       borders: noTableBorders,
       rows: [headerRow, ...dataRows]
     });
@@ -834,63 +585,19 @@ async function buildDocxBuffer(docType, record, client) {
 
   const makeSummaryTable = (summaryRows) => {
     const labelW = 2200;
-    const priceColW = showCurrencyPrefix ? SUMMARY_W.inr + SUMMARY_W.amount : 1360;
+    const priceColW = 1760;
     const spacerW = CONTENT_W - labelW - priceColW;
     return new Table({
       width: { size: CONTENT_W, type: WidthType.DXA },
       layout: TableLayoutType.FIXED,
-      columnWidths: showCurrencyPrefix
-        ? [spacerW, labelW, SUMMARY_W.inr, SUMMARY_W.amount]
-        : [spacerW, labelW, priceColW],
+      columnWidths: [spacerW, labelW, priceColW],
       borders: noTableBorders,
       rows: summaryRows.map((row, idx) => {
         const borders = idx === 0 ? summaryTopRule : cellNoBorders;
         const padTop = idx === 0 ? 110 : 35;
         const color = (row.color || "#121620").replace("#", "");
         const bold = Boolean(row.bold);
-        const prefix = row.negative ? "- INR" : "INR";
-        const amountText = !showCurrencyPrefix && row.negative ? `-${formatAmount(row.amount)}` : formatAmount(row.amount);
-        const valueCells = showCurrencyPrefix
-          ? [
-              new TableCell({
-                width: { size: SUMMARY_W.inr, type: WidthType.DXA },
-                borders,
-                margins: { top: padTop, bottom: 35, left: row.negative ? 0 : 40, right: 0 },
-                children: [
-                  new Paragraph({
-                    alignment: row.negative ? AlignmentType.RIGHT : AlignmentType.LEFT,
-                    spacing: { before: 0, after: 0 },
-                    children: [new TextRun({ text: prefix, bold, font: "Poppins", size: 18, color })]
-                  })
-                ]
-              }),
-              new TableCell({
-                width: { size: SUMMARY_W.amount, type: WidthType.DXA },
-                borders,
-                margins: { top: padTop, bottom: 35, left: 20, right: 140 },
-                children: [
-                  new Paragraph({
-                    alignment: AlignmentType.RIGHT,
-                    spacing: { before: 0, after: 0 },
-                    children: [new TextRun({ text: formatAmount(row.amount), bold, font: "Poppins", size: 18, color })]
-                  })
-                ]
-              })
-            ]
-          : [
-              new TableCell({
-                width: { size: priceColW, type: WidthType.DXA },
-                borders,
-                margins: { top: padTop, bottom: 35, left: 20, right: 140 },
-                children: [
-                  new Paragraph({
-                    alignment: AlignmentType.RIGHT,
-                    spacing: { before: 0, after: 0 },
-                    children: [new TextRun({ text: amountText, bold, font: "Poppins", size: 18, color })]
-                  })
-                ]
-              })
-            ];
+        const amountText = `${row.negative ? "- " : ""}${formatAmount(row.amount)}`;
 
         return new TableRow({
           cantSplit: true,
@@ -913,7 +620,18 @@ async function buildDocxBuffer(docType, record, client) {
                 })
               ]
             }),
-            ...valueCells
+            new TableCell({
+              width: { size: priceColW, type: WidthType.DXA },
+              borders,
+              margins: { top: padTop, bottom: 35, left: 20, right: 140 },
+              children: [
+                new Paragraph({
+                  alignment: AlignmentType.RIGHT,
+                  spacing: { before: 0, after: 0 },
+                  children: [new TextRun({ text: amountText, bold, font: "Poppins", size: 18, color })]
+                })
+              ]
+            })
           ]
         });
       })
@@ -922,19 +640,19 @@ async function buildDocxBuffer(docType, record, client) {
 
   const fromLines = [
     fromInfo.name,
-    fromInfo.address,
     fromInfo.phone && `Phone: ${fromInfo.phone}`,
     fromInfo.email && `E-mail: ${fromInfo.email}`,
-    fromInfo.gst && `GSTIN: ${fromInfo.gst}`
+    fromInfo.gst && `GSTIN: ${fromInfo.gst}`,
+    fromInfo.address && `Address: ${fromInfo.address}`
   ].filter(Boolean);
   const billLines = [
     billTo.clientName,
     billTo.companyName,
-    billTo.address,
     billTo.phone && `Phone: ${billTo.phone}`,
     billTo.email && `Email: ${billTo.email}`,
     record.hsn_code && `HSN Code: ${record.hsn_code}`,
-    billTo.gst && `GSTIN: ${billTo.gst}`
+    billTo.gst && `GSTIN: ${billTo.gst}`,
+    billTo.address && `Address: ${billTo.address}`
   ].filter(Boolean);
   const bankLines = bank
     ? [
@@ -950,32 +668,8 @@ async function buildDocxBuffer(docType, record, client) {
     metaParts.push(`Status: ${record.status}`);
   }
 
-  const planASummaryRows = [
-    { label: "Subtotal", amount: record.subtotal },
-    ...taxRows.map((tr) => ({ label: tr.label, amount: tr.amount })),
-    ...(Number(record.discount) > 0 ? [{ label: "Discount", amount: record.discount, negative: true }] : []),
-    { label: hasPlanB ? "Plan A Total Price" : "Total Price", amount: record.grand_total, bold: true, color: "#F33A3A" }
-  ];
-
-  if (!hasPlanB && hasPaid) {
-    const paidAmt = Number(record.paid_amount || 0);
-    const remainingAmt = Math.max(0, +(Number(record.grand_total || 0) - paidAmt).toFixed(2));
-    planASummaryRows.push(
-      { label: "Paid Amount", amount: paidAmt, color: "#067647" },
-      { label: "Remaining Amount", amount: remainingAmt, bold: true, color: remainingAmt > 0 ? "#F33A3A" : "#067647" }
-    );
-  }
-
-  const planBSummaryRows = hasPlanB
-    ? [
-        { label: "Plan B Subtotal", amount: planB.subtotal || 0 },
-        ...(Number(planB.cgstAmount || 0) > 0 ? [{ label: `CGST (${record.cgst_rate || 0}%)`, amount: planB.cgstAmount }] : []),
-        ...(Number(planB.sgstAmount || 0) > 0 ? [{ label: `SGST (${record.sgst_rate || 0}%)`, amount: planB.sgstAmount }] : []),
-        ...(Number(planB.gstAmount || 0) > 0 ? [{ label: `GST (${record.gst_rate || 0}%)`, amount: planB.gstAmount }] : []),
-        ...(Number(planB.discount || 0) > 0 ? [{ label: "Discount", amount: planB.discount, negative: true }] : []),
-        { label: "Plan B Total Price", amount: planB.grandTotal || 0, bold: true, color: "#2563EB" }
-      ]
-    : [];
+  const planASummaryRows = buildSummaryRows(record, hasPlanB);
+  const planBSummaryRows = hasPlanB ? buildPlanBSummaryRows(record, planB) : [];
 
   const addressTable = new Table({
     width: { size: CONTENT_W, type: WidthType.DXA },
@@ -1082,20 +776,7 @@ async function buildDocxBuffer(docType, record, client) {
           }),
           makeItemTable(planB.items),
           new Paragraph({ spacing: { before: 0, after: 140 }, text: "" }),
-          makeSummaryTable(planBSummaryRows),
-          ...(hasPaid
-            ? [
-                makeSummaryTable([
-                  { label: "Paid Amount", amount: Number(record.paid_amount || 0), color: "#067647" },
-                  {
-                    label: "Remaining Amount",
-                    amount: Math.max(0, +(Number(record.grand_total || 0) - Number(record.paid_amount || 0)).toFixed(2)),
-                    bold: true,
-                    color: Number(record.grand_total || 0) - Number(record.paid_amount || 0) > 0 ? "#F33A3A" : "#067647"
-                  }
-                ])
-              ]
-            : [])
+          makeSummaryTable(planBSummaryRows)
         ]
       : []),
     ...(termsList.length > 0
@@ -1129,32 +810,6 @@ async function buildDocxBuffer(docType, record, client) {
               })
           )
         ]
-      : []),
-    // Anchor the ending footer image on the final paragraph so it renders ONLY on the last page (matching PDF).
-    ...(useFooterImage
-      ? [
-          new Paragraph({
-            spacing: { before: 0, after: 0 },
-            children: [
-              new ImageRun({
-                type: "jpg",
-                data: fs.readFileSync(DOCUMENT_FOOTER_PATH),
-                transformation: { width: 794, height: 283 },
-                floating: {
-                  horizontalPosition: {
-                    relative: HorizontalPositionRelativeFrom.PAGE,
-                    offset: 0
-                  },
-                  verticalPosition: {
-                    relative: VerticalPositionRelativeFrom.PAGE,
-                    offset: 8001000 // 630pt in EMU (matches PDF FOOTER_START_Y = 630)
-                  },
-                  behindDocument: true
-                }
-              })
-            ]
-          })
-        ]
       : [])
   ];
 
@@ -1163,7 +818,7 @@ async function buildDocxBuffer(docType, record, client) {
       page: {
         size: { width: 11906, height: 16838 }, // A4 (595.28 x 841.89 pt)
         margin: useQuotationBg
-          ? { top: 3040, bottom: useFooterImage ? 4260 : 1200, left: 960, right: 960, header: 0, footer: 0 }
+          ? { top: 3040, bottom: 1080, left: 960, right: 960, header: 0, footer: 0 }
           : { top: 960, bottom: 960, left: 960, right: 960 }
       }
     },

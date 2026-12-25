@@ -508,7 +508,7 @@
         const hasPlanB = Boolean(planB && planB.enabled && Array.isArray(planB.items) && planB.items.length > 0);
         const renderTbl = (list, color) => `
           <div class="table-wrap" style="margin-bottom:0.7rem;">
-            <table class="data-table">
+            <table class="data-table doc-items-table">
               <thead><tr><th>#</th><th>Service</th><th>Deliverables</th><th>Qty</th><th>Price</th></tr></thead>
               <tbody>${list.map((it, i) => `<tr><td>${i + 1}</td><td><strong>${TKM.esc(it.name || "Service")}</strong></td><td>${TKM.esc(it.deliverables || it.description || "—")}</td><td>${Number(it.qty || 1)}</td><td><strong style="color:${color};">${TKM.formatINR(it.unitPrice || 0)}</strong></td></tr>`).join("")}</tbody>
             </table>
@@ -535,8 +535,8 @@
           </div>
           ${hasPlanB ? `<h4 class="doc-type-quotation" style="margin-bottom:0.35rem;">Plan A</h4>` : ""}
           ${renderTbl(items, "#dc2626")}
-          <div style="text-align:right;font-size:0.95rem;margin-bottom:0.75rem;">Total: <strong class="doc-type-quotation">${TKM.formatINR(q.grand_total)}</strong></div>
-          ${hasPlanB ? `<h4 style="color:#2563eb;margin-bottom:0.35rem;">Plan B</h4>${renderTbl(planB.items, "#2563eb")}<div style="text-align:right;font-size:0.95rem;margin-bottom:0.75rem;">Plan B Total: <strong style="color:#2563eb;">${TKM.formatINR(planB.grandTotal || 0)}</strong></div>` : ""}
+          ${TKM.renderTotals(TKM.documentTotalRows(q, { prefix: hasPlanB ? "Plan A " : "", totalColor: "#dc2626" }))}
+          ${hasPlanB ? `<h4 style="color:#2563eb;margin-bottom:0.35rem;">Plan B</h4>${renderTbl(planB.items, "#2563eb")}${TKM.renderTotals(TKM.planBTotalRows(planB))}` : ""}
           <div class="table-actions-inline" style="margin-top:0.85rem;flex-wrap:nowrap;">
             <button type="button" class="table-icon-btn" data-dl-menu data-pdf-url="/api/billing/quotations/${q.id}/download/pdf" data-docx-url="/api/billing/quotations/${q.id}/download/docx" data-tooltip="Download" title="Download" aria-label="Download" aria-haspopup="menu" aria-expanded="false">${TKM.icons.download}</button>
             <button type="button" class="table-icon-btn is-whatsapp" id="cqp-whatsapp-btn" data-tooltip="Share PDF on WhatsApp" title="Share PDF on WhatsApp" aria-label="Share PDF on WhatsApp">${TKM.icons.whatsapp}</button>
@@ -719,12 +719,6 @@
       const items = safeParse(inv.items_json, []);
       const termsList = safeParse(inv.terms_json, []);
       const bank = safeParse(inv.bank_details_json, null);
-      const paidAmt = Number(inv.paid_amount || 0);
-      const remainingAmt = Math.max(0, +(Number(inv.grand_total || 0) - paidAmt).toFixed(2));
-      const cgstAmt = Number(inv.cgst_amount || 0);
-      const sgstAmt = Number(inv.sgst_amount || 0);
-      const gstAmt = Number(inv.gst_amount || 0);
-      const taxAmt = Number(inv.tax_amount || 0);
 
       TKM.openModal(
         `${docLabel} — ${inv.invoice_number}`,
@@ -744,7 +738,7 @@
           </div>
         </div>
         <div class="table-wrap" style="margin-bottom:0.75rem;">
-          <table class="data-table">
+          <table class="data-table doc-items-table">
             <thead><tr><th>#</th><th>Service</th><th>Deliverables</th><th>Qty</th><th>Price</th></tr></thead>
             <tbody>
               ${items.map((it, i) => `
@@ -758,17 +752,7 @@
             </tbody>
           </table>
         </div>
-        <div style="margin-left:auto;max-width:300px;display:flex;flex-direction:column;gap:0.2rem;font-size:0.9rem;margin-bottom:0.85rem;">
-          <div style="display:flex;justify-content:space-between;gap:1rem;"><span>Subtotal</span><strong>${TKM.formatINR(inv.subtotal)}</strong></div>
-          ${cgstAmt > 0 ? `<div style="display:flex;justify-content:space-between;gap:1rem;"><span>CGST (${Number(inv.cgst_rate || 0)}%)</span><strong>${TKM.formatINR(cgstAmt)}</strong></div>` : ""}
-          ${sgstAmt > 0 ? `<div style="display:flex;justify-content:space-between;gap:1rem;"><span>SGST (${Number(inv.sgst_rate || 0)}%)</span><strong>${TKM.formatINR(sgstAmt)}</strong></div>` : ""}
-          ${gstAmt > 0 ? `<div style="display:flex;justify-content:space-between;gap:1rem;"><span>GST (${Number(inv.gst_rate || 0)}%)</span><strong>${TKM.formatINR(gstAmt)}</strong></div>` : ""}
-          ${cgstAmt === 0 && sgstAmt === 0 && gstAmt === 0 && taxAmt > 0 ? `<div style="display:flex;justify-content:space-between;gap:1rem;"><span>GST (${Number(inv.tax_rate || 0)}%)</span><strong>${TKM.formatINR(taxAmt)}</strong></div>` : ""}
-          ${Number(inv.discount || 0) > 0 ? `<div style="display:flex;justify-content:space-between;gap:1rem;"><span>Discount</span><strong>- ${TKM.formatINR(inv.discount)}</strong></div>` : ""}
-          <div style="display:flex;justify-content:space-between;gap:1rem;"><span>Total</span><strong class="${accentClass}">${TKM.formatINR(inv.grand_total)}</strong></div>
-          <div style="display:flex;justify-content:space-between;gap:1rem;"><span>Paid Amount</span><strong style="color:#067647;">${TKM.formatINR(paidAmt)}</strong></div>
-          <div style="display:flex;justify-content:space-between;gap:1rem;"><span>Remaining Amount</span><strong style="color:${remainingAmt > 0 ? "#d92d20" : "#067647"};">${TKM.formatINR(remainingAmt)}</strong></div>
-        </div>
+        ${TKM.renderTotals(TKM.documentTotalRows(inv, { totalColor: accentColor, withPaid: true }))}
         ${Array.isArray(termsList) && termsList.length > 0 ? `<div style="margin-top:0.6rem;"><strong>Terms &amp; Conditions</strong><ol style="padding-left:1.2rem;font-size:0.84rem;color:var(--color-text-muted);margin-top:0.25rem;">${termsList.map((t) => `<li>${TKM.esc(t)}</li>`).join("")}</ol></div>` : ""}
         ${bank && (bank.accountName || bank.accountNo || bank.bankName || bank.ifsc) ? `<div style="margin-top:0.65rem;font-size:0.84rem;color:var(--color-text-muted);"><strong>Bank Details</strong><div>${[bank.accountName && `Account: ${TKM.esc(bank.accountName)}`, bank.accountNo && `A/C No: ${TKM.esc(bank.accountNo)}`, bank.bankName && `Bank: ${TKM.esc(bank.bankName)}`, bank.ifsc && `IFSC: ${TKM.esc(bank.ifsc)}`].filter(Boolean).join(" • ")}</div></div>` : ""}
         <div class="table-actions-inline" style="margin-top:1rem;flex-wrap:wrap;">

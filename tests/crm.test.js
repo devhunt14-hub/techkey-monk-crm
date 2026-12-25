@@ -234,7 +234,7 @@ test("2. RBAC & Billing Security: Employee blocked from Admin & Billing; Client 
     });
     assert.equal(badQuote.status, 400);
 
-    // Create Draft quotation -> Client cannot see it
+    // Draft quotation -> Client cannot see it
     const draftQuote = await apiReq(baseUrl, "/api/billing/quotations", {
       method: "POST",
       cookie: adminCookie,
@@ -250,6 +250,9 @@ test("2. RBAC & Billing Security: Employee blocked from Admin & Billing; Client 
       }
     });
     assert.equal(draftQuote.status, 201);
+    // Draft can no longer be chosen, but quotations stored as Draft earlier stay hidden from clients
+    assert.equal(db.getById("quotations", draftQuote.data.id).status, "Sent");
+    db.updateById("quotations", draftQuote.data.id, { status: "Draft" });
 
     const clientQuotes = await apiReq(baseUrl, "/api/billing/quotations", { cookie: clientCookie });
     assert.equal(clientQuotes.status, 200);
@@ -394,4 +397,82 @@ test("5. PDF Document Generation handles standalone invoice (client = null)", as
   );
   assert.ok(Buffer.isBuffer(buf));
   assert.ok(buf.length > 500);
+});
+
+test("6. Billing: saved form, terms sync, single conversion and dashboard cards", async () => {
+  const { server, baseUrl } = await startServer();
+  try {
+    const { client1 } = seedFixtures();
+    const login = await apiReq(baseUrl, "/api/auth/login", {
+      method: "POST",
+      body: { identifier: "admin1", password: "Admin@123" }
+    });
+    const cookie = login.setCookie.split(";")[0];
+    const call = (method, path, body) => apiReq(baseUrl, path, { method, cookie, body });
+
+    // Saving the form keeps the details without creating a quotation
+    await call("PUT", "/api/billing/quotation-form", {
+      billTo: { companyName: "Acme" },
+      fromAddress: { name: "TKM" },
+      termsList: ["Term 1"]
+    });
+    let list = (await call("GET", "/api/billing/quotations")).data;
+    assert.equal(list.quotations.length, 0);
+    assert.equal(list.savedQuotationForm.billTo.companyName, "Acme");
+
+    const q = await call("POST", "/api/billing/quotations", {
+      clientId: client1.id,
+      items: [{ name: "Web", qty: 1, unitPrice: 1000 }],
+      cgstRate: 9,
+      sgstRate: 9,
+      termsList: ["Term 1"]
+    });
+    assert.equal(q.status, 201);
+
+    // Client details are cleared after generating; reusable details remain
+    list = (await call("GET", "/api/billing/quotations")).data;
+    assert.equal(list.savedQuotationForm.billTo, undefined);
+    assert.deepEqual(list.savedQuotationForm.termsList, ["Term 1"]);
+
+    // Each conversion happens once
+    const pf = await call("POST", `/api/billing/quotations/${q.data.id}/convert-proforma`, {});
+    assert.equal(pf.status, 201);
+    const pfAgain = await call("POST", `/api/billing/quotations/${q.data.id}/convert-proforma`, {});
+    assert.equal(pfAgain.status, 409);
+    assert.match(pfAgain.data.error, /already exists/);
+    const fin = await call("POST", `/api/billing/invoices/${pf.data.invoiceId}/convert-final`, { paidAmount: 180 });
+    assert.equal(fin.status, 201);
+    assert.equal(
+      (await call("POST", `/api/billing/invoices/${pf.data.invoiceId}/convert-final`, {})).status,
+      409
+    );
+    assert.equal(db.all("invoices").length, 2);
+
+    // Same rule for a pro forma without a quotation, including after its notes change
+    const solo = await call("POST", "/api/billing/invoices", {
+      invoiceType: "PROFORMA",
+      items: [{ name: "SEO", qty: 1, unitPrice: 100 }],
+      taxRate: 0
+    });
+    assert.deepEqual(JSON.parse(db.getById("invoices", solo.data.id).terms_json), ["Term 1"]);
+    const soloFinal = await call("POST", `/api/billing/invoices/${solo.data.id}/convert-final`, { paymentNotes: "UPI" });
+    assert.equal(soloFinal.status, 201);
+    assert.equal((await call("POST", `/api/billing/invoices/${solo.data.id}/convert-final`, {})).status, 409);
+
+    // Saved terms reach both linked documents only
+    const terms = await call("PUT", `/api/billing/quotations/${q.data.id}/terms`, { termsList: ["New A", "New B"] });
+    assert.equal(terms.data.updatedInvoices, 2);
+    for (const id of [pf.data.invoiceId, fin.data.invoiceId]) {
+      assert.deepEqual(JSON.parse(db.getById("invoices", id).terms_json), ["New A", "New B"]);
+    }
+    assert.deepEqual(JSON.parse(db.getById("invoices", solo.data.id).terms_json), ["Term 1"]);
+
+    const { kpis } = (await call("GET", "/api/admin/dashboard")).data;
+    assert.equal(kpis.generatedProformas, 2);
+    assert.equal(kpis.proformaTotalAmount, 1280);
+    assert.equal(kpis.proformaTotalPayments, 180);
+    assert.equal(kpis.proformaPendingPayments, 1100);
+  } finally {
+    server.close();
+  }
 });
